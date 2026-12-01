@@ -36,6 +36,9 @@ export class AcpPromptEchoFilter extends EventEmitter {
     })
     acp.on?.("request", (request) => this.emit("request", request))
     acp.on?.("permission-request", (request) => this.emit("permission-request", request))
+    acp.on?.("question-request", (request) => {
+      if (!this.emit("question-request", request)) acp.replyQuestion(request.id, { action: "cancel" })
+    })
     acp.on?.("exit", (...args) => this.emit("exit", ...args))
     acp.on?.("stderr", (...args) => this.emit("stderr", ...args))
     acp.on?.("sessions-closed", (sessionIDs) => {
@@ -56,6 +59,7 @@ export class AcpPromptEchoFilter extends EventEmitter {
   listSessionPage(...args) { return this.#acp.listSessionPage(...args) }
   listSessions(...args) { return this.#acp.listSessions(...args) }
   notify(...args) { return this.#acp.notify(...args) }
+  replyQuestion(id, result) { return this.#acp.replyQuestion(id, result) }
   replyPermission(sessionID, requestID, reply) {
     if (typeof this.#acp.withSession === "function") {
       return this.#acp.withSession(sessionID, undefined, (client) => client.replyPermission(requestID, reply))

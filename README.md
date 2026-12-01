@@ -200,6 +200,8 @@ For Antigravity, install `agy`, check `agy acp --help`, and sign in with `agy` o
 
 Harness Remote surfaces capabilities advertised by the harness instead of inventing controls the harness does not support.
 
+**Oh My Pi:** An OMP question appears in the chat's existing question card. Choose or type the answer and send it there. On the host, the bridge passes enabled stdio, HTTP and SSE servers from OMP's `mcp.json` and the working directory's `.omp/mcp.json` when OMP enables project MCP. Remote URL-based OAuth continues to use OMP's own credentials. Imported provider and plugin definitions, and server options ACP cannot represent, are not passed through.
+
 A turn runs inside the harness process that the gateway started, so stopping or restarting the gateway interrupts any turn still in progress. The Session itself is kept by the harness: open it again to see what was done and continue from there.
 
 See the [capability matrix](docs/V3_HARNESS_CAPABILITY_MATRIX.md) for the detailed runtime contract.

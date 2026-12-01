@@ -40,6 +40,8 @@ export class AcpClient extends EventEmitter {
   #nextID = 1
   #pending = new Map()
   #pendingPermissions = new Map()
+  #pendingQuestions = new Map()
+  #formElicitation
   #processGeneration = 0
   #starting
   #closingPromise
@@ -49,8 +51,9 @@ export class AcpClient extends EventEmitter {
   #stderr = ""
   #stderrPartial = ""
 
-  constructor({ command = "omp", args = ["acp"], permissionMode: _permissionMode, preferredAuthMethod, authenticate = true, environment = {}, cwd, spawnProcess = spawn } = {}) {
+  constructor({ command = "omp", args = ["acp"], permissionMode: _permissionMode, preferredAuthMethod, authenticate = true, formElicitation = false, environment = {}, cwd, spawnProcess = spawn } = {}) {
     super()
+    this.#formElicitation = formElicitation
     this.#command = command
     this.#args = args
     this.#preferredAuthMethod = preferredAuthMethod
@@ -211,7 +214,7 @@ export class AcpClient extends EventEmitter {
     try {
       const initialized = await this.request("initialize", {
         protocolVersion: 1,
-        clientCapabilities: {},
+        clientCapabilities: this.#formElicitation ? { elicitation: { form: {} } } : {},
         clientInfo: { name: "harness-remote-bridge", version: "0.1.7" }
       }, remaining("initialize"))
       this.#agentInfo = initialized.agentInfo
@@ -368,6 +371,8 @@ export class AcpClient extends EventEmitter {
         if (this.#holdPermissionRequest(message.id, message.params)) {
           this.emit("permission-request", { id: message.id, params: message.params })
         }
+      } else if (this.#formElicitation && message.method === "elicitation/create") {
+        this.#holdQuestion(message.id, message.params)
       } else {
         this.#respondUnsupported(message.id, message.method)
       }
@@ -422,6 +427,25 @@ export class AcpClient extends EventEmitter {
       else pending.permissionRequests.delete(id)
       pending.resetTimeout?.()
     }
+  }
+
+  #holdQuestion(id, params) {
+    if (this.#pendingQuestions.has(id) || this.#pendingPermissions.has(id)) return
+    const sessionID = params?.sessionId
+    this.#pendingQuestions.set(id, sessionID)
+    this.#setPermissionWaiting(sessionID, id, true)
+    if (!this.emit("question-request", { id, params })) this.replyQuestion(id, { action: "cancel" })
+  }
+
+  replyQuestion(id, result) {
+    if (!this.#pendingQuestions.has(id) || !this.#child?.stdin?.writable) {
+      throw new Error("ACP question is no longer pending")
+    }
+    const sessionID = this.#pendingQuestions.get(id)
+    this.#pendingQuestions.delete(id)
+    this.#setPermissionWaiting(sessionID, id, false)
+    this.#child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`)
+    return true
   }
 
   /** Cancel every pending permission request owned by a stopped Session. */
@@ -486,6 +510,7 @@ export class AcpClient extends EventEmitter {
   }
 
   #rejectPending(error) {
+    this.#pendingQuestions.clear()
     for (const pending of this.#pending.values()) {
       clearTimeout(pending.timer)
       pending.reject(error)

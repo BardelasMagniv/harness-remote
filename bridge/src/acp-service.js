@@ -6,6 +6,8 @@ import { modeConfigOption, sessionModeState } from "./acp-session-modes.js"
 import { selectableAcpModelValue, modelConfigOptionFromSessionResponse, modelValueIsExcluded, normalizedAcpModelCandidates, splitAcpModelValue, splitInlineAcpModelVariant } from "./agent-model-catalog.js"
 import { partWeight, TranscriptCache, transcriptWeight } from "./transcript-cache.js"
 import { stripAmbientContext } from "./ambient-context.js"
+import { answerAcpQuestion, parseAcpQuestion } from "./acp-questions.js"
+import { loadOmpAcpMcpServers } from "./omp-acp-mcp.js"
 import {
   listExtensionActions,
   loadExtensionActionState,
@@ -657,6 +659,9 @@ export class AcpService {
   #acp
   #sessions = new Map()
   #permissions = new Map()
+  #questions = new Map()
+  #askCalls = new Map()
+  #mcpServers
   // Bounds come from TranscriptCache: the 24MB weight budget governs, and the entry cap only stops
   // unbounded growth from many tiny transcripts. Pinning 8 here re-introduced the Session-first
   // thrash the default exists to avoid.
@@ -827,6 +832,7 @@ export class AcpService {
     promptSettleMs = 0,
     preferListedTitles = false,
     nativeRenameCommand,
+    mcpServers,
     /**
      * Whether a paged read of a Session this bridge owns may still be answered from the harness's
      * journal instead of from the stream this bridge is holding.
@@ -940,7 +946,9 @@ export class AcpService {
       : Math.max(1_000, Math.min(60_000, this.#idleUnloadMs || 30_000))
     if (this.#idleUnloadMs > 0 || this.#maxLoadedSessions > 0) this.#startLifecycleSweep()
     acp.on("notification", (notification) => this.#handleNotification(notification))
+    this.#mcpServers = mcpServers ?? (modelProviderID === "omp" ? loadOmpAcpMcpServers : async () => [])
     acp.on("permission-request", (request) => this.#recordPermissionRequest(request))
+    acp.on("question-request", (request) => this.#recordQuestion(request))
     acp.on("sessions-closed", (sessionIDs) => this.#forgetOpenSessions(sessionIDs))
     // An adapter that exits takes every Session it had open with it. Still counting them as loaded
     // sent the next prompt to a process that had never seen the Session, and the reload that its
@@ -955,6 +963,7 @@ export class AcpService {
       this.#configOptions.delete(sessionID)
       this.#legacyModes.delete(sessionID)
       this.#clearPermissions(sessionID)
+      this.#clearQuestions(sessionID)
     }
   }
 
@@ -1022,6 +1031,47 @@ export class AcpService {
     return [...this.#permissions.values()]
       .filter((permission) => !directory || !permission.directory || sameDirectory(permission.directory, directory))
       .map(({ rpcID, directory: _directory, ...permission }) => permission)
+  }
+
+  #recordQuestion({ id: rpcID, params }) {
+    const form = parseAcpQuestion(params)
+    const sessionID = params?.sessionId
+    const session = this.#sessions.get(sessionID)
+    if (!form || !session) {
+      this.#acp.replyQuestion(rpcID, { action: "cancel" })
+      return
+    }
+    const id = `acp-${randomUUID()}`
+    this.#questions.set(id, { id, sessionID, directory: session.cwd, rpcID, callID: this.#askCalls.get(sessionID), ...form })
+    this.#emit("question.asked", sessionID)
+  }
+
+  questions(directory) {
+    return [...this.#questions.values()]
+      .filter((question) => !directory || !question.directory || sameDirectory(question.directory, directory))
+      .map(({ id, sessionID, questions }) => ({ id, sessionID, questions }))
+  }
+
+  replyQuestion(id, answers, directory) {
+    const question = this.#questions.get(id)
+    if (!question || (directory && question.directory && !sameDirectory(question.directory, directory))) return false
+    const result = answers === null ? { action: "decline" } : answerAcpQuestion(question.fields, answers)
+    this.#acp.replyQuestion(question.rpcID, result)
+    this.#questions.delete(id)
+    this.#emit(answers === null ? "question.rejected" : "question.replied", question.sessionID)
+    return true
+  }
+
+  #clearQuestions(sessionID, cancel = false, callID) {
+    if (!callID || this.#askCalls.get(sessionID) === callID) this.#askCalls.delete(sessionID)
+    for (const [id, question] of this.#questions) {
+      if (question.sessionID !== sessionID || (callID && question.callID !== callID)) continue
+      this.#questions.delete(id)
+      if (cancel) {
+        try { this.#acp.replyQuestion(question.rpcID, { action: "cancel" }) } catch {}
+      }
+      this.#emit("question.rejected", sessionID)
+    }
   }
 
   async replyPermission(requestID, reply, directory) {
@@ -1253,7 +1303,7 @@ export class AcpService {
   async createSession({ directory, title, model }) {
     await this.#restoreTitleIndex()
     await this.#acp.start()
-    const result = await this.#acp.request("session/new", { cwd: directory, mcpServers: [] })
+    const result = await this.#acp.request("session/new", { cwd: directory, mcpServers: await this.#mcpServers(directory) })
     this.#acpOpenSessions.add(result.sessionId)
     this.#rememberSessionConfiguration(result.sessionId, result)
     await this.#applyPreferredMode(result.sessionId)
@@ -2311,10 +2361,12 @@ export class AcpService {
     if (recorded) this.#promptAcknowledgements.set(sessionID, { text, received: "" })
     this.#chunkMessageIDs.delete(`${sessionID}:assistant`)
     this.#emit("session.updated", sessionID)
+    const turnCompletion = {}
     void this.#requestPromptWithRecovery(sessionID, {
       sessionId: sessionID,
       prompt: this.#promptBlocks(text, attachments)
     }).then(async (result) => {
+      if (typeof result?.stopReason === "string") turnCompletion.stopReason = result.stopReason
       if (this.#requireAssistantResponse && !this.#turnResponseObserved.has(sessionID)) {
         await new Promise((resolve) => setTimeout(resolve, this.#promptSettleMs || 50))
       }
@@ -2323,13 +2375,14 @@ export class AcpService {
         throw new Error("The harness completed the turn without an assistant response. Check that the selected model and provider are available.")
       }
     }).catch((error) => {
+      const message = turnFailureMessage(error)
+      turnCompletion.errorMessage = message
       if (this.#turnGenerations.get(sessionID) === generation) {
-        const message = turnFailureMessage(error)
         this.#recordTurnFailure(sessionID, message)
         this.#emit("session.error", sessionID, { message })
       }
     }).finally(() => {
-      void this.#settleTurn(sessionID, generation)
+      void this.#settleTurn(sessionID, generation, turnCompletion)
     })
     return messageID
   }
@@ -2346,8 +2399,15 @@ export class AcpService {
    * state of the turn that replaced it. Runs after every session/prompt response and after an
    * adopted steering turn settles.
    */
-  async #settleTurn(sessionID, generation) {
-    if (this.#turnGenerations.get(sessionID) !== generation) return
+  async #settleTurn(sessionID, generation, turnCompletion) {
+    const current = this.#turnGenerations.get(sessionID)
+    if (current !== generation) {
+      // Stop makes the UI idle immediately. Publish its adapter result only if no newer turn has started.
+      if (current === generation + 1 && this.#cancelledSessions.has(sessionID) && Object.keys(turnCompletion ?? {}).length) {
+        this.#emit("session.updated", sessionID, { turnCompletion })
+      }
+      return
+    }
     // PI can write the JSON-RPC response before its final session/update notification. Do not
     // clear #active until that tiny transport tail has drained: #handleNotification deliberately
     // accepts those chunks, and otherwise they arrive after #settleActivity has already run.
@@ -2365,7 +2425,8 @@ export class AcpService {
     this.#chunkMessageIDs.delete(`${sessionID}:assistant`)
     // The turn is over, so no activity it started is still running, whatever the adapter said.
     this.#settleActivity(sessionID)
-    this.#emit("session.updated", sessionID)
+    this.#clearQuestions(sessionID, true)
+    this.#emit("session.updated", sessionID, turnCompletion && Object.keys(turnCompletion).length ? { turnCompletion } : {})
     this.#persistSnapshot(sessionID)
     void this.#runNextQueued(sessionID)
   }
@@ -2693,6 +2754,7 @@ export class AcpService {
     }
     this.#clearPermissions(sessionID, { cancel: true })
     this.#acp.notify("session/cancel", { sessionId: sessionID })
+    this.#clearQuestions(sessionID, true)
     this.#emit("session.updated", sessionID)
     this.#persistSnapshot(sessionID)
   }
@@ -3186,7 +3248,7 @@ export class AcpService {
     this.#chunkMessageIDs.delete(`${sessionID}:user`)
     this.#chunkMessageIDs.delete(`${sessionID}:assistant`)
     try {
-      const result = await this.#acp.request("session/load", { sessionId: sessionID, cwd: session.cwd, mcpServers: [] }, 300_000)
+      const result = await this.#acp.request("session/load", { sessionId: sessionID, cwd: session.cwd, mcpServers: await this.#mcpServers(session.cwd) }, 300_000)
       this.#acpOpenSessions.add(sessionID)
       if (this.#historyLoader?.claimOnLoad) this.#ownedSessions.add(sessionID)
       // PI can resolve session/load just before its final replay notifications drain from stdout,
@@ -3263,7 +3325,7 @@ export class AcpService {
     if (!this.#acp.sessionCapabilities?.resume) return false
     const result = await this.#acp.request(
       "session/resume",
-      { sessionId: sessionID, cwd: session.cwd, mcpServers: [] },
+      { sessionId: sessionID, cwd: session.cwd, mcpServers: await this.#mcpServers(session.cwd) },
       300_000
     )
     this.#acpOpenSessions.add(sessionID)
@@ -3402,6 +3464,13 @@ export class AcpService {
   #handleNotification({ method, params }) {
     if (method !== "session/update" || !params?.sessionId || !params.update) return
     const { sessionId, update } = params
+    if (typeof update.toolCallId === "string" && update.toolCallId) {
+      if (update.sessionUpdate === "tool_call" && update.name === "ask" && !this.#replaying.has(sessionId)) {
+        this.#askCalls.set(sessionId, update.toolCallId)
+      } else if (update.sessionUpdate === "tool_call_update" && ["completed", "failed", "cancelled"].includes(update.status)) {
+        this.#clearQuestions(sessionId, true, update.toolCallId)
+      }
+    }
     const modelReply = this.#modelCommandReplies.get(sessionId)
     if (update.sessionUpdate === "config_option_update" && Array.isArray(update.configOptions)) {
       if (modelReply) modelReply.configurationUpdated = true

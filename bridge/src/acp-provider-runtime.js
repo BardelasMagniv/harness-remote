@@ -163,7 +163,9 @@ export async function createAcpProviderRuntime({
   const createRuntimeClient = (maxClients = 2) => provider.sessionListScope === "project"
     ? new ProjectScopedAcpClient({ roots, maxClients, createClient: (directory) => serialized(new Client({ ...clientOptions, cwd: directory })) })
     : serialized(new Client(clientOptions))
-  const agent = createRuntimeClient()
+  const agent = provider.id === "omp"
+    ? serialized(new Client({ ...clientOptions, formElicitation: true }))
+    : createRuntimeClient()
   const modelCatalogOptions = {
     agent: createRuntimeClient(1),
     agentID: provider.id,

@@ -92,6 +92,7 @@ export const HARNESS_PROFILES = {
       ...COMMON_CAPABILITIES,
       models: true,
       todos: true,
+      questions: true,
       commands: true,
       actions: true,
       sessionRename: true,

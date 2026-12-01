@@ -518,6 +518,17 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
         writeJSON(response, 200, await service.replyPermission(permissionReply[1], body.reply, directory))
         return
       }
+      if (request.method === "GET" && url.pathname === "/question" && backend === "omp") {
+        writeJSON(response, 200, service.questions(directory))
+        return
+      }
+      const questionReply = /^\/question\/(acp-[^/]+)\/(reply|reject)$/.exec(url.pathname)
+      if (request.method === "POST" && questionReply && backend === "omp") {
+        const answers = questionReply[2] === "reject" ? null : (await readBody(request)).answers
+        if (questionReply[2] === "reply" && !Array.isArray(answers)) throw new Error("Invalid question answers")
+        writeJSON(response, 200, service.replyQuestion(questionReply[1], answers, directory))
+        return
+      }
       if (request.method === "GET" && url.pathname === "/file") {
         const selected = await allowedDirectory(url.searchParams.get("path") ?? config.roots[0] ?? process.cwd(), config)
         const entries = await readdir(selected, { withFileTypes: true })
