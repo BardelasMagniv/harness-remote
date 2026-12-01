@@ -59,11 +59,19 @@ if (!existsSync(manifest)) throw new Error("Android manifest not found after Cap
 let manifestText = readFileSync(manifest, "utf8")
 let changed = false
 const microphone = '<uses-permission android:name="android.permission.RECORD_AUDIO" />'
+const audioSettings = '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />'
 if (lkBuild && !manifestText.includes(microphone)) {
   manifestText = manifestText.replace(/(<manifest\b[^>]*>)/, `$1\n    ${microphone}`)
   changed = true
 } else if (!lkBuild && manifestText.includes(microphone)) {
   manifestText = manifestText.replace(`\n    ${microphone}`, "")
+  changed = true
+}
+if (lkBuild && !manifestText.includes(audioSettings)) {
+  manifestText = manifestText.replace(/(<manifest\b[^>]*>)/, `$1\n    ${audioSettings}`)
+  changed = true
+} else if (!lkBuild && manifestText.includes(audioSettings)) {
+  manifestText = manifestText.replace(`\n    ${audioSettings}`, "")
   changed = true
 }
 const speechQueries = `

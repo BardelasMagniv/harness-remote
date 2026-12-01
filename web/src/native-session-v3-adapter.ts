@@ -1145,7 +1145,7 @@ function nativeConversationController(entry: NativeConversationEntry): Conversat
       try {
         result = body.command
           ? await sendNativeSessionCommand(entry.target, body.command.name, body.command.arguments, model)
-          : await sendNativeSessionPrompt(entry.target, prompt, model, body.attachments ?? [], body.delivery)
+          : await sendNativeSessionPrompt(entry.target, prompt, model, body.attachments ?? [])
       } catch (reason) {
         if (!body.command) {
           const recovered = await reconcilePromptAfterTransportFailure(entry)

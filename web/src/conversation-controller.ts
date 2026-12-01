@@ -3,7 +3,6 @@ import type { AttachmentPart } from "./attachments"
 import { conversationRuntimeFromTask, type ConversationRuntime } from "./conversation-runtime"
 import { taskClient } from "./taskClient"
 import type { ModelSelection } from "./types"
-import type { MidTurnPromptPolicy } from "./mid-turn-policy"
 
 export type ConversationContinueInput = {
   prompt: string
@@ -11,7 +10,6 @@ export type ConversationContinueInput = {
   model?: ModelSelection | null
   attachments?: AttachmentPart[]
   command?: { name: string; arguments: string }
-  delivery?: MidTurnPromptPolicy
 }
 
 /**

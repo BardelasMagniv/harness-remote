@@ -44,7 +44,9 @@ type Props = {
   compactComposer?: boolean
   dictation?: ReactNode
   queueSend?: boolean
+  steerSend?: boolean
   sendOptions?: ReactNode
+  scheduledPrompts?: ReactNode
   loadOlderOnScroll?: boolean
   onAttachmentsChange?: (attachments: AttachmentPart[]) => void
   onAttachmentError?: (message: string) => void
@@ -524,7 +526,9 @@ export function TaskDeskConversation({
   compactComposer = false,
   dictation,
   queueSend = false,
+  steerSend = false,
   sendOptions,
+  scheduledPrompts,
   loadOlderOnScroll = false,
   onAttachmentsChange,
   onAttachmentError,
@@ -671,7 +675,7 @@ export function TaskDeskConversation({
     </button>
   </> : null
   const showStop = waiting && onStop
-  const sendLabel = sending && !midTurnSend ? "Sending" : queueSend ? "Queue" : "Send"
+  const sendLabel = sending && !midTurnSend ? "Sending" : queueSend ? "Queue" : steerSend ? "Steer" : "Send"
   // When the harness can queue or steer, keep an explicit Send path for a draft during a turn.
   const actions = <>
     {!showStop || midTurnSend && draft.trim() ? <button type="button" className="uw-button uw-button-primary"
@@ -715,8 +719,8 @@ export function TaskDeskConversation({
 
       {beforeComposer}
       <div className={`uw-composer-shell${composerBusy ? " busy" : ""}`} aria-busy={composerBusy || undefined}>
-        {queuedPrompts.length ? (
-          <div className="uw-queued-prompts" aria-label="Prompts waiting behind the running turn">
+        {queuedPrompts.length || scheduledPrompts ? (
+          <div className="uw-queued-prompts" aria-label="Queued and scheduled prompts">
             {queuedPrompts.map((entry) => (
               <span className="uw-queued-prompt" key={entry.id}>
                 <span className="uw-queued-prompt-badge">Queued</span>
@@ -739,6 +743,7 @@ export function TaskDeskConversation({
                 ) : null}
               </span>
             ))}
+            {scheduledPrompts}
           </div>
         ) : null}
         {attachments.length ? (

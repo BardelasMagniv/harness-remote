@@ -6,7 +6,7 @@ import type { AttachmentPart } from "../attachments"
 import { createCoalescedTailRefresh, TAIL_REFRESH_STALL_MS } from "../coalesced-tail-refresh"
 import type { ConversationController } from "../conversation-controller"
 import { conversationTurnSessionID, conversationTurns, type ConversationRuntime, type ConversationTurn } from "../conversation-runtime"
-import { midTurnPromptPolicy, messageRowText, type MidTurnPromptPolicy, type QueuedPromptEntry } from "../mid-turn-policy"
+import { midTurnPromptPolicy, messageRowText, type QueuedPromptEntry } from "../mid-turn-policy"
 import { loadInitialMessageFeed, mergeLatestMessageFeed, prependOlderMessagePage } from "../message-pages"
 import { isMachineTransportFailure as isTransportFailure } from "../machine-request-error"
 import { provenCopilotAutoDefault, shouldClearDeferredCatalogDefault } from "../native-session-model"
@@ -47,6 +47,9 @@ import { appendDictation } from "../lk/voice-text"
 import { useDictationLanguage } from "../lk/voice-preferences"
 import { nativeLiveReply, replyPlainText } from "../lk/voice-live-protocol"
 import { LiveVoiceScreen } from "../lk/voice-live-screen"
+import { useScheduledPrompts, type ScheduledPrompt } from "../lk/scheduled-prompt"
+import { ScheduledPromptSheet } from "../lk/scheduled-prompt-sheet"
+import { scheduledCountdown } from "../lk/scheduled-prompt-time"
 import { LkSheet, type LkConversationOptions } from "../lk/chat-shell"
 
 const INITIAL_PAGE_SIZE = 200
@@ -419,6 +422,12 @@ export function WorkThreadConversation({
   const [targetModelKey, setTargetModelKey] = useState(initialModelKey)
   const [controlsOpen, setControlsOpen] = useState(false)
   const [deliveryMenu, setDeliveryMenu] = useState(false)
+  const [scheduleSheet, setScheduleSheet] = useState<"create" | ScheduledPrompt | null>(null)
+  const [scheduleActions, setScheduleActions] = useState<string | null>(null)
+  const [scheduleBusy, setScheduleBusy] = useState(false)
+  const [scheduleError, setScheduleError] = useState("")
+  const scheduleAttempt = useRef<{ text: string; minutes: number; at: number; clientRequestId: string; delivery: "queue" | "steer"; model?: ModelSelection | null } | null>(null)
+  const [scheduleNow, setScheduleNow] = useState(Date.now)
   const effortAnchorRef = useRef<HTMLDivElement>(null)
   const [effortCardBottom, setEffortCardBottom] = useState<number | null>(null)
   // Mahurley skin: an error stays on screen until the user dismisses it, even if the app clears it
@@ -468,6 +477,14 @@ export function WorkThreadConversation({
   const currentAgent = agents.find((agent) => agent.id === currentAgentID)
   const currentSessionID = conversationTurnSessionID(conversation.currentTurn)
   const currentTarget = currentSessionID ? targets.find((target) => target.sessionID === currentSessionID) : undefined
+  const scheduled = useScheduledPrompts(lk && currentAgent?.transport === "acp" ? currentTarget : undefined)
+  const hasSchedules = scheduled.rows.length > 0
+  useEffect(() => {
+    if (!hasSchedules) return
+    setScheduleNow(Date.now())
+    const timer = window.setInterval(() => setScheduleNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [hasSchedules])
   const selectedRouteMachine = routing?.machines.find((machine) => machine.machineID === targetMachineID)
   const destinationAgents = routing ? (selectedRouteMachine?.agents || []) : agents
   const destinationConfig = selectedRouteMachine?.config || baseConfig
@@ -1081,7 +1098,7 @@ export function WorkThreadConversation({
     }
   }
 
-  async function send(choice?: MidTurnPromptPolicy) {
+  async function send() {
     const text = draft.trim()
     const promptAttachments = attachments
     const slashMatch = /^\/([^\s]+)(?:\s+([\s\S]*))?$/.exec(text)
@@ -1094,9 +1111,6 @@ export function WorkThreadConversation({
     // The previous prompt counts as running from the moment it was accepted, including the
     // "getting started" stretch before its first reply arrives.
     const busySinceOpen = working || replySettling || replyPending
-    const delivery = lk && !routeChanged && !slashCommand && currentAgent?.capabilities.midTurnDelivery === true
-      ? choice ?? "queue"
-      : undefined
     if (
       (!text && !promptAttachments.length)
       || sending
@@ -1163,8 +1177,7 @@ export function WorkThreadConversation({
           attachments: promptAttachments,
           command: slashCommand,
           agentId: targetAgentID,
-          model: selectedModelValue,
-          delivery
+          model: selectedModelValue
         })
         localStorage.removeItem(draftStorageKey)
         setAttachments([])
@@ -1281,10 +1294,42 @@ ${current}` : text) : current)
   // Gating on preparingReply instead locked the composer until the first reply arrived (or until a
   // remount dropped that local state), and again as soon as a prompt was queued.
   const midTurnSendAllowed = (working || replySettling || replyPending) && !sending
-  const queueSend = Boolean(lk && !routeChanged && midTurnSendAllowed
-    && (currentAgent?.capabilities.midTurnDelivery === true || midTurnPromptPolicy(currentAgent) === "queue"))
-  const canChooseSteer = Boolean(queueSend && currentAgent?.capabilities.midTurnDelivery === true
-    && midTurnPromptPolicy(currentAgent) === "steer" && draft.trim() && !draft.trimStart().startsWith("/"))
+  const normalDraft = !!draft.trim() && !draft.trimStart().startsWith("/")
+  const nativePolicy = midTurnPromptPolicy(currentAgent)
+  const queueSend = Boolean(lk && !routeChanged && midTurnSendAllowed && nativePolicy === "queue")
+  const canSteerNow = Boolean(lk && !routeChanged && midTurnSendAllowed && nativePolicy === "steer" && normalDraft)
+  const canSchedulePrompt = Boolean(normalDraft && scheduled.delivery && !routeChanged && !attachments.length)
+  const selectedSchedule = scheduled.rows.find((row) => row.id === scheduleActions)
+
+  async function saveSchedule(text: string, delay: number | null) {
+    if (scheduleSheet === "create" && delay !== null) {
+      if (!scheduled.delivery) throw new Error("The timed-message service is no longer available.")
+      const original = draft
+      if (!scheduleAttempt.current || scheduleAttempt.current.text !== text || scheduleAttempt.current.minutes !== delay) {
+        scheduleAttempt.current = { text, minutes: delay, at: Date.now() + delay * 60_000, clientRequestId: crypto.randomUUID(),
+          delivery: scheduled.delivery, model: selectedModel ?? conversation.model }
+      }
+      await scheduled.create(scheduleAttempt.current)
+      setDraft((current) => current === original ? "" : current)
+    } else if (scheduleSheet && scheduleSheet !== "create") {
+      await scheduled.change(scheduleSheet.id, "edit", { text, at: delay === null ? undefined : Date.now() + delay * 60_000 })
+    }
+    setScheduleSheet(null)
+    scheduleAttempt.current = null
+  }
+
+  async function changeSchedule(row: ScheduledPrompt, action: "cancel" | "send") {
+    setScheduleBusy(true)
+    setScheduleError("")
+    try {
+      await scheduled.change(row.id, action)
+      setScheduleActions(null)
+    } catch (reason) {
+      setScheduleError(reason instanceof Error ? reason.message : "The server did not confirm this action.")
+    } finally {
+      setScheduleBusy(false)
+    }
+  }
   const pendingAgentLabel = (replyPending || sending) ? agentLabel(destinationAgents, targetAgentID) : currentLabel
   // The pending bubble is the reply that is coming, so it wears the identity of the agent that is
   // about to answer rather than the one that answered last.
@@ -1579,10 +1624,20 @@ ${current}` : text) : current)
         dictation={voiceEnabled ? <DictationControl language={dictationLanguage} disabled={!interactionEnabled}
           onText={(text) => setDraft((draft) => appendDictation(draft, text))} /> : undefined}
         queueSend={queueSend}
-        sendOptions={canChooseSteer ? <button type="button" className="lk-send-options" aria-label="Queue or steer"
+        steerSend={canSteerNow}
+        sendOptions={canSchedulePrompt ? <button type="button" className="lk-send-options" aria-label="Message delivery options"
           aria-haspopup="dialog" aria-expanded={deliveryMenu} onClick={() => setDeliveryMenu(true)}>
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m5 9 7 7 7-7" /></svg>
         </button> : undefined}
+        scheduledPrompts={hasSchedules ? scheduled.rows.map((row) => (
+          <button type="button" className="uw-queued-prompt lk-scheduled-row" key={row.id} title={row.text}
+            aria-haspopup="dialog" onClick={() => { setScheduleError(""); setScheduleActions(row.id) }}>
+            <span className="uw-queued-prompt-badge">{row.status === "scheduled" ? "Scheduled" : row.status === "sending" ? "Sending" : row.status === "uncertain" ? "Check chat" : "Not sent"}</span>
+            <span className="uw-queued-prompt-text">{row.text}</span>
+            {row.status === "scheduled" ? <small>{scheduledCountdown(row.at, scheduleNow)}</small> : null}
+            <span aria-hidden="true">⋯</span>
+          </button>
+        )) : undefined}
         loadOlderOnScroll={lkHistory}
         composerAccessory={(
           <div className="tdw-effort-anchor" ref={effortAnchorRef}>
@@ -1728,7 +1783,7 @@ ${current}` : text) : current)
             ? modelWaitLabel
             : working
               ? queueSend
-                ? canChooseSteer ? "Queue waits for the current reply. Use the chevron to steer." : "Queue waits for the current reply."
+                ? "Queue waits for the current reply."
                 : midTurnPromptPolicy(attachmentAgent) === "steer"
                 ? "New messages are delivered live into the running task"
                 : "New messages are queued and start when the current reply finishes"
@@ -1750,11 +1805,36 @@ ${current}` : text) : current)
           )
         }}
       /></LkToolOutput.Provider>
-      {deliveryMenu ? <LkSheet title="Message delivery" kind="menu" onClose={() => setDeliveryMenu(false)}>
+      {deliveryMenu && scheduled.delivery ? <LkSheet title="Message delivery" kind="menu" onClose={() => setDeliveryMenu(false)}>
         <div className="lk-chat-actions">
-          <button type="button" onClick={() => { setDeliveryMenu(false); void send("queue") }}>Queue <small>After this turn</small></button>
-          <button type="button" onClick={() => { setDeliveryMenu(false); void send("steer") }}>Steer <small>Into this turn now</small></button>
+          <button type="button" onClick={() => { setDeliveryMenu(false); void send() }}>
+            {queueSend ? "Queue" : canSteerNow ? "Steer" : "Send"}
+          </button>
+          {canSchedulePrompt ? <button type="button" onClick={() => { setDeliveryMenu(false); setScheduleSheet("create") }}>
+            {scheduled.delivery === "steer" ? "Steer in…" : "Send in…"} <small>Choose a time</small>
+          </button> : null}
         </div>
+      </LkSheet> : null}
+      {scheduleSheet ? <ScheduledPromptSheet key={scheduleSheet === "create" ? "new" : scheduleSheet.id}
+        original={scheduleSheet === "create" ? draft : scheduleSheet.text}
+        dueAt={scheduleSheet === "create" ? undefined : scheduleSheet.at}
+        delivery={scheduleSheet === "create" ? scheduled.delivery ?? nativePolicy : scheduleSheet.delivery}
+        save={saveSchedule} close={() => { setScheduleSheet(null); scheduleAttempt.current = null }} /> : null}
+      {selectedSchedule ? <LkSheet title="Scheduled message" kind="menu" onClose={() => setScheduleActions(null)} busy={scheduleBusy}>
+        <p className="lk-schedule-message">{selectedSchedule.text}</p>
+        {selectedSchedule.status === "uncertain" ? <p>Delivery could not be confirmed. Check this chat before sending again.</p> : null}
+        {selectedSchedule.status === "failed" ? <p>The server could not deliver this message.</p> : null}
+        {selectedSchedule.status === "sending" ? <p>Delivery has started.</p> : null}
+        <div className="lk-chat-actions">
+          {selectedSchedule.status === "scheduled" ? <>
+            <button type="button" onClick={() => { setScheduleActions(null); setScheduleSheet(selectedSchedule) }} disabled={scheduleBusy}>Edit schedule</button>
+            <button type="button" onClick={() => void changeSchedule(selectedSchedule, "send")} disabled={scheduleBusy}>Send now</button>
+          </> : null}
+          {selectedSchedule.status !== "sending" ? <button type="button" className="danger" onClick={() => void changeSchedule(selectedSchedule, "cancel")} disabled={scheduleBusy}>
+            {selectedSchedule.status === "scheduled" ? "Cancel schedule" : "Dismiss"}
+          </button> : null}
+        </div>
+        {scheduleError ? <p role="alert" className="lk-inline-error">{scheduleError}</p> : null}
       </LkSheet> : null}
       {voiceEnabled && lk?.live ? <LiveVoiceScreen {...lk.live} language={dictationLanguage} send={sendLiveTurn} /> : null}
     </div>

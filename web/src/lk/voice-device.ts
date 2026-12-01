@@ -184,6 +184,9 @@ async function transcribe(audio: Blob, language: VoiceLanguage, signal: AbortSig
   const response = await fetch(`${VOICE_ORIGIN}/v1/stt?lang=${language === "he-IL" ? "he" : "en"}`, {
     method: "POST", headers: { "Content-Type": audio.type }, body: audio,
     signal: AbortSignal.any([signal, AbortSignal.timeout(55_000)]), credentials: "omit"
+  }).catch((error: unknown) => {
+    if (signal.aborted) throw error
+    throw new Error("Could not reach the transcription server. Check Tailscale and try again.")
   })
   if (!response.ok) throw new Error("Dictation could not transcribe the recording. Try again.")
   const result: unknown = await response.json()

@@ -207,6 +207,14 @@
 .lk-chat-conversation .lk-composer-line .uw-button:disabled { opacity: .44; }
 .lk-send-options { flex: none; min-width: 28px; height: 44px; border: 0; padding: 0; border-radius: 8px; color: var(--text); background: transparent; cursor: pointer; }
 .lk-send-options:hover, .lk-send-options:focus-visible { background: var(--surface-subtle); }
+.lk-schedule p { margin: 0; color: var(--muted-strong); }
+.lk-schedule textarea { box-sizing: border-box; display: block; width: 100%; margin-block-start: 6px; resize: vertical; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-subtle); color: var(--text); font: inherit; }
+.lk-schedule fieldset { min-width: 0; margin: 0; padding: 4px 0 0; border: 0; }
+.lk-schedule-times { display: flex; gap: 7px; flex-wrap: wrap; }
+.lk-schedule-times button[aria-pressed="true"] { border-color: var(--primary-border); background: var(--primary-soft); color: var(--primary-strong); }
+.lk-scheduled-row { color: var(--text); font: inherit; cursor: pointer; }
+.lk-scheduled-row small { flex: none; font-variant-numeric: tabular-nums; color: var(--muted-strong); }
+.lk-schedule-message { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted-strong); }
 .lk-voice-mic { touch-action: none; user-select: none; }
 .lk-composer-line .lk-voice-mic[aria-pressed="true"] { color: var(--primary-strong); background: var(--primary-soft); }
 .lk-voice-status { position: absolute; inset-inline-start: 0; inset-block-end: 100%; max-width: 100%; padding: 4px 8px; border-radius: 8px; background: var(--surface-subtle); color: var(--text); }

@@ -6,7 +6,6 @@ import { normalizeModel, sameModel } from "./native-session-model"
 import { authHeader, baseUrl, hasCredentials, routingHeaders } from "./serverConfig"
 import type { ModelSelection } from "./types"
 import { messageText } from "./message-content"
-import type { MidTurnPromptPolicy } from "./mid-turn-policy"
 
 export type NativeSessionPromptStatus = "accepted" | "pending" | "uncertain"
 
@@ -30,7 +29,6 @@ export type PendingNativeSessionPrompt = {
   wireText?: string
   model?: ModelSelection | null
   attachmentKeys?: string[]
-  delivery?: MidTurnPromptPolicy
   createdAt: number
 }
 
@@ -133,7 +131,6 @@ export function loadPendingNativeSessionPrompt(target: NativeSessionSurfaceTarge
       text: parsed.text,
       wireText: typeof parsed.wireText === "string" && parsed.wireText.trim() ? parsed.wireText : undefined,
       model: normalizeModel(parsed.model),
-      delivery: parsed.delivery === "queue" || parsed.delivery === "steer" ? parsed.delivery : undefined,
       attachmentKeys: Array.isArray(parsed.attachmentKeys)
         ? parsed.attachmentKeys.filter((value): value is string => typeof value === "string")
         : [],
@@ -195,8 +192,7 @@ export async function sendNativeSessionPrompt(
   target: NativeSessionSurfaceTarget,
   text: string,
   model?: ModelSelection | null,
-  attachments: AttachmentPart[] = [],
-  delivery?: MidTurnPromptPolicy
+  attachments: AttachmentPart[] = []
 ): Promise<{ status: NativeSessionPromptStatus; clientRequestId: string; outcome?: NativeSessionPromptDisposition }> {
   const normalized = text.trim()
   if (!normalized) throw new Error("A text prompt is required")
@@ -217,7 +213,6 @@ export async function sendNativeSessionPrompt(
     existing.text !== normalized
     || !sameModel(existing.model, requestedModel)
     || !sameAttachmentKeys(existing.attachmentKeys, requestedAttachmentKeys)
-    || existing.delivery !== delivery
   )) {
     throw new Error("A previous prompt still has an unresolved delivery status. Retry that exact prompt, model and image selection before sending a different request.")
   }
@@ -227,7 +222,6 @@ export async function sendNativeSessionPrompt(
     wireText: wirePrompt(target, normalized),
     model: requestedModel,
     attachmentKeys: requestedAttachmentKeys,
-    delivery,
     createdAt: Date.now()
   }
   persistPending(target, pending)
@@ -239,8 +233,7 @@ export async function sendNativeSessionPrompt(
     directory: target.directory,
     model: pending.model ? { providerID: pending.model.providerID, modelID: pending.model.modelID } : undefined,
     variant: pending.model?.variant || undefined,
-    attachments,
-    delivery: pending.delivery
+    attachments
   }
 
   let status: NativeSessionPromptStatus

@@ -5,6 +5,7 @@ import { MachineHttpError } from "./machine-request-error"
 import { streamURL } from "./opencode-events"
 import { authHeader, baseUrl, hasCredentials, isValidServerConfig, routingHeaders } from "./serverConfig"
 import type { AttachmentPart } from "./attachments"
+import type { ScheduledPrompt, ScheduledTarget } from "./lk/scheduled-prompt"
 import type {
   AgentOption,
   CommandInfo,
@@ -47,6 +48,11 @@ function withDirectory(path: string, directory?: string): string {
   if (!directory) return path
   const joiner = path.includes("?") ? "&" : "?"
   return `${path}${joiner}directory=${encodeURIComponent(directory)}`
+}
+
+function scheduledPath(target: ScheduledTarget, id?: string, send = false): string {
+  const query = new URLSearchParams({ agentId: target.agentID, sessionId: target.sessionID })
+  return `/lk/schedule${id ? `/${encodeURIComponent(id)}${send ? "/send" : ""}` : ""}?${query}`
 }
 
 /**
@@ -311,6 +317,31 @@ function sessionPageReadKey(config: ServerConfig, path: string): string {
 }
 
 export const api = {
+  discoverScheduledPrompts(target: ScheduledTarget) {
+    return request<{ supported: boolean }>({ ...target.config, agentId: undefined }, "/lk/schedule/capabilities", { readTimeout: 6_000 })
+  },
+
+  listScheduledPrompts(target: ScheduledTarget) {
+    return request<{ supported: boolean; schedules: ScheduledPrompt[]; delivery?: "queue" | "steer" }>(
+      { ...target.config, agentId: undefined }, scheduledPath(target), { readTimeout: 6_000 })
+  },
+
+  createScheduledPrompt(target: ScheduledTarget, body: { clientRequestId: string; text: string; at: number; delivery: "queue" | "steer"; model?: ModelSelection | null }) {
+    return request<{ schedule: ScheduledPrompt }>({ ...target.config, agentId: undefined }, scheduledPath(target), {
+      method: "POST",
+      body: { clientRequestId: body.clientRequestId, text: body.text, at: body.at, directory: target.directory, delivery: body.delivery,
+        agentId: target.agentID, sessionId: target.sessionID,
+        model: body.model ? { providerID: body.model.providerID, modelID: body.model.modelID } : undefined,
+        variant: body.model?.variant },
+      readTimeout: 12_000
+    })
+  },
+
+  changeScheduledPrompt(target: ScheduledTarget, id: string, action: "edit" | "cancel" | "send", change?: { text: string; at?: number }) {
+    return request<{ schedule: ScheduledPrompt }>({ ...target.config, agentId: undefined }, scheduledPath(target, id, action === "send"), {
+      method: action === "edit" ? "PATCH" : action === "cancel" ? "DELETE" : "POST", body: change, readTimeout: 12_000
+    })
+  },
   eventStream(config: ServerConfig) {
     const headers: Record<string, string> = { ...routingHeaders(config) }
     if (hasCredentials(config)) headers.Authorization = authHeader(config)

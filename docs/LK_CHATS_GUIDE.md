@@ -15,7 +15,9 @@ Open **Chats** to see coding sessions and company agents together. Use the magni
 
 Tap **+ New chat** to start a coding chat. Choose the machine, project, and agent, then tap **Start chat**. Oh My Pi (OMP) is the default when available. Type your first message and tap **Send**. Use **+** in the composer to attach an image when supported, or **Stop** to cancel a running turn.
 
-While a supported agent is working, **Queue** adds the message after the current turn. When the chevron is available, choose **Steer** to deliver a message into the running turn instead. OMP uses **Queue**; it does not advertise steering. The **Queued** strip shows the messages waiting to start.
+While an agent is working, **Queue** means the message waits for the current turn; **Steer** means the agent can receive it during that turn. LK uses the capability reported by the chat’s bridge. OMP offers **Queue**, not **Steer**. The **Queued** strip shows waiting messages.
+
+On a machine with timed messages, enter your message and tap the chevron beside **Send**. Pick **Send in…** for an OMP chat or **Steer in…** for a steering-capable chat. Choose **5**, **10**, **15**, or **30 min**, or **Custom**. The server keeps the schedule even when the app closes. Tap the countdown row to **Edit schedule**, **Send now**, or **Cancel schedule**. If the agent has finished by the scheduled time, the message starts a normal turn.
 
 Tap the title to rename a coding chat. Tap the model name below the message line to change model or effort. Anthropic models appear first, then OpenAI, then other providers. Tap a **Worked…** line to expand its steps; large tool results offer **Show full output**. If a long history stalls, tap **Retry**. Use **⋮** for **Model & mode**, **Continue on another machine**, **Handoff & lineage details**, **Outcome**, and **Open in Team** when available. **Open via other account** appears when a second account can open that chat. **Archive** and **Delete** ask for confirmation. Archiving may stop a running turn.
 

@@ -2188,12 +2188,9 @@ export class AcpService {
    * Resolves with what happened to the prompt, so a client never has to infer it:
    * `{ disposition: "started" | "queued" | "steered", messageID }`.
    */
-  async prompt(sessionID, text, model, attachments = [], variant, delivery) {
-    if (delivery === "steer" && this.#midTurnPrompt !== "steer") {
-      throw new Error("This harness does not support steering.")
-    }
+  async prompt(sessionID, text, model, attachments = [], variant) {
     return this.#serializePrompt(sessionID, () =>
-      this.#withNativeSession(sessionID, () => this.#prompt(sessionID, text, model, attachments, variant, delivery)))
+      this.#withNativeSession(sessionID, () => this.#prompt(sessionID, text, model, attachments, variant)))
   }
 
   /**
@@ -2220,7 +2217,7 @@ export class AcpService {
     return this.#acp.withSession(sessionID, this.#sessions.get(sessionID)?.cwd, operation)
   }
 
-  async #prompt(sessionID, text, model, attachments, variant, delivery) {
+  async #prompt(sessionID, text, model, attachments, variant) {
     // Refuse before touching the session: an agent that never advertised image support
     // would reject the block mid-turn, which reads as a failed prompt rather than a
     // rejected attachment.
@@ -2244,7 +2241,7 @@ export class AcpService {
     // A non-empty queue without an active turn is a queued prompt applying its model before it
     // starts; a new prompt waits behind it rather than overtaking it.
     if (this.#active.has(sessionID) || this.#queues.get(sessionID)?.length) {
-      if (this.#active.has(sessionID) && this.#midTurnPrompt === "steer" && delivery !== "queue" && !SLASH_PROMPT.test(text)) {
+      if (this.#active.has(sessionID) && this.#midTurnPrompt === "steer" && !SLASH_PROMPT.test(text)) {
         // A harness that documents taking input while working gets the prompt immediately instead of
         // the queue. Slash commands must run as their own turn, so they keep the queue even here.
         return this.#steerPrompt(sessionID, text, attachments, variant)

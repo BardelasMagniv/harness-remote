@@ -46,8 +46,7 @@ const COMMON_CAPABILITIES = {
   // turn, where the official adapter documents that behavior; `queue` holds it until that turn
   // completes, which is what every other ACP harness does. The UI presentation of one Send falls out
   // of this capability, so it must match what AcpService actually does per harness.
-  midTurnPrompt: "queue",
-  midTurnDelivery: true
+  midTurnPrompt: "queue"
 }
 
 export const HARNESS_PROFILES = {
