@@ -740,9 +740,11 @@ export class AcpService {
   #replaying = new Set()
   #historyLoader
   #sessionOwnership
-  #nativeLeaseWriters = new Set()
   #ownedSessions = new Set()
   #adoptedSessions = new Set()
+  // OMP load/resume can write session_activation and take the lease before any prompt.
+  // An existing Session is opened only after the ownership check succeeds, so treat the
+  // open handle as this bridge's writer until the Session closes or the adapter exits.
   #acpOpenSessions = new Set()
   #promptAcknowledgements = new Map()
   #titles = new Map()
@@ -966,7 +968,6 @@ export class AcpService {
     for (const sessionID of sessionIDs) {
       this.#loaded.delete(sessionID)
       this.#acpOpenSessions.delete(sessionID)
-      this.#nativeLeaseWriters.delete(sessionID)
       this.#configOptions.delete(sessionID)
       this.#legacyModes.delete(sessionID)
       this.#clearPermissions(sessionID)
@@ -1354,7 +1355,6 @@ export class AcpService {
     await this.#acp.start()
     const result = await this.#acp.request("session/new", { cwd: directory, mcpServers: await this.#mcpServers(directory) })
     this.#acpOpenSessions.add(result.sessionId)
-    if (this.#sessionOwnership) this.#nativeLeaseWriters.add(result.sessionId)
     this.#rememberSessionConfiguration(result.sessionId, result)
     await this.#applyPreferredMode(result.sessionId)
     const session = {
@@ -1385,20 +1385,14 @@ export class AcpService {
 
   async sessionWriteAccess(sessionIDs) {
     if (!this.#sessionOwnership) return new Map()
-    const external = sessionIDs.filter((id) => !this.#nativeLeaseWriters.has(id))
+    const external = sessionIDs.filter((id) => !this.#acpOpenSessions.has(id))
     return external.length ? this.#sessionOwnership(external) : new Map()
   }
 
   async #assertSessionWritable(sessionID) {
-    if (!this.#sessionOwnership || this.#nativeLeaseWriters.has(sessionID)) return
+    if (!this.#sessionOwnership || this.#acpOpenSessions.has(sessionID)) return
     const access = (await this.#sessionOwnership([sessionID])).get(sessionID)
     if (access !== "available") throw ompSessionWriteError(access)
-  }
-
-  #noteNativeWrite(sessionID) {
-    // OMP's `session/load` and `session/resume` only open a handle. A write through that handle
-    // takes the native lease; don't treat a bare open (including one for model options) as ours.
-    if (this.#sessionOwnership && this.#acpOpenSessions.has(sessionID)) this.#nativeLeaseWriters.add(sessionID)
   }
 
   /**
@@ -1569,7 +1563,6 @@ export class AcpService {
         sessionId: sessionID,
         prompt: [{ type: "text", text: `/${this.#nativeRenameCommand} ${title}` }]
       }, 300_000)
-      this.#noteNativeWrite(sessionID)
     } finally {
       if (!wasActive) this.#active.delete(sessionID)
       this.#messages.set(sessionID, messagesBefore)
@@ -1670,7 +1663,6 @@ export class AcpService {
     this.#queues.delete(sessionID)
     this.#active.delete(sessionID)
     this.#acpOpenSessions.delete(sessionID)
-    this.#nativeLeaseWriters.delete(sessionID)
     this.#lastActivity.delete(sessionID)
     this.#lastPrompt.delete(sessionID)
     this.#dirtySnapshots.delete(sessionID)
@@ -1684,7 +1676,7 @@ export class AcpService {
     if (this.#refreshSessionListOnRead || !this.#sessions.has(sessionID)) await this.#refreshSessions()
     // Historical bridge ownership does not survive an ACP close or exit. While another process
     // could own the journal, the transcript must never fall through to an ACP open, even on refresh.
-    if (this.#sessionOwnership && !this.#nativeLeaseWriters.has(sessionID)) return this.#historyLoader(sessionID)
+    if (this.#sessionOwnership && !this.#acpOpenSessions.has(sessionID)) return this.#historyLoader(sessionID)
     await this.#restoreSnapshot(sessionID)
     this.#touchSession(sessionID)
     if (this.#historyLoader?.authoritativeHistory) {
@@ -1797,7 +1789,7 @@ export class AcpService {
    */
   #journalPageAvailable(sessionID) {
     if (typeof this.#historyLoader?.page !== "function") return false
-    if (this.#sessionOwnership && !this.#nativeLeaseWriters.has(sessionID)) return true
+    if (this.#sessionOwnership && !this.#acpOpenSessions.has(sessionID)) return true
     if (this.#historyLoader.authoritativeHistory === true) return true
     if (this.#journalBacked(sessionID)) return true
     return this.#journalPageWhileOwned
@@ -1852,7 +1844,7 @@ export class AcpService {
 
   async todos(sessionID) {
     if (this.#refreshSessionListOnRead || !this.#sessions.has(sessionID)) await this.#refreshSessions()
-    if (this.#sessionOwnership && !this.#nativeLeaseWriters.has(sessionID)) return []
+    if (this.#sessionOwnership && !this.#acpOpenSessions.has(sessionID)) return []
     await this.#restoreSnapshot(sessionID)
     if (this.#historyLoader && !this.#ownedSessions.has(sessionID)) return []
     await this.#load(sessionID)
@@ -2054,7 +2046,7 @@ export class AcpService {
   }
 
   async actions(sessionID) {
-    if (this.#sessionOwnership && !this.#nativeLeaseWriters.has(sessionID)) return []
+    if (this.#sessionOwnership && !this.#acpOpenSessions.has(sessionID)) return []
     if (!this.#commandCatalogs.has(sessionID)) {
       await this.#load(sessionID, true, true)
       await this.#waitForCommandCatalog(sessionID)
@@ -2294,7 +2286,6 @@ export class AcpService {
     const changed = await this.#acp.request(method, method === "session/set_model"
       ? { sessionId: sessionID, modelId: value }
       : { sessionId: sessionID, configId: "model", value })
-    this.#noteNativeWrite(sessionID)
     // Adopt the options the adapter reports for the model it now holds. A harness whose dependent
     // controls differ per model - PI advertises a different thinkingLevel range for each one, from a
     // single `off` up to `max` - otherwise leaves this Session describing the previous model, so the
@@ -2323,7 +2314,6 @@ export class AcpService {
       throw error
     }
     const changed = await this.#acp.request("session/set_config_option", { sessionId: sessionID, configId, value })
-    if (option.currentValue !== value) this.#noteNativeWrite(sessionID)
     if (Array.isArray(changed?.configOptions)) this.#rememberConfigOptions(sessionID, changed.configOptions)
     const current = this.#configOptions.get(sessionID)?.find((item) => item.id === configId)
     if (current) current.currentValue = value
@@ -2465,7 +2455,6 @@ export class AcpService {
     this.#chunkMessageIDs.delete(`${sessionID}:assistant`)
     this.#emit("session.updated", sessionID)
     const turnCompletion = {}
-    this.#noteNativeWrite(sessionID)
     void this.#requestPromptWithRecovery(sessionID, {
       sessionId: sessionID,
       prompt: this.#promptBlocks(text, attachments)
@@ -2847,7 +2836,7 @@ export class AcpService {
 
   /** Cancelling drops anything still queued, including the messages recorded for it. */
   abort(sessionID) {
-    if (this.#sessionOwnership && !this.#nativeLeaseWriters.has(sessionID)) {
+    if (this.#sessionOwnership && !this.#acpOpenSessions.has(sessionID)) {
       return this.#assertSessionWritable(sessionID).then(() => this.#abort(sessionID))
     }
     return this.#abort(sessionID)

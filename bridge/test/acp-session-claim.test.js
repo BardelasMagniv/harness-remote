@@ -27,7 +27,7 @@ class FakeAcp extends EventEmitter {
 
   async request(method, params) {
     this.requests.push([method, params])
-    if (method === "session/load") {
+    if (method === "session/load" || method === "session/resume") {
       if (this.failLoads > 0) {
         this.failLoads -= 1
         throw new Error("session is already active in another writer")
@@ -162,13 +162,14 @@ test("OMP combines native lease evidence and live Collab metadata without reques
   ])
 })
 
-test("a terminal-owned OMP Session stays journal-only and all writer entry points refuse it", async () => {
+test("OMP refuses external writers but recognizes its own lease after opening an available Session", async () => {
   const acp = new FakeAcp()
   const historyLoader = journalLoader()
   historyLoader.page = async () => ({ messages: await historyLoader(), before: null, hasMore: false })
   let access = "terminal"
   const service = new AcpService(acp, {
     historyLoader,
+    journalPageWhileOwned: false,
     sessionOwnership: async (ids) => new Map(ids.map((id) => [id, access]))
   })
   const id = "native-1"
@@ -191,16 +192,19 @@ test("a terminal-owned OMP Session stays journal-only and all writer entry point
 
   access = "unverified"
   await assert.rejects(() => service.claimSession(id), { code: "session_view_only", message: /could not be checked/ })
+  assert.deepEqual(acp.requests, [])
+
+  // OMP 19.4 records activation during the open, before any prompt is sent.
+  const request = acp.request.bind(acp)
+  acp.request = async (method, params) => {
+    const result = await request(method, params)
+    if (method === "session/load" || method === "session/resume") access = "terminal"
+    return result
+  }
   access = "available"
   assert.equal(await service.claimSession(id), true)
   assert.deepEqual(acp.requests.map(([method]) => method), ["session/load"])
-
-  // Merely claiming/opening in ACP need not acquire the disk lease; recheck before the first Send.
-  access = "terminal"
-  await assert.rejects(() => service.prompt(id, "do not send"), { code: "session_view_only" })
-  assert.deepEqual(acp.requests.map(([method]) => method), ["session/load"])
-
-  access = "available"
+  assert.equal((await service.sessionWriteAccess([id])).get(id) ?? "available", "available")
   await service.prompt(id, "send now")
   assert.deepEqual(acp.requests.map(([method]) => method), ["session/load", "session/prompt"])
   assert.doesNotThrow(() => service.abort(id))
@@ -210,6 +214,13 @@ test("a terminal-owned OMP Session stays journal-only and all writer entry point
   await assert.rejects(() => service.prompt(id, "do not send after ACP exit"), { code: "session_view_only" })
   assert.equal((await service.messages(id, true))[0].info.id, "persisted-assistant")
   assert.deepEqual(acp.requests.map(([method]) => method), ["session/load", "session/prompt"])
+
+  // The next adapter may support resume instead of replaying history with load.
+  acp.sessionCapabilities = { resume: {} }
+  access = "available"
+  assert.equal((await service.modes(id, { load: true })).loaded, true)
+  assert.deepEqual(acp.requests.map(([method]) => method), ["session/load", "session/prompt", "session/resume"])
+  assert.equal((await service.sessionWriteAccess([id])).get(id) ?? "available", "available")
 })
 
 test("OMP advertises view-only access on the wire and refuses direct HTTP prompt and abort", async (t) => {
