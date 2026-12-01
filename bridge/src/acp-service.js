@@ -1037,7 +1037,7 @@ export class AcpService {
   #recordQuestion({ id: rpcID, params }) {
     const sessionID = params?.sessionId
     const session = this.#sessions.get(sessionID)
-    // OMP announces ask with its raw HTML in a tool_call before elicitation/create.
+    // OMP sends the HTML and elicitation separately; either can arrive first.
     const pending = this.#askCalls.get(sessionID)
     const ask = pending?.[0]
     const form = parseAcpQuestion(params, ask?.html)
@@ -1066,6 +1066,22 @@ export class AcpService {
     this.#questions.delete(id)
     this.#emit(answers === null ? "question.rejected" : "question.replied", question.sessionID)
     return true
+  }
+
+  #recordAskToolCall(sessionID, callID, html) {
+    for (const question of this.#questions.values()) {
+      if (question.sessionID !== sessionID || question.callID) continue
+      question.callID = callID
+      if (typeof html === "string") {
+        question.form = { ...question.form, html }
+        this.#emit("question.asked", sessionID)
+      }
+      return
+    }
+    const ask = { callID, html }
+    const pending = this.#askCalls.get(sessionID)
+    if (!pending) this.#askCalls.set(sessionID, [ask])
+    else pending.push(ask)
   }
 
   #clearQuestions(sessionID, cancel = false, callID) {
@@ -3516,10 +3532,7 @@ export class AcpService {
     const { sessionId, update } = params
     if (typeof update.toolCallId === "string" && update.toolCallId) {
       if (update.sessionUpdate === "tool_call" && update.name === "ask" && !this.#replaying.has(sessionId)) {
-        const ask = { callID: update.toolCallId, html: update.rawInput?.html }
-        const pending = this.#askCalls.get(sessionId)
-        if (!pending) this.#askCalls.set(sessionId, [ask])
-        else pending.push(ask)
+        this.#recordAskToolCall(sessionId, update.toolCallId, update.rawInput?.html)
       } else if (update.sessionUpdate === "tool_call_update" && ["completed", "failed", "cancelled"].includes(update.status)) {
         this.#clearQuestions(sessionId, true, update.toolCallId)
       }

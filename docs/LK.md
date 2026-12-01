@@ -76,7 +76,7 @@ preselected values, and partial answers. Older bridges show plain question cards
 support `ask` at all. See the
 [phone steps](LK_CHATS_GUIDE.md#find-a-chat-or-reply) for answering.
 
-OMP 19.3.0 and 19.4.0 send the original form in the `ask` tool call, before the separate ACP
+OMP 19.3.0 and 19.4.0 send the original form in the `ask` tool call. The separate ACP
 elicitation request supplies plain-text context and the answer schema. LK uses the original
 layout for display and the schema for replies; if the original is unavailable, LK shows the
 message and schema instead. LK omits empty answers even when the schema marks them required.
