@@ -35,6 +35,7 @@ import java.util.UUID;
     @Permission(alias = "mic", strings = { Manifest.permission.RECORD_AUDIO })
 })
 public final class LkVoicePlugin extends Plugin {
+    private static final String OFFLINE_UNAVAILABLE = "OFFLINE_RECOGNITION_UNAVAILABLE";
     private final Handler main = new Handler(Looper.getMainLooper());
     private SpeechRecognizer recognition;
     private PluginCall dictation;
@@ -126,7 +127,7 @@ public final class LkVoicePlugin extends Plugin {
         main.post(() -> {
             if (getPermissionState("mic") != PermissionState.GRANTED) { call.reject("Microphone permission is denied."); return; }
             if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(getContext())) {
-                call.reject("On-device dictation is unavailable. Enable offline speech recognition in Android settings."); return;
+                call.reject("On-device recognition is unavailable.", OFFLINE_UNAVAILABLE); return;
             }
             if (dictation != null) { call.reject("Another dictation is active."); return; }
             dictation = call;
@@ -149,11 +150,13 @@ public final class LkVoicePlugin extends Plugin {
                             finish("", null);
                             return;
                         }
+                        if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
+                            finish(null, "This speech language is not available offline.", OFFLINE_UNAVAILABLE);
+                            return;
+                        }
                         finish(null, error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ? "Microphone permission is denied."
-                            : error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
-                                ? "This speech language is not available offline. Download it or choose another language."
-                                : error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-                                    ? "No speech was recognized." : "Android could not recognize audio. Try again.");
+                            : error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                                ? "No speech was recognized." : "Android could not recognize audio. Try again.");
                     }
                     @Override public void onResults(Bundle results) {
                         if (recognition != current) return;
@@ -170,7 +173,7 @@ public final class LkVoicePlugin extends Plugin {
                 }
                 current.startListening(intent);
                 main.postDelayed(dictationDeadline, 65_000);
-            } catch (RuntimeException e) { finish(null, "Android could not start on-device dictation."); }
+            } catch (RuntimeException e) { finish(null, "Android could not start on-device dictation.", OFFLINE_UNAVAILABLE); }
         });
     }
 
@@ -191,6 +194,10 @@ public final class LkVoicePlugin extends Plugin {
     }
 
     private void finish(String text, String error) {
+        finish(text, error, null);
+    }
+
+    private void finish(String text, String error, String code) {
         main.removeCallbacks(dictationDeadline);
         final PluginCall call = dictation;
         final SpeechRecognizer current = recognition;
@@ -200,7 +207,7 @@ public final class LkVoicePlugin extends Plugin {
         ending = false;
         if (current != null) current.destroy();
         if (call == null) return;
-        if (error != null) call.reject(error);
+        if (error != null) call.reject(error, code);
         else call.resolve(new JSObject().put("text", text == null ? "" : text));
     }
 

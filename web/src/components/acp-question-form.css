@@ -1,0 +1,46 @@
+.acp-ask { min-inline-size: 0; }
+.acp-ask-layout { overflow-wrap: anywhere; }
+.acp-ask-layout :is(p, ul, ol, pre, figure, blockquote, table) { margin: 0 0 0.75rem; }
+.acp-ask-layout :is(ul, ol) { padding-inline-start: 1.45rem; }
+.acp-ask-layout :is(img, svg) { display: block; max-inline-size: 100%; margin-block: 0.5rem; }
+.acp-ask-layout img { max-block-size: 15rem; object-fit: contain; }
+.acp-ask-layout svg { max-block-size: 20rem; }
+.acp-ask-layout pre {
+  overflow: auto; white-space: pre; padding: 0.65rem;
+  border-radius: 0.5rem; background: var(--td3-panel);
+}
+.acp-ask-scroll { max-inline-size: 100%; overflow-x: auto; margin-block-end: 0.7rem; }
+.acp-ask-scroll table { min-inline-size: 100%; width: max-content; margin: 0; border-collapse: collapse; }
+.acp-ask-scroll :is(td, th) { padding: 0.45rem 0.65rem; border: 1px solid var(--td3-yellow-border); text-align: start; }
+.acp-ask-scroll th { background: var(--td3-panel); }
+.tdw-attention-card.acp-ask fieldset { min-inline-size: 0; }
+.bui-approval .acp-ask legend { font-size: 0.9rem; margin-block-end: 0.4rem; }
+.tdw-attention-card.acp-ask .acp-ask-field { margin-block: 0.25rem 0.9rem; }
+.acp-ask-choices { display: grid; gap: 0.35rem; }
+.acp-ask-choices label {
+  display: flex; align-items: center; gap: 0.65rem; min-block-size: 44px;
+  padding: 0.4rem 0.65rem; border: 1px solid var(--td3-yellow-border); border-radius: 0.55rem;
+  cursor: pointer;
+}
+.acp-ask-choices label:has(:checked) { border-color: var(--td3-blue-border); background: var(--td3-blue-soft); }
+.tdw-attention-card.acp-ask .acp-ask-choices input {
+  inline-size: 18px; block-size: 18px; margin: 0; padding: 0; flex: 0 0 18px;
+}
+.acp-ask-choices small { display: block; color: var(--td3-muted); }
+.tdw-attention-card.acp-ask :is(input:not([type="radio"], [type="checkbox"]), select, textarea) {
+  box-sizing: border-box; inline-size: 100%; min-inline-size: 0; margin: 0; min-block-size: 44px;
+  border: 1px solid var(--td3-yellow-border); border-radius: 0.55rem; padding: 0.55rem 0.65rem;
+  background: var(--td3-panel); color: inherit; font: inherit; font-size: max(16px, 1em);
+}
+.acp-ask select[multiple] { min-block-size: 5rem; }
+.acp-ask textarea { resize: vertical; }
+.acp-ask-other { display: grid; gap: 0.3rem; margin-block-start: 0.4rem; }
+.acp-ask-other span { font-size: 0.8rem; font-weight: 650; }
+.acp-ask-clear {
+  min-block-size: 44px; border: 0; padding-inline: 0.4rem; background: none;
+  color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.acp-ask :is(input, select, textarea, button, [tabindex]):focus-visible {
+  outline: 2px solid var(--td3-blue-border); outline-offset: 1px; scroll-margin-block: 12px;
+}
+.bui-approval .acp-ask p.acp-ask-hint { margin-block: 0.65rem 0; color: var(--td3-text-2); }

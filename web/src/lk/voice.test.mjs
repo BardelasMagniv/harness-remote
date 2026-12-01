@@ -56,10 +56,15 @@ test('voice detection requires sustained speech and a full 1.2 seconds of silenc
   assert.equal(activity(0.004, 1800), "ended")
 })
 
-test('Android draft dictation requests the mic and sends held audio to private Whisper', async (t) => {
+test('Android draft and Live use the private Whisper route when intended', async (t) => {
   const nativeCalls = []
   const audio = new Blob(['sample'], { type: 'audio/webm;codecs=opus' })
   let stopped = false
+  let offline = () => ({ text: 'On-device voice' })
+  let rms = 0
+  let time = 0
+  let tick
+  let mediaStarts = 0
   class Recorder {
     static isTypeSupported(type) { return type === audio.type }
     start() { this.state = 'recording' }
@@ -77,18 +82,29 @@ test('Android draft dictation requests the mic and sends held audio to private W
   replace(globalThis, 'androidBridge', {})
   replace(globalThis, 'window', globalThis)
   replace(globalThis, 'MediaRecorder', Recorder)
+  replace(globalThis, 'AudioContext', class {
+    createMediaStreamSource() { return { connect() {} } }
+    createAnalyser() { return { getFloatTimeDomainData(frame) { frame.fill(rms) } } }
+    async resume() {}
+    async close() { tick = undefined }
+  })
+  replace(globalThis, 'performance', { now: () => time })
+  replace(globalThis, 'setInterval', (callback) => { tick = callback; return 0 })
   replace(globalThis, 'Capacitor', {
-    PluginHeaders: [{ name: 'LkVoice', methods: ['microphone', 'dictate'].map((name) => ({ name, rtype: 'promise' })) }],
+    PluginHeaders: [{ name: 'LkVoice', methods: ['microphone', 'dictate', 'endDictation'].map((name) => ({ name, rtype: 'promise' })) }],
     async nativePromise(_plugin, method) {
       nativeCalls.push(method)
-      return method === 'dictate' ? { text: 'Wrong transport' } : undefined
+      return method === 'dictate' ? offline() : undefined
     }
   })
   replace(navigator, 'mediaDevices', {
-    async getUserMedia() { return { getTracks: () => [{ stop() { stopped = true } }] } }
+    async getUserMedia() {
+      mediaStarts += 1
+      return { getTracks: () => [{ stop() { stopped = true } }] }
+    }
   })
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ text: 'Whisper text' }))
-  const { startDictation } = await import('./voice-device.ts')
+  const { startDictation, createLiveListener } = await import('./voice-device.ts')
   const dictation = await startDictation('he-IL', new AbortController().signal)
   assert.equal(fetch.mock.callCount(), 0)
   dictation.finish(false)
@@ -101,4 +117,32 @@ test('Android draft dictation requests the mic and sends held audio to private W
   assert.equal(request.method, 'POST')
   assert.equal(request.headers['Content-Type'], audio.type)
   assert.equal(request.body.size, audio.size)
+
+  const signal = new AbortController().signal
+  const listen = createLiveListener()
+  assert.equal(await listen('en-US', signal), 'On-device voice')
+  assert.equal(mediaStarts, 1)
+  offline = () => { throw Object.assign(new Error("Language unavailable"), { code: 'OFFLINE_RECOGNITION_UNAVAILABLE' }) }
+  function pulse(timestamp, volume) { time = timestamp; rms = volume; tick() }
+  for (const [index, language] of ['en-US', 'he-IL'].entries()) {
+    const turn = listen(language, signal)
+    await new Promise(setImmediate)
+    pulse(0, 0.09)
+    pulse(160, 0.09)
+    pulse(1359, 0.005)
+    assert.equal(fetch.mock.callCount(), index + 1, 'do not transcribe before the end of the turn')
+    pulse(1360, 0.005)
+    assert.equal(await turn, 'Whisper text')
+    assert.equal(fetch.mock.calls[index + 1].arguments[0], 'https://ax42.tail833b45.ts.net:8447/v1/stt?lang=auto')
+  }
+  assert.equal(nativeCalls.filter((call) => call === 'dictate').length, 2, 'do not retry a missing pack between turns')
+  const muted = new AbortController()
+  const mutedTurn = listen('en-US', muted.signal)
+  await new Promise(setImmediate)
+  muted.abort()
+  assert.equal(await mutedTurn, '')
+  assert.equal(fetch.mock.callCount(), 3, 'muting must discard the recording')
+  offline = () => { throw new Error('Microphone permission is denied.') }
+  await assert.rejects(createLiveListener()('en-US', signal), /permission is denied/)
+  assert.equal(fetch.mock.callCount(), 3, 'do not fall back on a permission error')
 })

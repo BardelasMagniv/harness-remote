@@ -298,10 +298,26 @@ export type QuestionInfo = {
   custom?: boolean
 }
 
+export type AcpQuestionField = {
+  key: string
+  question: string
+  header: string
+  type: "string" | "boolean" | "number" | "integer" | "array"
+  format?: string
+  options: (QuestionOption & { value: string | boolean })[]
+  multiple: boolean
+  other?: string
+  otherDescription?: string
+  default?: string | number | boolean | string[]
+}
+
+export type AcpQuestionAnswer = { values: (string | boolean)[]; other?: string }
+
 export type QuestionRequest = {
   id: string
   sessionID: string
   questions: QuestionInfo[]
+  form?: { message: string; html?: string; fields: AcpQuestionField[]; _meta?: unknown }
   tool?: {
     messageID: string
     callID: string

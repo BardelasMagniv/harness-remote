@@ -67,27 +67,42 @@ export function stopReplySpeech() {
 
 export type Dictation = { finish: (cancel: boolean) => void; text: Promise<string> }
 
-export async function startDictation(language: VoiceLanguage, signal: AbortSignal, handsFree = false, onLevel?: (level: number) => void): Promise<Dictation> {
+async function requestMicrophone(signal: AbortSignal) {
   if (android) {
     await nativeVoice.microphone()
     signal.throwIfAborted()
   }
-  // Android's offline recognizer is for Live. A held draft uses the same
-  // private Whisper endpoint on phone and desktop, without a language pack.
-  if (android && handsFree) {
-    const id = crypto.randomUUID()
-    let ended = false
-    const finish = (cancel: boolean) => {
-      if (ended && !cancel) return
-      ended = true
-      void nativeVoice.endDictation({ id, cancel }).catch(() => undefined)
+}
+
+export async function startDictation(language: VoiceLanguage, signal: AbortSignal): Promise<Dictation> {
+  await requestMicrophone(signal)
+  return recordWhisper(language, signal, false)
+}
+
+/** Remember an unavailable pack only for this call; the next call can try offline again. */
+export function createLiveListener() {
+  let useWhisper = !android
+  return async (language: VoiceLanguage, signal: AbortSignal, onLevel?: (level: number) => void): Promise<string> => {
+    await requestMicrophone(signal)
+    if (!useWhisper) {
+      const id = crypto.randomUUID()
+      const cancel = () => { void nativeVoice.endDictation({ id, cancel: true }).catch(() => undefined) }
+      signal.addEventListener("abort", cancel, { once: true })
+      try {
+        return (await nativeVoice.dictate({ id, language, handsFree: true })).text
+      } catch (error) {
+        signal.throwIfAborted()
+        if (!error || typeof error !== "object" || !("code" in error) || error.code !== "OFFLINE_RECOGNITION_UNAVAILABLE") throw error
+        useWhisper = true
+      } finally {
+        signal.removeEventListener("abort", cancel)
+      }
     }
-    const cancel = () => finish(true)
-    signal.addEventListener("abort", cancel, { once: true })
-    const text = nativeVoice.dictate({ id, language, handsFree }).then((response) => response.text)
-      .finally(() => signal.removeEventListener("abort", cancel))
-    return { text, finish }
+    return (await recordWhisper("auto", signal, true, onLevel)).text
   }
+}
+
+async function recordWhisper(language: VoiceLanguage | "auto", signal: AbortSignal, handsFree: boolean, onLevel?: (level: number) => void): Promise<Dictation> {
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") throw new Error("Microphone recording is unavailable on this device.")
   const mime = "audio/webm;codecs=opus"
   if (!MediaRecorder.isTypeSupported(mime)) throw new Error("This device cannot record WebM/Opus audio.")
@@ -184,8 +199,9 @@ export async function stopWhenUserSpeaks(signal: AbortSignal, onLevel?: (level: 
   } catch (error) { stop(); throw error }
 }
 
-async function transcribe(audio: Blob, language: VoiceLanguage, signal: AbortSignal): Promise<string> {
-  const response = await fetch(`${VOICE_ORIGIN}/v1/stt?lang=${language === "he-IL" ? "he" : "en"}`, {
+async function transcribe(audio: Blob, language: VoiceLanguage | "auto", signal: AbortSignal): Promise<string> {
+  const lang = language === "auto" ? "auto" : language === "he-IL" ? "he" : "en"
+  const response = await fetch(`${VOICE_ORIGIN}/v1/stt?lang=${lang}`, {
     method: "POST", headers: { "Content-Type": audio.type }, body: audio,
     signal: AbortSignal.any([signal, AbortSignal.timeout(55_000)]), credentials: "omit"
   }).catch((error: unknown) => {

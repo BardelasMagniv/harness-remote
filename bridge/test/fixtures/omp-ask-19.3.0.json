@@ -1,0 +1,139 @@
+{
+  "elicitation": {
+    "jsonrpc": "2.0",
+    "id": 0,
+    "method": "elicitation/create",
+    "params": {
+      "mode": "form",
+      "sessionId": "fixture-omp-ask",
+      "message": "Compare a and b before answering.\n\n- Alpha\n- Beta\n\n1. Read\n2. Decide\n\nVariable | Value\na | 42\nb | 7\n\na * b",
+      "requestedSchema": {
+        "type": "object",
+        "properties": {
+          "route": {
+            "type": "string",
+            "title": "Pick an option",
+            "oneOf": [
+              {
+                "const": "a",
+                "title": "Alpha route"
+              },
+              {
+                "const": "b",
+                "title": "Beta route"
+              }
+            ],
+            "default": "a"
+          },
+          "route__other": {
+            "type": "string",
+            "title": "Pick an option — Other",
+            "description": "Your own answer instead"
+          },
+          "tags": {
+            "type": "array",
+            "title": "Choose tags",
+            "items": {
+              "anyOf": [
+                {
+                  "const": "x",
+                  "title": "X tag"
+                },
+                {
+                  "const": "y",
+                  "title": "Y tag"
+                }
+              ]
+            },
+            "default": [
+              "x"
+            ]
+          },
+          "tags__other": {
+            "type": "string",
+            "title": "Choose tags — Other",
+            "description": "Another answer, added to those checked"
+          },
+          "color": {
+            "type": "string",
+            "title": "Color",
+            "oneOf": [
+              {
+                "const": "red",
+                "title": "Red"
+              },
+              {
+                "const": "blue",
+                "title": "Blue"
+              }
+            ],
+            "default": "blue"
+          },
+          "colors": {
+            "type": "array",
+            "title": "Extra colors",
+            "items": {
+              "anyOf": [
+                {
+                  "const": "red",
+                  "title": "Red"
+                },
+                {
+                  "const": "blue",
+                  "title": "Blue"
+                }
+              ]
+            },
+            "default": [
+              "red"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": "Initial title"
+          },
+          "count": {
+            "type": "number",
+            "title": "Count",
+            "default": 6
+          },
+          "date": {
+            "type": "string",
+            "title": "Date",
+            "default": "2026-12-01"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email",
+            "default": "example@example.com"
+          },
+          "url": {
+            "type": "string",
+            "title": "URL",
+            "default": "https://example.com"
+          },
+          "details": {
+            "type": "string",
+            "title": "Details",
+            "default": "Initial details"
+          }
+        },
+        "required": [
+          "route"
+        ]
+      }
+    }
+  },
+  "toolCall": {
+    "sessionUpdate": "tool_call",
+    "toolCallId": "fixture-omp-tool",
+    "name": "ask",
+    "title": "ask",
+    "kind": "other",
+    "status": "pending",
+    "rawInput": {
+      "html": "<form><p>Compare a and b before answering.</p><ul><li>Alpha</li><li>Beta</li></ul><ol><li>Read</li><li>Decide</li></ol><table><thead><tr><th>Variable</th><th>Value</th></tr></thead><tbody><tr><td>a</td><td>42</td></tr><tr><td>b</td><td>7</td></tr></tbody></table><pre>a * b</pre><img alt=\"Dot\" src=\"data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" aria-label=\"Circle\"><circle cx=\"12\" cy=\"12\" r=\"9\" fill=\"teal\"/></svg><fieldset><legend>Pick an option</legend><label><input type=\"radio\" name=\"route\" value=\"a\" checked required>Alpha route</label><label><input type=\"radio\" name=\"route\" value=\"b\">Beta route</label></fieldset><fieldset><legend>Choose tags</legend><label><input type=\"checkbox\" name=\"tags\" value=\"x\" checked>X tag</label><label><input type=\"checkbox\" name=\"tags\" value=\"y\">Y tag</label></fieldset><label>Color <select name=\"color\"><option value=\"red\">Red</option><option value=\"blue\" selected>Blue</option></select></label><label>Extra colors <select name=\"colors\" multiple><option value=\"red\" selected>Red</option><option value=\"blue\">Blue</option></select></label><label>Title <input name=\"title\" type=\"text\" value=\"Initial title\"></label><label>Count <input name=\"count\" type=\"number\" value=\"6\"></label><label>Date <input name=\"date\" type=\"date\" value=\"2026-12-01\"></label><label>Email <input name=\"email\" type=\"email\" value=\"example@example.com\"></label><label>URL <input name=\"url\" type=\"url\" value=\"https://example.com\"></label><label>Details <textarea name=\"details\">Initial details</textarea></label></form>"
+    }
+  }
+}

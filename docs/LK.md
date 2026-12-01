@@ -71,9 +71,15 @@ installation.
 ## Chat and bridge compatibility
 
 The renderer reads pending questions and permissions from the attached bridge on open and when
-the app returns to the foreground. An OMP bridge with question support can return multiple
-questions in one card; older bridges cannot relay OMP's `ask` tool. See the
+the app returns to the foreground. Update both the app and OMP bridge for rich `ask` forms,
+preselected values, and partial answers. Older bridges show plain question cards if they
+support `ask` at all. See the
 [phone steps](LK_CHATS_GUIDE.md#find-a-chat-or-reply) for answering.
+
+OMP 19.3.0 and 19.4.0 send the original form in the `ask` tool call, before the separate ACP
+elicitation request supplies plain-text context and the answer schema. LK uses the original
+layout for display and the schema for replies; if the original is unavailable, LK shows the
+message and schema instead. LK omits empty answers even when the schema marks them required.
 
 ACP bridges can put `turnCompletion: { stopReason?, errorMessage? }` on `session.updated`.
 LK uses that detail for **Stopped** notices. Normal `end_turn` with no text shows **Finished
@@ -97,8 +103,10 @@ the app opens the Company page instead.
 The LK builds allow microphone access only for their main app page. On Android and Windows,
 draft dictation sends the recorded phrase as WebM/Opus to the private ax42 transcription
 service over Tailscale (`https://ax42.tail833b45.ts.net:8447/v1/stt`). Windows Live uses the same
-service; Android Live uses offline device recognition. Both platforms use a device voice for
-read-aloud. Live sends recognized text through the open OMP chat’s existing bridge. It does not
-use a separate agent or require a Codex sign-in.
+service. Android Live first tries on-device recognition, then uses private Whisper for the rest
+of the call if the Android recognizer or language pack is unavailable. Whisper Live detects
+pauses and automatically recognizes Hebrew or English. It does not use Google's network
+recognizer. Both platforms use a device voice for read-aloud. Live sends recognized text through
+the open OMP chat’s existing bridge. It does not use a separate agent or require a Codex sign-in.
 
 [actions]: https://github.com/BardelasMagniv/harness-remote/actions

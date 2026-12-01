@@ -23,6 +23,7 @@ import type {
   ProjectCurrent,
   PathInfo,
   QuestionRequest,
+  AcpQuestionAnswer,
   PermissionRequest,
   ServerConfig,
   Session,
@@ -609,7 +610,7 @@ export const api = {
     return request<QuestionRequest[]>(config, withDirectory("/question", directory))
   },
 
-  replyQuestion(config: ServerConfig, requestID: string, answers: string[][], directory?: string) {
+  replyQuestion(config: ServerConfig, requestID: string, answers: string[][] | AcpQuestionAnswer[], directory?: string) {
     return request<boolean>(config, withDirectory(`/question/${requestID}/reply`, directory), {
       method: "POST",
       body: { answers }

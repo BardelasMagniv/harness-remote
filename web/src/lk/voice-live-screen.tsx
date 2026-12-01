@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { useDialogDismiss } from "../useDialogDismiss"
 import { VoiceIcon } from "./voice-controls"
-import { speakReply, startDictation, stopReplySpeech, stopWhenUserSpeaks, type VoiceLanguage } from "./voice-device"
+import { createLiveListener, speakReply, stopReplySpeech, stopWhenUserSpeaks, type VoiceLanguage } from "./voice-device"
 import { voiceMatchesPlayback } from "./voice-live-protocol"
 
 export type LkLiveOptions = { title: string; close: () => void }
@@ -31,6 +31,7 @@ export function LiveVoiceScreen({ title, close, language, send }: LkLiveOptions 
 
   useEffect(() => {
     const call = new AbortController()
+    const listen = createLiveListener()
     let lastPlayback = ""
     function append(role: Caption["role"], text: string) {
       setCaptions((items) => [...items.slice(-19), { role, text }])
@@ -56,8 +57,7 @@ export function LiveVoiceScreen({ title, close, language, send }: LkLiveOptions 
         const signal = AbortSignal.any([call.signal, hearing.signal])
         let text = ""
         try {
-          const dictation = await startDictation(actions.current.language, signal, true, level)
-          text = (await dictation.text).trim()
+          text = (await listen(actions.current.language, signal, level)).trim()
         } catch (reason) {
           if (!signal.aborted) throw reason
         } finally {

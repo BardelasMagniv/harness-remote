@@ -1035,22 +1035,27 @@ export class AcpService {
   }
 
   #recordQuestion({ id: rpcID, params }) {
-    const form = parseAcpQuestion(params)
     const sessionID = params?.sessionId
     const session = this.#sessions.get(sessionID)
+    // OMP announces ask with its raw HTML in a tool_call before elicitation/create.
+    const pending = this.#askCalls.get(sessionID)
+    const ask = pending?.[0]
+    const form = parseAcpQuestion(params, ask?.html)
     if (!form || !session) {
       this.#acp.replyQuestion(rpcID, { action: "cancel" })
       return
     }
+    if (pending?.length === 1) this.#askCalls.delete(sessionID)
+    else pending?.shift()
     const id = `acp-${randomUUID()}`
-    this.#questions.set(id, { id, sessionID, directory: session.cwd, rpcID, callID: this.#askCalls.get(sessionID), ...form })
+    this.#questions.set(id, { id, sessionID, directory: session.cwd, rpcID, callID: ask?.callID, ...form })
     this.#emit("question.asked", sessionID)
   }
 
   questions(directory) {
     return [...this.#questions.values()]
       .filter((question) => !directory || !question.directory || sameDirectory(question.directory, directory))
-      .map(({ id, sessionID, questions }) => ({ id, sessionID, questions }))
+      .map(({ id, sessionID, questions, form }) => ({ id, sessionID, questions, form }))
   }
 
   replyQuestion(id, answers, directory) {
@@ -1064,7 +1069,15 @@ export class AcpService {
   }
 
   #clearQuestions(sessionID, cancel = false, callID) {
-    if (!callID || this.#askCalls.get(sessionID) === callID) this.#askCalls.delete(sessionID)
+    if (!callID) this.#askCalls.delete(sessionID)
+    else {
+      const pending = this.#askCalls.get(sessionID)
+      const index = pending?.findIndex((ask) => ask.callID === callID) ?? -1
+      if (index !== -1) {
+        if (pending.length === 1) this.#askCalls.delete(sessionID)
+        else pending.splice(index, 1)
+      }
+    }
     for (const [id, question] of this.#questions) {
       if (question.sessionID !== sessionID || (callID && question.callID !== callID)) continue
       this.#questions.delete(id)
@@ -3503,7 +3516,10 @@ export class AcpService {
     const { sessionId, update } = params
     if (typeof update.toolCallId === "string" && update.toolCallId) {
       if (update.sessionUpdate === "tool_call" && update.name === "ask" && !this.#replaying.has(sessionId)) {
-        this.#askCalls.set(sessionId, update.toolCallId)
+        const ask = { callID: update.toolCallId, html: update.rawInput?.html }
+        const pending = this.#askCalls.get(sessionId)
+        if (!pending) this.#askCalls.set(sessionId, [ask])
+        else pending.push(ask)
       } else if (update.sessionUpdate === "tool_call_update" && ["completed", "failed", "cancelled"].includes(update.status)) {
         this.#clearQuestions(sessionId, true, update.toolCallId)
       }

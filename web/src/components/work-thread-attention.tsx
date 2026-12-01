@@ -3,7 +3,8 @@ import { api } from "../api"
 import { discoverMachine, recordApprovalDecision, type ApprovalDecisionIdentity } from "../machineClient"
 import { permissionExecutionContext } from "../native-session-attention-notifications"
 import { classifyNativeSessionAttention } from "../native-session-attention"
-import type { PermissionRequest, QuestionRequest, ServerConfig } from "../types"
+import type { AcpQuestionAnswer, PermissionRequest, QuestionRequest, ServerConfig } from "../types"
+import { AcpQuestionForm } from "./acp-question-form"
 
 type Props = {
   config: ServerConfig
@@ -159,21 +160,27 @@ export function WorkThreadAttention({ config, directory, questions, permissions,
     }
   }
 
-  async function respondQuestion(request: QuestionRequest) {
-    const result = request.questions.map((_question, index) => {
-      const key = answerKey(request.id, index)
-      const selected = answers[key] ?? []
-      const typed = (custom[key] || "").trim()
-      return typed ? [...selected, typed] : selected
-    })
-    if (result.some((answer) => answer.length === 0)) {
-      setError("Answer each question before continuing.")
-      return
+  async function respondQuestion(request: QuestionRequest, formAnswers?: AcpQuestionAnswer[] | null) {
+    let result: string[][] | AcpQuestionAnswer[] | null
+    if (formAnswers === undefined) {
+      result = request.questions.map((_question, index) => {
+        const key = answerKey(request.id, index)
+        const selected = answers[key] ?? []
+        const typed = (custom[key] || "").trim()
+        return typed ? [...selected, typed] : selected
+      })
+      if (result.some((answer) => answer.length === 0)) {
+        setError("Answer each question before continuing.")
+        return
+      }
+    } else {
+      result = formAnswers
     }
     setSubmitting(request.id)
     setError(null)
     try {
-      await api.replyQuestion(config, request.id, result, directory)
+      if (result === null) await api.rejectQuestion(config, request.id, directory)
+      else await api.replyQuestion(config, request.id, result, directory)
       await settleResolvedAttention(onResolved, config.backend)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
@@ -209,7 +216,10 @@ export function WorkThreadAttention({ config, directory, questions, permissions,
         </strong>
       </div>
 
-      {questions.map((request) => (
+      {questions.map((request) => request.form ? (
+        <AcpQuestionForm key={request.id} form={request.form} busy={submitting === request.id}
+          onReply={(answers) => void respondQuestion(request, answers)} />
+      ) : (
         <div className="tdw-attention-card" key={request.id}>
           {request.questions.map((question, index) => {
             const key = answerKey(request.id, index)
@@ -249,6 +259,9 @@ export function WorkThreadAttention({ config, directory, questions, permissions,
             )
           })}
           <div className="tdw-attention-actions">
+            {request.id.startsWith("acp-") ?
+              <button type="button" className="tdw-button secondary" disabled={submitting === request.id}
+                onClick={() => void respondQuestion(request, null)}>Skip</button> : null}
             <button type="button" className="tdw-button primary" disabled={submitting === request.id} onClick={() => void respondQuestion(request)}>
               {submitting === request.id ? "Sending..." : "Send answer"}
             </button>
