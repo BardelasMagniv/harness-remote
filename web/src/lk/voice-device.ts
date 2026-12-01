@@ -1,51 +1,75 @@
 import { Capacitor, registerPlugin } from "@capacitor/core"
 import { replySpeechLanguage, splitSpeechText } from "./voice-text"
+import { createVoiceActivity } from "./voice-activity"
 
 export const VOICE_ORIGIN = "https://ax42.tail833b45.ts.net:8447"
 export type VoiceLanguage = "en-US" | "he-IL"
 
 const nativeVoice = registerPlugin<{
   microphone(): Promise<void>
-  dictate(input: { id: string; language: VoiceLanguage }): Promise<{ text: string }>
+  prepareOfflineLanguage(input: { language: VoiceLanguage }): Promise<{ status: "ready" | "scheduled" }>
+  dictate(input: { id: string; language: VoiceLanguage; handsFree: boolean }): Promise<{ text: string }>
   endDictation(input: { id: string; cancel: boolean }): Promise<void>
   speak(input: { chunks: string[]; language: VoiceLanguage }): Promise<void>
   stopSpeaking(): Promise<void>
 }>("LkVoice")
 
-const android = () => Capacitor.getPlatform() === "android"
-export async function requestVoiceMicrophone() {
-  if (android()) await nativeVoice.microphone()
+const android = Capacitor.getPlatform() === "android"
+let finishBrowserSpeech: (() => void) | undefined
+
+export async function prepareOfflineLanguage(language: VoiceLanguage) {
+  return nativeVoice.prepareOfflineLanguage({ language })
 }
 
 export async function speakReply(text: string) {
   const language = replySpeechLanguage(text)
   const chunks = splitSpeechText(text).slice(0, 40)
   if (!chunks.length) return
-  if (android()) return nativeVoice.speak({ chunks, language })
+  if (android) return nativeVoice.speak({ chunks, language })
   if (!("speechSynthesis" in window)) throw new Error("Read-aloud is unavailable on this device.")
-  window.speechSynthesis.cancel()
+  stopReplySpeech()
   const voices = speechSynthesis.getVoices()
   const voice = voices.find((item) => item.localService && item.lang.toLowerCase() === language.toLowerCase())
     ?? voices.find((item) => item.localService && item.lang.toLowerCase().startsWith(language.slice(0, 2)))
   if (!voice) throw new Error(`Install an ${language === "he-IL" ? "offline Hebrew" : "offline English"} voice in device settings.`)
-  for (const chunk of chunks) {
+  const selectedVoice = voice
+  const { promise, resolve, reject } = Promise.withResolvers<void>()
+  finishBrowserSpeech = resolve
+  let index = 0
+  function next() {
+    if (finishBrowserSpeech !== resolve) return
+    const chunk = chunks[index++]
+    if (!chunk) { finishBrowserSpeech = undefined; resolve(); return }
     const line = new SpeechSynthesisUtterance(chunk)
     line.lang = language
-    line.voice = voice
+    line.voice = selectedVoice
+    line.onend = next
+    line.onerror = () => {
+      if (finishBrowserSpeech !== resolve) return
+      finishBrowserSpeech = undefined
+      reject(new Error("The device could not read this reply."))
+    }
     speechSynthesis.speak(line)
   }
+  next()
+  return promise
 }
 
 export function stopReplySpeech() {
-  if (android()) void nativeVoice.stopSpeaking().catch(() => undefined)
-  else if ("speechSynthesis" in window) window.speechSynthesis.cancel()
+  if (android) void nativeVoice.stopSpeaking().catch(() => undefined)
+  else if ("speechSynthesis" in window) {
+    const finish = finishBrowserSpeech
+    finishBrowserSpeech = undefined
+    window.speechSynthesis.cancel()
+    finish?.()
+  }
 }
 
 export type Dictation = { finish: (cancel: boolean) => void; text: Promise<string> }
 
-export async function startDictation(language: VoiceLanguage, signal: AbortSignal): Promise<Dictation> {
-  if (android()) {
-    await requestVoiceMicrophone()
+export async function startDictation(language: VoiceLanguage, signal: AbortSignal, handsFree = false, onLevel?: (level: number) => void): Promise<Dictation> {
+  if (android) {
+    await nativeVoice.microphone()
     signal.throwIfAborted()
     const id = crypto.randomUUID()
     let ended = false
@@ -56,14 +80,14 @@ export async function startDictation(language: VoiceLanguage, signal: AbortSigna
     }
     const cancel = () => finish(true)
     signal.addEventListener("abort", cancel, { once: true })
-    const text = nativeVoice.dictate({ id, language }).then((response) => response.text)
+    const text = nativeVoice.dictate({ id, language, handsFree }).then((response) => response.text)
       .finally(() => signal.removeEventListener("abort", cancel))
     return { text, finish }
   }
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") throw new Error("Microphone recording is unavailable on this device.")
   const mime = "audio/webm;codecs=opus"
   if (!MediaRecorder.isTypeSupported(mime)) throw new Error("This device cannot record WebM/Opus audio.")
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+  const stream = await getVoiceInput(signal)
   const closeMedia = () => stream.getTracks().forEach((track) => track.stop())
   let recorder: MediaRecorder
   try { signal.throwIfAborted(); recorder = new MediaRecorder(stream, { mimeType: mime }) } catch (error) { closeMedia(); throw error }
@@ -85,8 +109,75 @@ export async function startDictation(language: VoiceLanguage, signal: AbortSigna
     void transcribe(audio, language, signal).then(resolve, reject)
   }
   try { recorder.start() } catch (error) { closeMedia(); reject(error) }
-  const timeout = window.setTimeout(() => finish(false), 60_000)
-  return { finish, text: text.finally(() => { window.clearTimeout(timeout); signal.removeEventListener("abort", cancel) }) }
+  let monitor: (() => void) | undefined
+  let spoke = false
+  let initialSilence = 0
+  if (handsFree) {
+    initialSilence = window.setTimeout(() => { if (!spoke) finish(true) }, 20_000)
+    try {
+      monitor = observeSpeech(stream, (phase) => {
+        if (phase === "started") { spoke = true; window.clearTimeout(initialSilence) }
+        if (phase === "ended") finish(false)
+      }, onLevel)
+    } catch (error) { finish(true); void text.catch(() => undefined); throw error }
+  }
+  const timeout = window.setTimeout(() => finish(handsFree && !spoke), 60_000)
+  return { finish, text: text.finally(() => {
+    monitor?.()
+    window.clearTimeout(timeout)
+    window.clearTimeout(initialSilence)
+    signal.removeEventListener("abort", cancel)
+  }) }
+}
+
+async function getVoiceInput(signal: AbortSignal): Promise<MediaStream> {
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone recording is unavailable on this device.")
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+  if (signal.aborted) {
+    stream.getTracks().forEach((track) => track.stop())
+    signal.throwIfAborted()
+  }
+  return stream
+}
+
+function observeSpeech(stream: MediaStream, onSpeech: (phase: "started" | "ended") => void, onLevel?: (level: number) => void): () => void {
+  const context = new AudioContext()
+  const input = context.createMediaStreamSource(stream)
+  const analyser = context.createAnalyser()
+  analyser.fftSize = 1024
+  input.connect(analyser)
+  void context.resume().catch(() => undefined)
+  const windowData = new Float32Array(analyser.fftSize)
+  const classify = createVoiceActivity()
+  const interval = window.setInterval(() => {
+    analyser.getFloatTimeDomainData(windowData)
+    let total = 0
+    for (const value of windowData) total += value * value
+    const rms = Math.sqrt(total / windowData.length)
+    onLevel?.(Math.min(1, rms * 8))
+    const phase = classify(rms, performance.now())
+    if (phase) onSpeech(phase)
+  }, 40)
+  return () => {
+    window.clearInterval(interval)
+    void context.close().catch(() => undefined)
+    onLevel?.(0)
+  }
+}
+
+export async function stopWhenUserSpeaks(signal: AbortSignal, onLevel?: (level: number) => void): Promise<void> {
+  const stream = await getVoiceInput(signal)
+  const stopTracks = () => stream.getTracks().forEach((track) => track.stop())
+  if (stream.getAudioTracks()[0]?.getSettings().echoCancellation !== true) { stopTracks(); return }
+  let stopMonitor: (() => void) | undefined
+  const stop = () => { stopTracks(); stopMonitor?.() }
+  try {
+    const barrier = performance.now() + 180
+    stopMonitor = observeSpeech(stream, (phase) => {
+      if (phase === "started" && performance.now() >= barrier && !signal.aborted) stopReplySpeech()
+    }, onLevel)
+    signal.addEventListener("abort", stop, { once: true })
+  } catch (error) { stop(); throw error }
 }
 
 async function transcribe(audio: Blob, language: VoiceLanguage, signal: AbortSignal): Promise<string> {

@@ -43,6 +43,8 @@ type Props = {
   focusComposer?: boolean
   compactComposer?: boolean
   dictation?: ReactNode
+  queueSend?: boolean
+  sendOptions?: ReactNode
   loadOlderOnScroll?: boolean
   onAttachmentsChange?: (attachments: AttachmentPart[]) => void
   onAttachmentError?: (message: string) => void
@@ -521,6 +523,8 @@ export function TaskDeskConversation({
   focusComposer = false,
   compactComposer = false,
   dictation,
+  queueSend = false,
+  sendOptions,
   loadOlderOnScroll = false,
   onAttachmentsChange,
   onAttachmentError,
@@ -667,7 +671,7 @@ export function TaskDeskConversation({
     </button>
   </> : null
   const showStop = waiting && onStop
-  const sendLabel = sending && !midTurnSend ? "Sending" : "Send"
+  const sendLabel = sending && !midTurnSend ? "Sending" : queueSend ? "Queue" : "Send"
   // When the harness can queue or steer, keep an explicit Send path for a draft during a turn.
   const actions = <>
     {!showStop || midTurnSend && draft.trim() ? <button type="button" className="uw-button uw-button-primary"
@@ -677,6 +681,7 @@ export function TaskDeskConversation({
       ) : "↑"}
       {!compactComposer ? <span className="uw-button-label">{sendLabel}</span> : null}
     </button> : null}
+    {canSend ? sendOptions : null}
     {showStop ? <button type="button" className="uw-button uw-button-danger"
       disabled={stopping} onClick={() => void onStop()} aria-label={stopping ? "Stopping" : "Stop"} title={compactComposer ? "Stop" : undefined}>
       {stopping ? <LoadingIcon size={15} /> : <StopCircleIcon size={compactComposer ? 19 : 15} />}

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { filterModelGroups, groupModels, modelOptionKey, visibleModelGroups } from './components/model-picker.tsx'
+import { filterModelGroups, groupModels, modelOptionKey, orderLkModelGroups, visibleModelGroups } from './components/model-picker.tsx'
 
 // The catalog owns variant ordering. These labels are intentionally non-alphabetical and are
 // treated as opaque values: the UI must preserve the order supplied by the harness rather than
@@ -91,6 +91,16 @@ assert.deepEqual(
   'catalog priority must sort Xiaomi first even when OpenAI is the default'
 )
 assert.equal(prioritizedGroups[0].variants[0].variantValue, 'xiaomi/mimo-v2.6-flash/high')
+
+const lkGroups = groupModels([
+  ...catalog,
+  { providerID: 'anthropic', modelID: 'claude-opus', sortPriority: 2 },
+  { providerID: 'openai-codex', modelID: 'gpt-coding', sortPriority: 3 },
+  { providerID: 'xiaomi', modelID: 'mimo', sortPriority: 1 }
+])
+assert.deepEqual(orderLkModelGroups(lkGroups).map((group) => group.modelID),
+  ['claude-opus', 'claude-sonnet', 'gpt-coding', 'gpt-5.6', 'mimo'],
+  'LK promotes Anthropic then OpenAI without hiding providers or reordering within each band')
 
 assert.deepEqual(
   filterModelGroups(groups, 'anthropic').map((group) => group.modelID),

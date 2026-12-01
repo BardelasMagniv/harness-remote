@@ -6,7 +6,7 @@ import type { AttachmentPart } from "../attachments"
 import { createCoalescedTailRefresh, TAIL_REFRESH_STALL_MS } from "../coalesced-tail-refresh"
 import type { ConversationController } from "../conversation-controller"
 import { conversationTurnSessionID, conversationTurns, type ConversationRuntime, type ConversationTurn } from "../conversation-runtime"
-import { midTurnPromptPolicy, messageRowText, type QueuedPromptEntry } from "../mid-turn-policy"
+import { midTurnPromptPolicy, messageRowText, type MidTurnPromptPolicy, type QueuedPromptEntry } from "../mid-turn-policy"
 import { loadInitialMessageFeed, mergeLatestMessageFeed, prependOlderMessagePage } from "../message-pages"
 import { isMachineTransportFailure as isTransportFailure } from "../machine-request-error"
 import { provenCopilotAutoDefault, shouldClearDeferredCatalogDefault } from "../native-session-model"
@@ -47,7 +47,7 @@ import { appendDictation } from "../lk/voice-text"
 import { useDictationLanguage } from "../lk/voice-preferences"
 import { nativeLiveReply, replyPlainText } from "../lk/voice-live-protocol"
 import { LiveVoiceScreen } from "../lk/voice-live-screen"
-import type { LkConversationOptions } from "../lk/chat-shell"
+import { LkSheet, type LkConversationOptions } from "../lk/chat-shell"
 
 const INITIAL_PAGE_SIZE = 200
 const LK_HISTORY_SLOW_MS = 10_000
@@ -418,6 +418,7 @@ export function WorkThreadConversation({
   const dictationLanguage = useDictationLanguage()
   const [targetModelKey, setTargetModelKey] = useState(initialModelKey)
   const [controlsOpen, setControlsOpen] = useState(false)
+  const [deliveryMenu, setDeliveryMenu] = useState(false)
   const effortAnchorRef = useRef<HTMLDivElement>(null)
   const [effortCardBottom, setEffortCardBottom] = useState<number | null>(null)
   // Mahurley skin: an error stays on screen until the user dismisses it, even if the app clears it
@@ -1080,7 +1081,7 @@ export function WorkThreadConversation({
     }
   }
 
-  async function send() {
+  async function send(choice?: MidTurnPromptPolicy) {
     const text = draft.trim()
     const promptAttachments = attachments
     const slashMatch = /^\/([^\s]+)(?:\s+([\s\S]*))?$/.exec(text)
@@ -1093,6 +1094,9 @@ export function WorkThreadConversation({
     // The previous prompt counts as running from the moment it was accepted, including the
     // "getting started" stretch before its first reply arrives.
     const busySinceOpen = working || replySettling || replyPending
+    const delivery = lk && !routeChanged && !slashCommand && currentAgent?.capabilities.midTurnDelivery === true
+      ? choice ?? "queue"
+      : undefined
     if (
       (!text && !promptAttachments.length)
       || sending
@@ -1159,7 +1163,8 @@ export function WorkThreadConversation({
           attachments: promptAttachments,
           command: slashCommand,
           agentId: targetAgentID,
-          model: selectedModelValue
+          model: selectedModelValue,
+          delivery
         })
         localStorage.removeItem(draftStorageKey)
         setAttachments([])
@@ -1276,6 +1281,10 @@ ${current}` : text) : current)
   // Gating on preparingReply instead locked the composer until the first reply arrived (or until a
   // remount dropped that local state), and again as soon as a prompt was queued.
   const midTurnSendAllowed = (working || replySettling || replyPending) && !sending
+  const queueSend = Boolean(lk && !routeChanged && midTurnSendAllowed
+    && (currentAgent?.capabilities.midTurnDelivery === true || midTurnPromptPolicy(currentAgent) === "queue"))
+  const canChooseSteer = Boolean(queueSend && currentAgent?.capabilities.midTurnDelivery === true
+    && midTurnPromptPolicy(currentAgent) === "steer" && draft.trim() && !draft.trimStart().startsWith("/"))
   const pendingAgentLabel = (replyPending || sending) ? agentLabel(destinationAgents, targetAgentID) : currentLabel
   // The pending bubble is the reply that is coming, so it wears the identity of the agent that is
   // about to answer rather than the one that answered last.
@@ -1320,10 +1329,10 @@ ${current}` : text) : current)
   }, [voiceEnabled])
 
   const voiceTurn = useRef<{ id: string; resolve: (text: string) => void } | null>(null)
-  async function delegateLive(prompt: string, signal: AbortSignal): Promise<string> {
+  async function sendLiveTurn(prompt: string, signal: AbortSignal, accepted: () => void): Promise<string> {
     if (!voiceEnabled || !interactionEnabled || loading || modelBootstrapBlocked || routeChanged || hasAttention
       || working || replySettling || replyPending || sendInFlightRef.current || voiceTurn.current) {
-      return "This OMP chat is not ready for a new turn. Open the chat to check its status or answer any pending question."
+      throw new Error("This OMP chat is not ready for a new turn. Return to the chat to check its status.")
     }
     sendInFlightRef.current = true
     setSending(true)
@@ -1331,7 +1340,7 @@ ${current}` : text) : current)
     try {
       const current = await controller.refreshConversation(baseConfig, conversation.id)
       signal.throwIfAborted()
-      if (isActive(current)) return "This OMP chat is still working. Wait until it finishes before asking it to do more."
+      if (isActive(current)) throw new Error("This OMP chat is still working. Wait until it finishes before opening Live.")
       const next = await controller.continueConversation(baseConfig, conversation.id, {
         prompt,
         agentId: currentAgentID,
@@ -1342,8 +1351,9 @@ ${current}` : text) : current)
       void refreshCurrentTail(next)
       void refreshAttention(next)
       const turn = next.currentTurn?.id
-      if (!turn || turn === current.currentTurn?.id) return "The prompt did not start a new turn. Open the chat to see whether it is queued."
+      if (!turn || turn === current.currentTurn?.id) throw new Error("The prompt did not start a new turn. Return to chat to check whether it is queued.")
       if (signal.aborted) return ""
+      accepted()
       setAwaitingReplyTurnID(turn)
       setSentInCurrentView(true)
       const { promise, resolve } = Promise.withResolvers<string>()
@@ -1358,9 +1368,9 @@ ${current}` : text) : current)
       if (signal.aborted) return ""
       if (isTransportFailure(reason)) {
         onConnectionIssueRef.current?.()
-        return "I couldn't confirm delivery. Check the chat before repeating this request."
+        throw new Error("Could not confirm delivery. Check the chat before repeating this request.")
       }
-      return "This OMP chat could not start the voice request. Open the chat to try again."
+      throw reason
     } finally {
       sendInFlightRef.current = false
       setSending(false)
@@ -1568,6 +1578,11 @@ ${current}` : text) : current)
         compactComposer={Boolean(lk)}
         dictation={voiceEnabled ? <DictationControl language={dictationLanguage} disabled={!interactionEnabled}
           onText={(text) => setDraft((draft) => appendDictation(draft, text))} /> : undefined}
+        queueSend={queueSend}
+        sendOptions={canChooseSteer ? <button type="button" className="lk-send-options" aria-label="Queue or steer"
+          aria-haspopup="dialog" aria-expanded={deliveryMenu} onClick={() => setDeliveryMenu(true)}>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m5 9 7 7 7-7" /></svg>
+        </button> : undefined}
         loadOlderOnScroll={lkHistory}
         composerAccessory={(
           <div className="tdw-effort-anchor" ref={effortAnchorRef}>
@@ -1712,11 +1727,13 @@ ${current}` : text) : current)
           : modelBootstrapBlocked
             ? modelWaitLabel
             : working
-              ? midTurnPromptPolicy(attachmentAgent) === "steer"
+              ? queueSend
+                ? canChooseSteer ? "Queue waits for the current reply. Use the chevron to steer." : "Queue waits for the current reply."
+                : midTurnPromptPolicy(attachmentAgent) === "steer"
                 ? "New messages are delivered live into the running task"
                 : "New messages are queued and start when the current reply finishes"
               : replySettling
-                ? midTurnPromptPolicy(attachmentAgent) === "steer"
+                ? !queueSend && midTurnPromptPolicy(attachmentAgent) === "steer"
                   ? "New messages are delivered live into the running task"
                   : "Waiting for the completed reply to become available…"
                 : undefined}
@@ -1733,7 +1750,13 @@ ${current}` : text) : current)
           )
         }}
       /></LkToolOutput.Provider>
-      {voiceEnabled && lk?.live ? <LiveVoiceScreen {...lk.live} delegate={delegateLive} /> : null}
+      {deliveryMenu ? <LkSheet title="Message delivery" kind="menu" onClose={() => setDeliveryMenu(false)}>
+        <div className="lk-chat-actions">
+          <button type="button" onClick={() => { setDeliveryMenu(false); void send("queue") }}>Queue <small>After this turn</small></button>
+          <button type="button" onClick={() => { setDeliveryMenu(false); void send("steer") }}>Steer <small>Into this turn now</small></button>
+        </div>
+      </LkSheet> : null}
+      {voiceEnabled && lk?.live ? <LiveVoiceScreen {...lk.live} language={dictationLanguage} send={sendLiveTurn} /> : null}
     </div>
   )
 }

@@ -67,11 +67,11 @@ installation.
 
 ## Voice service
 
-The LK builds allow microphone access only for their main app page. Android dictation and both
-platforms’ read-aloud use on-device speech services. Windows dictation and Live signaling require
-the ax42 voice broker over Tailscale at `https://ax42.tail833b45.ts.net:8447`. Live passes media
-directly between the device and the provider; delegated work is written through the open OMP
-chat’s existing bridge. The app never handles Codex credentials. On ax42, `/opt/lkvoice/live-contract.md`
-documents the broker contract and the Live health check.
+The LK builds allow microphone access only for their main app page. Android dictation and Live
+listening use offline device recognition. Both platforms use a device voice for read-aloud.
+On Windows, dictation and Live send the recorded phrase as WebM/Opus to the private ax42
+transcription service over Tailscale (`https://ax42.tail833b45.ts.net:8447/v1/stt`). Live sends
+recognized text through the open OMP chat’s existing bridge. It does not use a separate agent
+or require a Codex sign-in.
 
 [actions]: https://github.com/BardelasMagniv/harness-remote/actions

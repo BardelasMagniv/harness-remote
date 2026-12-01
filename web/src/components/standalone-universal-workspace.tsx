@@ -95,6 +95,7 @@ import { LK_BACK_REQUEST, LK_TEXT_SIZE_STORAGE, loadLkTextSize, standupAgent, st
 import { useCompanySummary } from "../lk/use-company-summary"
 import { autoReadReplies, loadDictationLanguage, saveAutoReadReplies, saveDictationLanguage } from "../lk/voice-preferences"
 import { VoiceIcon } from "../lk/voice-controls"
+import { prepareOfflineLanguage } from "../lk/voice-device"
 
 /** The 2.x shell persisted its sidebar width and this one did not, so a large monitor got the same
  *  rail as a laptop. Its own key: the two shells have different rails and different defaults. */
@@ -646,6 +647,7 @@ function MobileSettingsPage({ onClose, onOpenPlugins, lk }: {
   })
   const [textSize, setTextSize] = useState(loadLkTextSize)
   const [dictationLanguage, setDictationLanguage] = useState(loadDictationLanguage)
+  const [voiceDownload, setVoiceDownload] = useState<{ busy: boolean; text: string }>({ busy: false, text: "" })
   const [skin, setSkin] = useState<SkinPreference>(loadSkinPreference)
   const [recents, setRecents] = useState(loadRecentsEnabled)
   const [hideRules, setHideRules] = useState(loadHideRules)
@@ -806,8 +808,18 @@ function MobileSettingsPage({ onClose, onOpenPlugins, lk }: {
                 const language = event.target.value
                 if (language !== "en-US" && language !== "he-IL") return
                 setDictationLanguage(language)
+                setVoiceDownload({ busy: false, text: "" })
                 saveDictationLanguage(language)
-              }}><option value="en-US">English</option><option value="he-IL">Hebrew</option></select></label>
+              }} disabled={voiceDownload.busy}><option value="en-US">English</option><option value="he-IL">Hebrew</option></select></label>
+              {Capacitor.getPlatform() === "android" ? <>
+                <button type="button" className="lk-secondary" disabled={voiceDownload.busy} onClick={() => {
+                  setVoiceDownload({ busy: true, text: "Checking offline speech…" })
+                  void prepareOfflineLanguage(dictationLanguage).then(({ status }) => {
+                    setVoiceDownload({ busy: false, text: status === "ready" ? "Offline dictation is ready." : "Android scheduled the download. Try dictation after it finishes." })
+                  }).catch((reason: unknown) => setVoiceDownload({ busy: false, text: reason instanceof Error ? reason.message : "Android could not prepare offline dictation." }))
+                }}>Download offline speech</button>
+                {voiceDownload.text ? <small role="status">{voiceDownload.text}</small> : null}
+              </> : null}
             </div>
             {lk.machines}
             <NotificationSettingsGroup t={t} />

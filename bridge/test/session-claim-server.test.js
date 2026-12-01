@@ -142,6 +142,31 @@ test("replaying one accepted client request id dispatches one native prompt", as
   }
 }))
 
+test("explicit prompt delivery reaches the same native target and is part of the ledger identity", async () => withLedger(async (operationLedger) => {
+  const calls = []
+  const server = createSessionClaimServer({
+    innerServer: new EventEmitter(),
+    config: { username: "", password: "", corsOrigins: [] },
+    operationLedger,
+    async promptSession(agentID, sessionID, input) {
+      calls.push([agentID, sessionID, input.delivery])
+      return { disposition: "queued", messageID: "queued-row" }
+    }
+  })
+  const port = await listen(server)
+  try {
+    assert.equal((await postPrompt(port, promptBody({ delivery: "later" }))).status, 400)
+    const first = await postPrompt(port, promptBody({ delivery: "queue" }))
+    assert.equal(first.status, 200)
+    assert.equal((await first.json()).result.disposition, "queued")
+    assert.equal((await postPrompt(port, promptBody({ delivery: "queue" }))).status, 200)
+    assert.equal((await postPrompt(port, promptBody({ delivery: "steer" }))).status, 409)
+    assert.deepEqual(calls, [["codex", "native-123", "queue"]])
+  } finally {
+    await close(server)
+  }
+}))
+
 test("replaying one accepted slash command dispatches once and changed arguments conflict", async () => withLedger(async (operationLedger) => {
   const calls = []
   const server = createSessionClaimServer({

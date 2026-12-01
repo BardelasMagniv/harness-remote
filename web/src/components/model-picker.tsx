@@ -34,6 +34,7 @@ export type ModelGroup = {
   options: ModelOption[]
 }
 const MAX_VISIBLE_MODEL_GROUPS = 100
+const LK_MODEL_ORDER = import.meta.env.VITE_LK_SHELL === "1"
 
 
 export function modelOptionKey(model: Pick<ModelOption, "providerID" | "modelID" | "variant">): string {
@@ -100,6 +101,19 @@ export function visibleModelGroups(models: ModelOption[]): ModelGroup[] {
   return groupModels(models)
 }
 
+export function orderLkModelGroups(groups: readonly ModelGroup[]): ModelGroup[] {
+  const anthropic: ModelGroup[] = []
+  const openAI: ModelGroup[] = []
+  const rest: ModelGroup[] = []
+  for (const group of groups) {
+    const id = group.providerID.toLowerCase()
+    if (id === "claude" || id === "anthropic" || id.startsWith("anthropic-")) anthropic.push(group)
+    else if (id === "codex" || id === "openai" || id.startsWith("openai-")) openAI.push(group)
+    else rest.push(group)
+  }
+  return anthropic.concat(openAI, rest)
+}
+
 export function filterModelGroups(groups: ModelGroup[], query: string, freeOnly = false): ModelGroup[] {
   const needle = query.trim().toLowerCase()
   const candidates = freeOnly
@@ -133,9 +147,13 @@ export function ModelPicker({ models, value, onChange, disabled = false, loading
   const [searchShown, setSearchShown] = useState(!searchOnDemand)
   const [query, setQuery] = useState("")
   const [freeOnly, setFreeOnly] = useState(false)
+  const [visibleLimit, setVisibleLimit] = useState(MAX_VISIBLE_MODEL_GROUPS)
   const rootRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
-  const groups = useMemo(() => visibleModelGroups(models), [models])
+  const groups = useMemo(() => {
+    const sorted = visibleModelGroups(models)
+    return LK_MODEL_ORDER ? orderLkModelGroups(sorted) : sorted
+  }, [models])
   const freeCount = useMemo(
     () => groups.filter((group) => group.options.some((option) => option.isFree === true)).length,
     [groups]
@@ -148,13 +166,15 @@ export function ModelPicker({ models, value, onChange, disabled = false, loading
   const displayModel = selected || nativeCurrent
 
   const filtered = useMemo(() => filterModelGroups(groups, query, freeOnly), [freeOnly, groups, query])
-  const visibleGroups = useMemo(() => filtered.slice(0, MAX_VISIBLE_MODEL_GROUPS), [filtered])
+  const visibleGroups = useMemo(() => filtered.slice(0, visibleLimit), [filtered, visibleLimit])
 
   const providers = useMemo(() => {
     const result = new Map<string, ModelGroup[]>()
     for (const group of visibleGroups) {
       const key = group.providerName || group.providerID
-      result.set(key, [...(result.get(key) || []), group])
+      const providerModels = result.get(key)
+      if (providerModels) providerModels.push(group)
+      else result.set(key, [group])
     }
     return [...result.entries()]
   }, [visibleGroups])
@@ -307,10 +327,12 @@ export function ModelPicker({ models, value, onChange, disabled = false, loading
                 })}
               </section>
             ))}
+            {LK_MODEL_ORDER && visibleGroups.length < filtered.length ? <button type="button" className="lk-secondary"
+              onClick={() => setVisibleLimit((count) => count + MAX_VISIBLE_MODEL_GROUPS)}>Show more models</button> : null}
           </div>
           <footer>
             Showing {visibleGroups.length}{visibleGroups.length < filtered.length ? ` of ${filtered.length}` : ""} base models from {providers.length} provider{providers.length === 1 ? "" : "s"}.
-            {visibleGroups.length < filtered.length ? " Refine the search to see more." : " Variants stay grouped with their model."}
+            {visibleGroups.length < filtered.length && !LK_MODEL_ORDER ? " Refine the search to see more." : " Variants stay grouped with their model."}
           </footer>
         </div>
       ) : null}

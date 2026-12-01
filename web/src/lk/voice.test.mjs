@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { appendDictation, replySpeechLanguage, splitSpeechText } from './voice-text.ts'
-import { liveContextText, liveDelegationRequest, nativeLiveReply } from './voice-live-protocol.ts'
+import { nativeLiveReply, voiceMatchesPlayback } from './voice-live-protocol.ts'
+import { createVoiceActivity } from './voice-activity.ts'
 
 test('dictation keeps the current draft and inserts no empty utterance', () => {
   assert.equal(appendDictation('existing', '  שלום '), 'existing שלום')
@@ -22,15 +23,6 @@ test('long speech is broken at boundaries without dropping content', () => {
   assert.equal(chunks.join(' '), text)
 })
 
-test('only scoped client delegation can submit a native turn', () => {
-  const event = { type: 'delegation.created', item: { type: 'delegation', target: 'client', id: 'de_123', content: [
-    { type: 'input_text', text: ' Check the docs. ' }, { type: 'other', text: 'Ignore this.' }
-  ] } }
-  assert.deepEqual(liveDelegationRequest(event), { id: 'de_123', text: 'Check the docs.' })
-  assert.equal(liveDelegationRequest({ ...event, item: { ...event.item, target: 'server' } }), null)
-  assert.equal(liveDelegationRequest({ ...event, item: { ...event.item, content: [] } }), null)
-})
-
 test('live reads only the final assistant text from the exact delegated turn', () => {
   const message = (runId, role, ...texts) => ({
     info: { role }, taskdesk: { runId }, parts: texts.map(([type, text]) => ({ type, text }))
@@ -45,9 +37,21 @@ test('live reads only the final assistant text from the exact delegated turn', (
   assert.equal(nativeLiveReply(timeline, 'missing'), '')
 })
 
-test('oversized Live answers fit the broker without breaking Unicode', () => {
-  const excerpt = liveContextText('א📞'.repeat(10_000))
-  assert.ok(Buffer.byteLength(excerpt) <= 32_768)
-  assert.ok(!excerpt.includes('\uFFFD'))
-  assert.match(excerpt, /The full reply is available in the chat\.$/)
+test('phone or desktop never sends recognized reply echo back to the agent', () => {
+  assert.ok(voiceMatchesPlayback('VOICE test!', 'The voice test is ready.'))
+  assert.ok(voiceMatchesPlayback('שלום עולם', 'אמרתי: שָלוֹם עוֹלָם!'))
+  assert.ok(!voiceMatchesPlayback('Stop', 'Okay, I can stop.'))
+  assert.ok(!voiceMatchesPlayback('Check the tests', 'The voice test is ready.'))
+})
+
+test('voice detection requires sustained speech and a full 1.2 seconds of silence', () => {
+  const activity = createVoiceActivity()
+  assert.equal(activity(0.004, 0), null)
+  assert.equal(activity(0.10, 20), null)
+  assert.equal(activity(0.004, 80), null)
+  assert.equal(activity(0.1, 100), null)
+  assert.equal(activity(0.1, 245), "started")
+  assert.equal(activity(0.02, 600), null)
+  assert.equal(activity(0.004, 1799), null)
+  assert.equal(activity(0.004, 1800), "ended")
 })
