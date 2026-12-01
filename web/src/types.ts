@@ -159,6 +159,8 @@ export type ModelOption = ModelSelection & {
   outputCost?: number
 }
 
+export type SessionWriteAccess = "available" | "terminal" | "unverified"
+
 export type Session = {
   id: string
   title: string
@@ -192,6 +194,7 @@ export type Session = {
     partID?: string
   }
   external?: boolean
+  writeAccess?: SessionWriteAccess
   parentID?: string
   cost?: number
   tokens?: {

@@ -70,6 +70,12 @@ installation.
 
 ## Chat and bridge compatibility
 
+For terminal-owned OMP chats, use a bridge with the writer guard and OMP 19.3.0 or later. The
+guard checks OMP's local write lease and live Collab hosts without opening the session in ACP.
+Terminal-owned chats stay readable, but LK Chats cannot send, stop, or change their model or
+mode until the terminal releases them. If the bridge cannot determine ownership, it keeps the
+session view only.
+
 The renderer reads pending questions and permissions from the attached bridge on open and when
 the app returns to the foreground. Update both the app and OMP bridge for rich `ask` forms,
 preselected values, and partial answers. Older bridges show plain question cards if they

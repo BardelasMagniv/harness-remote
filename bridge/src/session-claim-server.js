@@ -25,6 +25,7 @@ function statusForSessionError(error) {
     "unsupported_agent",
     "session_unavailable",
     "session_not_claimed",
+    "session_view_only",
     "session_prompt_rejected",
     "session_command_rejected",
     "session_stop_rejected",

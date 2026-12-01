@@ -9,6 +9,7 @@ import { createClaudeSessionIdleGuard, createLiveStatusProbe, overlayLiveStatus,
 import { classifyProjectDirectory, insideRoot, mapBounded } from "./project-catalog.js"
 import { createClaudeSessionActivityReader, createClaudeSessionModeReader, createClaudeTranscriptLocator } from "./claude-session-activity.js"
 import { allowedOrigin, applyCorsHeaders, matchesCredentials, guardRequestHandler, writeJSON } from "./http-policy.js"
+import { createOmpSessionOwnershipProbe } from "./omp-session-ownership.js"
 
 const ATTACHMENT_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"])
 const MAX_ATTACHMENTS = 8
@@ -240,6 +241,9 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
   const claudeTranscript = backend === "claude" ? createClaudeTranscriptLocator() : undefined
   const service = new AcpService(serviceAcp, {
     ...serviceOptions,
+    sessionOwnership: serviceOptions?.sessionOwnership ?? (backend === "omp" && config.acpCommand && serviceOptions?.historyLoader
+      ? createOmpSessionOwnershipProbe(config.acpCommand)
+      : undefined),
     // Claude Code's transcript records the permission mode of each turn; its ACP adapter reopens
     // every Session in the default mode, so the transcript says which mode to put back.
     nativeModeReader: serviceOptions?.nativeModeReader
@@ -306,6 +310,14 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
       ? sessionIDs
       : sessionIDs.filter((sessionID) => service.status(sessionID)?.type !== "busy"))
     : Promise.resolve(new Map())
+  const withWriteAccess = async (sessions) => {
+    if (backend !== "omp") return sessions
+    const states = await service.sessionWriteAccess(sessions.map(({ id }) => id))
+    return states.size ? sessions.map((session) => {
+      const writeAccess = states.get(session.id)
+      return writeAccess ? { ...session, writeAccess } : session
+    }) : sessions
+  }
   const listVisibleSessions = async (directory) => {
     let sessions = await service.listSessions(directory)
     // Hidden Sessions are dropped first so no journal is read for a Session nobody will see.
@@ -321,7 +333,7 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
         ? { ...session, status: overlayLiveStatus(session.status, evidence.get(session.id)) }
         : session)
     }
-    return sessions
+    return withWriteAccess(sessions)
   }
   // TaskDesk only needs index metadata to render the Sessions list and status counts. Calling
   // AcpService.listSessions here used to restore every persisted transcript snapshot into memory,
@@ -402,7 +414,7 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
     const classifications = new Map()
     for (const [value, classification] of results) classifications.set(value, classification)
     return {
-      sessions: sessions.map((session) => ({ ...session, projectDirectory: classifications.get(session.directory) ?? { kind: "unknown" } })),
+      sessions: await withWriteAccess(sessions.map((session) => ({ ...session, projectDirectory: classifications.get(session.directory) ?? { kind: "unknown" } }))),
       ...(page.nextCursor ? { nextCursor: page.nextCursor } : {})
     }
   }
@@ -549,9 +561,14 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
         return
       }
 
-      const sessionMatch = /^\/session\/([^/]+)(?:\/(message|prompt_async|abort|todo|diff|action|command|queue|mode)(?:\/([^/]+))?)?$/.exec(url.pathname)
+      const sessionMatch = /^\/session\/([^/]+)(?:\/(message|prompt_async|abort|todo|diff|action|command|queue|mode|ownership)(?:\/([^/]+))?)?$/.exec(url.pathname)
       if (sessionMatch) {
         const [, sessionID, operation, actionID] = sessionMatch
+        if (request.method === "GET" && operation === "ownership" && !actionID && backend === "omp") {
+          const access = await service.sessionWriteAccess([sessionID])
+          writeJSON(response, 200, { writeAccess: access.get(sessionID) ?? "available" })
+          return
+        }
         if (request.method === "PATCH" && !operation) {
           const body = await readBody(request)
           writeJSON(response, 200, await service.renameSession(sessionID, typeof body.title === "string" ? body.title : ""))
@@ -644,7 +661,7 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
           return
         }
         if (request.method === "POST" && operation === "abort") {
-          service.abort(sessionID)
+          await service.abort(sessionID)
           writeJSON(response, 200, true)
           return
         }
@@ -668,7 +685,10 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
       }
       writeJSON(response, 404, { error: "Not found" })
     } catch (error) {
-      writeJSON(response, 400, { error: error instanceof Error ? error.message : "Request failed" })
+      writeJSON(response, error?.code === "session_view_only" ? 409 : 400, {
+        error: error instanceof Error ? error.message : "Request failed",
+        ...(error?.code === "session_view_only" ? { code: error.code } : {})
+      })
     }
   }))
   server.on("close", unsubscribeActivity)

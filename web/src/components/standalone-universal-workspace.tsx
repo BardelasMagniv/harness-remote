@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import { createPortal } from "react-dom"
 import { App as CapacitorApp } from "@capacitor/app"
 import { api } from "../api"
+import { MachineHttpError } from "../machine-request-error"
 import {
   FINISHED_ACTIVITY_MODES, LIVE_ACTIVITY_MODES, loadActivityPreferences, persistActivityPreferences, REASONING_MODES,
   type ActivityPreferences, type FinishedActivityMode, type LiveActivityMode, type ReasoningMode
@@ -59,7 +60,7 @@ import {
 import { migrateNativeSessionMachineStorage } from "../native-session-machine-id-migration"
 import { nativeSessionTransferredContext } from "../native-session-prompt"
 import type { NativeSessionRouteMachine } from "../native-session-routing"
-import type { MachineSnapshot, Session } from "../types"
+import type { MachineSnapshot, Session, SessionWriteAccess } from "../types"
 import { subscribeTaskDeskLiveEvents } from "../taskdesk-live-events"
 import { clearSessionIndexLiveStatuses } from "../session-index-live-state"
 import {
@@ -1343,6 +1344,33 @@ function NativeSessionsWorkspace({
     && !selectedRuntime.error
     && sessionsDiscovered
   )
+  const [ownership, setOwnership] = useState<{ key: string; access: SessionWriteAccess }>()
+  const selectedAccess = ownership?.key === selected?.key ? ownership?.access : selected?.writeAccess
+  const selectedReadOnly = selectedAccess === "terminal" || selectedAccess === "unverified"
+  useEffect(() => {
+    if (!selectedInteractionEnabled || selected?.backend !== "omp") return
+    const { key, config, sessionID } = selected
+    let active = true
+    let reading = false
+    let timer: ReturnType<typeof setInterval>
+    async function read() {
+      if (reading || document.hidden) return
+      reading = true
+      try {
+        const { writeAccess } = await api.sessionWriteAccess(config, sessionID)
+        if (active) setOwnership((current) => current?.key === key && current.access === writeAccess
+          ? current : { key, access: writeAccess })
+      } catch (error) {
+        // Older bridges do not publish ownership. Do not poll them after their first 404.
+        if (error instanceof MachineHttpError && error.status === 404) clearInterval(timer)
+      } finally {
+        reading = false
+      }
+    }
+    timer = setInterval(() => void read(), 5_000)
+    void read()
+    return () => { active = false; clearInterval(timer) }
+  }, [selected?.key, selectedInteractionEnabled, sessionViewRevision])
   const lastConnectionProbeRequest = useRef(0)
   const markSelectedMachineConnectionIssue = useCallback(() => {
     const machineID = selectedRuntime?.machine.id
@@ -1483,6 +1511,7 @@ function NativeSessionsWorkspace({
 
   const openSession = useCallback((target: NativeSessionSurfaceTarget) => {
     setSelectedState(undefined)
+    setOwnership(undefined)
     setSelected(target)
     setSessionViewRevision((value) => value + 1)
     setMobileDetailOpen(true)
@@ -1685,6 +1714,7 @@ function NativeSessionsWorkspace({
     <NativeSessionObserver
       key={selected.key}
       target={selected}
+      writeAccess={selectedAccess}
       routes={routeMachines}
       surfaceViewRevision={sessionViewRevision}
       interactionEnabled={selectedInteractionEnabled}
@@ -1698,7 +1728,7 @@ function NativeSessionsWorkspace({
         modelRequest: lkModelRequest,
         focusComposer: lkFocusComposer,
         autoRead: lkAutoRead,
-        live: chatOnScreen && !settings && selected.key === lkLiveKey ? { title: selected.title, close: closeLkLive } : undefined,
+        live: chatOnScreen && !settings && !selectedReadOnly && selected.key === lkLiveKey ? { title: selected.title, close: closeLkLive } : undefined,
         linkedHistory: <>
           {linkedHistory}
           <dl className="lk-session-facts">
@@ -1723,7 +1753,8 @@ function NativeSessionsWorkspace({
     const canArchiveAlternates = alternates.some((alternate) => alternate.archive)
     const working = selectedState ? selectedState === "working" : account?.status === "working"
     const learnedTitle = selected ? lkPromptTitles.get(selected.key) ?? (group?.title === UNTITLED_CHAT ? undefined : group?.title) : undefined
-    const target = selected ? { ...selected, title: chatTitle(selected.title, learnedTitle) } : null
+    const target = selected ? { ...selected, title: chatTitle(selected.title, learnedTitle),
+      renameSupported: selected.renameSupported && !selectedReadOnly } : null
     const waitingGroups = lkGroups.filter((chat) => !chat.neverUsed && chat.status === "needs")
     const homeLink = (item: LkChatGroup | CompanyChat): HomeChat => "agentRef" in item
       ? { key: chatPinKey(item), title: item.title || item.agentName, subtitle: `Company · ${item.agentName}`, updatedAt: item.updatedAt, open: () => openCompanyChat(item.agentRef), disabled: summaryState === "offline" }
@@ -1791,7 +1822,7 @@ function NativeSessionsWorkspace({
           </div>
           {working ? <LkStatus status="working" /> : null}
           {target.backend === "omp" ? <button className="lk-icon" type="button" aria-label="Start Live voice" title="Start Live voice"
-            disabled={!selectedInteractionEnabled} onClick={() => setLkLiveKey(target.key)}><VoiceIcon kind="call" /></button> : null}
+            disabled={!selectedInteractionEnabled || selectedReadOnly} onClick={() => setLkLiveKey(target.key)}><VoiceIcon kind="call" /></button> : null}
           <button className="lk-icon lk-more" type="button" aria-label="Chat actions" aria-haspopup="dialog" aria-expanded={lkMenu} onClick={() => setLkMenu(true)}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="12" cy="19" r="1.7" /></svg>
           </button>
@@ -1810,7 +1841,7 @@ function NativeSessionsWorkspace({
           <div className="lk-chat-actions">
             {group ? <button type="button" onClick={() => { toggleLkPin(group.key); setLkMenu(false) }}>{lkPins.includes(group.key) ? "Unpin" : "Pin"}</button> : null}
             {target.renameSupported ? <button type="button" onClick={() => { setLkMenu(false); setLkRenameRequest((value) => value + 1) }}>Rename</button> : null}
-            <button type="button" onClick={() => { setLkMenu(false); setLkModelRequest((value) => value + 1) }}>Model &amp; mode</button>
+            <button type="button" disabled={selectedReadOnly} onClick={() => { setLkMenu(false); setLkModelRequest((value) => value + 1) }}>Model &amp; mode</button>
             <button type="button" onClick={() => { setLkMenu(false); setLkDetail("continue") }}>Continue on another machine</button>
             <button type="button" onClick={() => { setLkMenu(false); setLkDetail("lineage") }}>Handoff &amp; lineage details</button>
             <button type="button" onClick={() => { setLkMenu(false); setLkDetail("outcome") }}>Outcome</button>

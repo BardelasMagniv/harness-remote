@@ -119,6 +119,7 @@ type Props = {
   surfaceViewRevision?: number
   /** Backend mutations/catalog reads pause while the owning machine is reconnecting. */
   interactionEnabled?: boolean
+  writeAccess?: import("../types").SessionWriteAccess
   /** Surface a Session-scoped transport failure to the machine runtime immediately. */
   onConnectionIssue?: () => void
   routing?: {
@@ -372,12 +373,16 @@ export function WorkThreadConversation({
   transcriptRefreshToken = 0,
   surfaceViewRevision = 0,
   interactionEnabled = true,
+  writeAccess,
   onConnectionIssue,
   routing,
   toolbarAccessory,
   lk,
   onHistoryPage
 }: Props) {
+  // Read-only still loads and refreshes the transcript; disconnects pause the transport itself.
+  const viewOnly = writeAccess === "terminal" || writeAccess === "unverified"
+  const controlsEnabled = interactionEnabled && !viewOnly
   const draftStorageKey = `${DRAFT_STORAGE_PREFIX}${conversation.id}`
   const lkHistory = Boolean(lk)
   const onHistoryPageRef = useRef(onHistoryPage)
@@ -518,10 +523,10 @@ export function WorkThreadConversation({
   // start a new Session there, so the current Session's mode is not offered meanwhile.
   const modeTargetConfig = currentTarget?.config
   const modeTarget = useMemo(() => (
-    currentTarget && modeTargetConfig && currentAgent?.capabilities?.sessionModes === true && !routeChanged
+    currentTarget && modeTargetConfig && currentAgent?.capabilities?.sessionModes === true && !routeChanged && !viewOnly
       ? { config: modeTargetConfig, agentID: currentTarget.agentID, sessionID: currentTarget.sessionID, directory: currentTarget.directory }
       : undefined
-  ), [currentTarget?.agentID, currentTarget?.sessionID, currentTarget?.directory, modeTargetConfig, currentAgent?.capabilities?.sessionModes, routeChanged])
+  ), [currentTarget?.agentID, currentTarget?.sessionID, currentTarget?.directory, modeTargetConfig, currentAgent?.capabilities?.sessionModes, routeChanged, viewOnly])
   const sessionModes = useSessionModes(modeTarget)
   const refreshSessionModesRef = useRef(sessionModes.refresh)
   refreshSessionModesRef.current = sessionModes.refresh
@@ -1026,7 +1031,7 @@ export function WorkThreadConversation({
     setVariantsOnDemand(false)
     setVariantDiscovery(null)
     discoveredVariantsRef.current.clear()
-    if (!interactionEnabled) {
+    if (!controlsEnabled) {
       // Do not let a catalog from the last healthy connection make the first reconnect render look
       // writable. Preserve the selected key as preference only; membership is re-verified before the
       // composer is enabled again.
@@ -1081,7 +1086,7 @@ export function WorkThreadConversation({
     }).finally(() => {
       if (modelGeneration.current === current) setModelsLoading(false)
     })
-  }, [targetAgentID, targetMachineID, conversation.id, conversation.directory, destinationConfig, modelScopeKey, deferModelFallback, routingSignature, interactionEnabled])
+  }, [targetAgentID, targetMachineID, conversation.id, conversation.directory, destinationConfig, modelScopeKey, deferModelFallback, routingSignature, controlsEnabled])
 
   // Transcript discovery can prove that a Session is not new after the catalog has already returned.
   // Do not re-read the catalog just for that transition: drop only the untouched provisional default
@@ -1166,7 +1171,7 @@ export function WorkThreadConversation({
       (!text && !promptAttachments.length)
       || sending
       || sendInFlightRef.current
-      || !interactionEnabled
+      || !controlsEnabled
       || modelBootstrapBlocked
       || hasAttention
       || (continueStoppedTurn && (busySinceOpen || routeChanged))
@@ -1294,7 +1299,7 @@ ${current}` : text) : current)
 
   /** Withdraw one queued prompt. The running turn is not touched; Stop is what ends it. */
   async function cancelQueuedPrompt(messageID: string) {
-    if (!controller.cancelQueuedPrompt || !interactionEnabled) return
+    if (!controller.cancelQueuedPrompt || !controlsEnabled) return
     setWithdrawnPrompts((current) => new Set(current).add(messageID))
     try {
       await controller.cancelQueuedPrompt(baseConfig, conversation.id, messageID)
@@ -1311,7 +1316,7 @@ ${current}` : text) : current)
   }
 
   async function stop() {
-    if (stopping || !working || stopInFlightRef.current || !interactionEnabled) return
+    if (stopping || !working || stopInFlightRef.current || !controlsEnabled) return
     stopInFlightRef.current = true
     setStopping(true)
     setReplyPending(false)
@@ -1358,10 +1363,11 @@ ${current}` : text) : current)
   const nativePolicy = midTurnPromptPolicy(currentAgent)
   const queueSend = Boolean(lk && !routeChanged && midTurnSendAllowed && nativePolicy === "queue")
   const canSteerNow = Boolean(lk && !routeChanged && midTurnSendAllowed && nativePolicy === "steer" && normalDraft)
-  const canSchedulePrompt = Boolean(normalDraft && scheduled.delivery && !routeChanged && !attachments.length)
+  const canSchedulePrompt = Boolean(controlsEnabled && normalDraft && scheduled.delivery && !routeChanged && !attachments.length)
   const selectedSchedule = scheduled.rows.find((row) => row.id === scheduleActions)
 
   async function saveSchedule(text: string, delay: number | null) {
+    if (!controlsEnabled) throw new Error("This chat is view only.")
     if (scheduleSheet === "create" && delay !== null) {
       if (!scheduled.delivery) throw new Error("The timed-message service is no longer available.")
       const original = draft
@@ -1379,6 +1385,7 @@ ${current}` : text) : current)
   }
 
   async function changeSchedule(row: ScheduledPrompt, action: "cancel" | "send") {
+    if (action === "send" && !controlsEnabled) return
     setScheduleBusy(true)
     setScheduleError("")
     try {
@@ -1435,7 +1442,7 @@ ${current}` : text) : current)
 
   const voiceTurn = useRef<{ id: string; resolve: (text: string) => void } | null>(null)
   async function sendLiveTurn(prompt: string, signal: AbortSignal, accepted: () => void): Promise<string> {
-    if (!voiceEnabled || !interactionEnabled || loading || modelBootstrapBlocked || routeChanged || hasAttention
+    if (!voiceEnabled || !controlsEnabled || loading || modelBootstrapBlocked || routeChanged || hasAttention
       || working || replySettling || replyPending || sendInFlightRef.current || voiceTurn.current) {
       throw new Error("This OMP chat is not ready for a new turn. Return to the chat to check its status.")
     }
@@ -1515,7 +1522,7 @@ ${current}` : text) : current)
    * mutually exclusive with the pending bubble, which is the only other place this row can appear.
    */
   const continueTurnId = conversation.currentTurn?.id
-  const continueDisabled = Boolean(working || replySettling || replyPending || hasAttention || routeChanged || sending || !interactionEnabled || modelBootstrapBlocked)
+  const continueDisabled = Boolean(working || replySettling || replyPending || hasAttention || routeChanged || sending || !controlsEnabled || modelBootstrapBlocked)
   const resumeStoppedTurn = useRef<() => void>(() => undefined)
   resumeStoppedTurn.current = () => { void send(true) }
   const onContinueStoppedTurn = useCallback(() => resumeStoppedTurn.current(), [])
@@ -1547,7 +1554,7 @@ ${current}` : text) : current)
   }, [controlsOpen])
 
   useEffect(() => {
-    if (!modelRequest) return
+    if (!modelRequest || viewOnly) return
     setControlsOpen(true)
     if (modeTarget) void sessionModes.open()
     // Only an explicit action from the chat menu should open the picker.
@@ -1606,8 +1613,8 @@ ${current}` : text) : current)
   const selectedModelName = models.find((model) => modelOptionKey(model) === selectedModelKey)?.modelName
     || effortOptions[0]?.modelName
     || (currentModelForPicker?.modelID && currentModelForPicker.modelID !== "default" ? currentModelForPicker.modelID : "Harness default")
-  const modelControlsDisabled = !interactionEnabled || working || replyPending || sending || modelsLoading || !targetAgentID
-  const harnessChoiceDisabled = !interactionEnabled || working || replyPending || sending || modelBootstrapBlocked || destinationAgents.length === 0
+  const modelControlsDisabled = !controlsEnabled || working || replyPending || sending || modelsLoading || !targetAgentID
+  const harnessChoiceDisabled = !controlsEnabled || working || replyPending || sending || modelBootstrapBlocked || destinationAgents.length === 0
   const selectTargetAgent = (agentID: string) => {
     modelGeneration.current += 1
     modelSelectionTouchedRef.current = false
@@ -1692,7 +1699,11 @@ ${current}` : text) : current)
         </div>
       ) : null}
 
-      {!lk ? attentionCards : null}
+      {viewOnly ? <div className="tdw-connection-notice" role="status">
+        {writeAccess === "terminal" ? "Live in terminal — view only" : "OMP ownership could not be checked — view only"}
+      </div> : null}
+
+      {!lk && !viewOnly ? attentionCards : null}
 
       {(error || stickyError) ? <div className="tdw-chat-error" role="alert"><span>{error || stickyError}</span><button type="button" onClick={() => { setError(null); setStickyError(null) }} aria-label={t("action.dismiss")}>×</button></div> : null}
 
@@ -1715,10 +1726,10 @@ ${current}` : text) : current)
         commands={commands}
         attachments={attachments}
         attachmentsSupported={attachmentsSupported}
-        beforeComposer={lk && hasAttention ? attentionCards : undefined}
+        beforeComposer={lk && hasAttention && !viewOnly ? attentionCards : undefined}
         focusComposer={lk?.focusComposer}
         compactComposer={Boolean(lk)}
-        dictation={voiceEnabled && !hasAttention ? <DictationControl language={dictationLanguage} disabled={!interactionEnabled}
+        dictation={voiceEnabled && !hasAttention ? <DictationControl language={dictationLanguage} disabled={!controlsEnabled}
           onText={(text) => setDraft((draft) => appendDictation(draft, text))} /> : undefined}
         queueSend={queueSend}
         steerSend={canSteerNow}
@@ -1726,7 +1737,7 @@ ${current}` : text) : current)
           aria-haspopup="dialog" aria-expanded={deliveryMenu} onClick={() => setDeliveryMenu(true)}>
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m5 9 7 7 7-7" /></svg>
         </button> : undefined}
-        scheduledPrompts={hasSchedules ? scheduled.rows.map((row) => (
+        scheduledPrompts={hasSchedules && !viewOnly ? scheduled.rows.map((row) => (
           <button type="button" className="uw-queued-prompt lk-scheduled-row" key={row.id} title={row.text}
             aria-haspopup="dialog" onClick={() => { setScheduleError(""); setScheduleActions(row.id) }}>
             <span className="uw-queued-prompt-badge">{row.status === "scheduled" ? "Scheduled" : row.status === "sending" ? "Sending" : row.status === "uncertain" ? "Check chat" : "Not sent"}</span>
@@ -1743,7 +1754,8 @@ ${current}` : text) : current)
               type="button"
               className={`uw-button tdw-controls-trigger${modeTarget && sessionModes.current?.unrestricted ? " mode-unrestricted" : ""}`}
               aria-haspopup="dialog"
-              aria-expanded={controlsOpen}
+              aria-expanded={controlsOpen && !viewOnly}
+              disabled={viewOnly}
               title={`${t("card.model")}: ${effortOptions.length > 1 ? `${selectedModelName} · ${effortLabel}` : selectedModelName}${modeTarget && sessionModes.current ? ` · ${t("mode.label")}: ${sessionModes.current.name}` : ""}`}
               onClick={() => {
                 const next = !controlsOpen
@@ -1765,7 +1777,7 @@ ${current}` : text) : current)
               ) : null}
               <ChevronDownIcon size={13} />
             </button>
-            {controlsOpen ? (
+            {controlsOpen && !viewOnly ? (
               <>
                 <button type="button" className="tdw-controls-backdrop" aria-label={t("action.close")} onClick={() => setControlsOpen(false)} />
                 <div className={`tdw-effort-card${modelControlsDisabled ? " locked" : ""}`} role="dialog" aria-label={t("card.title")} data-harness={destinationAgent?.backend || undefined} style={effortCardBottom === null ? undefined : { bottom: effortCardBottom }}>
@@ -1864,16 +1876,17 @@ ${current}` : text) : current)
         // showing its work where it is, and what it says next lands below the prompt.
         sending={preparingReply && !steeredReply}
         canSendWhileWaiting={midTurnSendAllowed && !routeChanged}
-        sendDisabled={!interactionEnabled || hasAttention || routeBlockedByAttachments || modelBootstrapBlocked}
-        composerDisabled={!interactionEnabled || modelBootstrapBlocked}
-        composerBusyLabel={interactionEnabled ? modelWaitLabel : undefined}
-        onStop={working && interactionEnabled ? stop : undefined}
+        sendDisabled={!controlsEnabled || hasAttention || routeBlockedByAttachments || modelBootstrapBlocked}
+        composerDisabled={!controlsEnabled || modelBootstrapBlocked}
+        composerBusyLabel={controlsEnabled ? modelWaitLabel : undefined}
+        onStop={working && controlsEnabled ? stop : undefined}
         stopping={stopping}
         placeholder={`Message ${agentLabel(destinationAgents, targetAgentID)}…`}
-        emptyText={lk ? "Send a message to start this chat." : "Start the conversation. You can continue with another coding agent at any time."}
+        emptyText={viewOnly ? "No transcript has been saved for this chat yet."
+          : lk ? "Send a message to start this chat." : "Start the conversation. You can continue with another coding agent at any time."}
         transcriptError={transcriptError || undefined}
         queuedPrompts={queuedPrompts}
-        onCancelQueuedPrompt={controller.cancelQueuedPrompt && interactionEnabled ? cancelQueuedPrompt : undefined}
+        onCancelQueuedPrompt={controller.cancelQueuedPrompt && controlsEnabled ? cancelQueuedPrompt : undefined}
         footerHint={hasAttention
           ? "Your input is required before the agent can continue"
           : modelBootstrapBlocked
@@ -1891,7 +1904,7 @@ ${current}` : text) : current)
                 : undefined}
         renderMessage={renderWorkThreadMessage}
       /></LkToolOutput.Provider>
-      {deliveryMenu && scheduled.delivery ? <LkSheet title="Message delivery" kind="menu" onClose={() => setDeliveryMenu(false)}>
+      {deliveryMenu && scheduled.delivery && !viewOnly ? <LkSheet title="Message delivery" kind="menu" onClose={() => setDeliveryMenu(false)}>
         <div className="lk-chat-actions">
           <button type="button" onClick={() => { setDeliveryMenu(false); void send() }}>
             {queueSend ? "Queue" : canSteerNow ? "Steer" : "Send"}
@@ -1901,12 +1914,12 @@ ${current}` : text) : current)
           </button> : null}
         </div>
       </LkSheet> : null}
-      {scheduleSheet ? <ScheduledPromptSheet key={scheduleSheet === "create" ? "new" : scheduleSheet.id}
+      {scheduleSheet && !viewOnly ? <ScheduledPromptSheet key={scheduleSheet === "create" ? "new" : scheduleSheet.id}
         original={scheduleSheet === "create" ? draft : scheduleSheet.text}
         dueAt={scheduleSheet === "create" ? undefined : scheduleSheet.at}
         delivery={scheduleSheet === "create" ? scheduled.delivery ?? nativePolicy : scheduleSheet.delivery}
         save={saveSchedule} close={() => { setScheduleSheet(null); scheduleAttempt.current = null }} /> : null}
-      {selectedSchedule ? <LkSheet title="Scheduled message" kind="menu" onClose={() => setScheduleActions(null)} busy={scheduleBusy}>
+      {selectedSchedule && !viewOnly ? <LkSheet title="Scheduled message" kind="menu" onClose={() => setScheduleActions(null)} busy={scheduleBusy}>
         <p className="lk-schedule-message">{selectedSchedule.text}</p>
         {selectedSchedule.status === "uncertain" ? <p>Delivery could not be confirmed. Check this chat before sending again.</p> : null}
         {selectedSchedule.status === "failed" ? <p>The server could not deliver this message.</p> : null}

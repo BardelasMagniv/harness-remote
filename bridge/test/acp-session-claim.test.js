@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { EventEmitter } from "node:events"
 import test from "node:test"
 import { AcpService } from "../src/acp-service.js"
+import { createOmpSessionOwnershipProbe } from "../src/omp-session-ownership.js"
 
 class FakeAcp extends EventEmitter {
   constructor() {
@@ -136,4 +137,76 @@ test("claim refuses a native Session that no longer exists", async () => {
   const service = new AcpService(acp)
   await assert.rejects(() => service.claimSession("missing"), /Harness session not found/)
   assert.equal(loadRequests(acp).length, 0)
+})
+
+test("OMP combines native lease evidence and live Collab metadata without requesting control links", async () => {
+  const calls = []
+  const inspect = createOmpSessionOwnershipProbe("test-omp", { run: async (command, args) => {
+    assert.equal(command, "test-omp")
+    calls.push(args)
+    const body = args[0] === "collab" ? { version: 1, hosts: [
+      { sessionId: "prewrite", relayConnected: true },
+      { sessionId: "offline", relayConnected: false }
+    ] } : { held: ["leased"], unknown: ["unknown"] }
+    return { stdout: JSON.stringify(body) }
+  } })
+  const ids = ["prewrite", "leased", "offline", "unknown", "ordinary", "bad&argument"]
+  assert.deepEqual(Object.fromEntries(await inspect(ids)), {
+    prewrite: "terminal", leased: "terminal", offline: "available", unknown: "unverified",
+    ordinary: "available", "bad&argument": "unverified"
+  })
+  assert.deepEqual(calls, [
+    ["collab", "list", "--json"],
+    ["session", "lease", "--json", "--", ...ids.slice(0, -1)]
+  ])
+})
+
+test("a terminal-owned OMP Session stays journal-only and all writer entry points refuse it", async () => {
+  const acp = new FakeAcp()
+  const historyLoader = journalLoader()
+  historyLoader.page = async () => ({ messages: await historyLoader(), before: null, hasMore: false })
+  let access = "terminal"
+  const service = new AcpService(acp, {
+    historyLoader,
+    sessionOwnership: async (ids) => new Map(ids.map((id) => [id, access]))
+  })
+  const id = "native-1"
+  assert.deepEqual(Object.fromEntries(await service.sessionWriteAccess([id])), { [id]: "terminal" })
+  assert.deepEqual((await service.messagePage(id)).messages, [persistedAssistantMessage()])
+  assert.deepEqual(await service.messages(id, true), [persistedAssistantMessage()])
+  assert.deepEqual(await service.todos(id), [])
+  assert.deepEqual(await service.actions(id), [])
+  assert.equal((await service.modes(id)).loaded, false)
+  for (const write of [
+    () => service.claimSession(id), () => service.prompt(id, "unsafe"),
+    () => service.abort(id), () => service.models(id), () => service.setModel(id, "model-a"),
+    () => service.modes(id, { load: true }), () => service.setMode(id, "auto"),
+    () => service.renameSession(id, "unsafe")
+  ]) {
+    await assert.rejects(write, { code: "session_view_only", message: /Live in terminal — view only/ })
+  }
+  assert.deepEqual(acp.requests, [])
+  assert.deepEqual(acp.notifications, [])
+
+  access = "unverified"
+  await assert.rejects(() => service.claimSession(id), { code: "session_view_only", message: /could not be checked/ })
+  access = "available"
+  assert.equal(await service.claimSession(id), true)
+  assert.deepEqual(acp.requests.map(([method]) => method), ["session/load"])
+
+  // Merely claiming/opening in ACP need not acquire the disk lease; recheck before the first Send.
+  access = "terminal"
+  await assert.rejects(() => service.prompt(id, "do not send"), { code: "session_view_only" })
+  assert.deepEqual(acp.requests.map(([method]) => method), ["session/load"])
+
+  access = "available"
+  await service.prompt(id, "send now")
+  assert.deepEqual(acp.requests.map(([method]) => method), ["session/load", "session/prompt"])
+  assert.doesNotThrow(() => service.abort(id))
+  assert.deepEqual(acp.notifications.at(-1), ["session/cancel", { sessionId: id }])
+  acp.emit("exit")
+  access = "terminal"
+  await assert.rejects(() => service.prompt(id, "do not send after ACP exit"), { code: "session_view_only" })
+  assert.equal((await service.messages(id, true))[0].info.id, "persisted-assistant")
+  assert.deepEqual(acp.requests.map(([method]) => method), ["session/load", "session/prompt"])
 })

@@ -27,7 +27,7 @@ import {
   subscribeSessionIndexInvalidation
 } from "../session-index-live-state"
 import type { AgentModelScope } from "../taskClient"
-import type { CommandInfo, MachineAgentHost, MessageEnvelope } from "../types"
+import type { CommandInfo, MachineAgentHost, MessageEnvelope, SessionWriteAccess } from "../types"
 import { LoadingIcon } from "../Icons"
 import { useTranslator } from "../useTranslator"
 import { CrossMachineContinuePanel } from "./cross-machine-continue-panel"
@@ -40,6 +40,7 @@ import "../native-session-observer.css"
 
 type Props = {
   target: NativeSessionSurfaceTarget
+  writeAccess?: SessionWriteAccess
   routes?: NativeSessionRouteMachine[]
   onOpenSession?: (target: NativeSessionSurfaceTarget) => void
   onSessionRefresh?: () => void
@@ -179,6 +180,7 @@ function targetForInitialRuntime(target: NativeSessionSurfaceTarget): NativeSess
  */
 export function NativeSessionObserver({
   target,
+  writeAccess = target.writeAccess,
   routes = [],
   onOpenSession,
   onSessionRefresh,
@@ -518,6 +520,7 @@ export function NativeSessionObserver({
         onAttentionChange={handleAttentionChange}
         commands={commands}
         interactionEnabled={interactionEnabled}
+        writeAccess={writeAccess}
         onConnectionIssue={onConnectionIssue}
         toolbarAccessory={lk || compactLayout ? undefined : outcomePanel}
         lk={lk}

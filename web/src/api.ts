@@ -29,6 +29,7 @@ import type {
   Session,
   SessionModeState,
   SessionStatus,
+  SessionWriteAccess,
   TodoItem,
   VcsStatus
 } from "./types"
@@ -396,6 +397,12 @@ export const api = {
 
   listStatuses(config: ServerConfig, directory?: string) {
     return request<Record<string, SessionStatus>>(config, withDirectory("/session/status", directory))
+  },
+
+  sessionWriteAccess(config: ServerConfig, sessionID: string) {
+    return request<{ writeAccess: SessionWriteAccess }>(
+      config, `/session/${encodeURIComponent(sessionID)}/ownership`, { readTimeout: 5_000 }
+    )
   },
 
   loadHomeStats(config: ServerConfig) {

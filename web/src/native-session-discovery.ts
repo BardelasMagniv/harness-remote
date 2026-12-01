@@ -93,6 +93,7 @@ export type NativeSessionSurfaceTarget = {
   config: ServerConfig
   status?: SessionStatus
   external: boolean
+  writeAccess?: Session["writeAccess"]
   modelsSupported: boolean
   commandsSupported?: boolean
   /** Session metadata actions supported by the owning bridge. ACP can persist a local name and
@@ -204,6 +205,7 @@ export function nativeSessionSurfaceTarget(
     },
     status,
     external,
+    writeAccess: record.session.writeAccess,
     modelsSupported: record.modelsSupported,
     commandsSupported: record.commandsSupported === true,
     renameSupported: record.renameSupported,

@@ -13,6 +13,8 @@ Open **Chats** to see coding sessions and company agents together. Use the magni
 - The same OMP chat does not show twice just because both server accounts can open it. If different chats share a title, a short ID distinguishes them.
 - Empty OMP startup chats are hidden when browsing. **Search** can still find one by title or session ID. Once the first prompt of an **Untitled chat** is loaded, its short title appears in the header and the list.
 
+Open a session from a paired computer in **Chats** to read its transcript. **Live in terminal — view only** means another OMP process still owns that chat. Reply or stop it in the terminal, or close the terminal session and wait for LK Chats to restore Send and model controls. A chat also stays view only when LK Chats cannot verify who owns it.
+
 Tap **+ New chat** from Chats. Pick a project first, then choose an available **Machine** and **Assistant** and tap **Start chat**. Oh My Pi (OMP) is the default when available. Type your first message and tap **Send**. On Home, **Ask an agent…** lets you send the first message and open the new chat in one step. Use **+** inside the chat to attach an image when supported, or **Stop** to cancel a running turn.
 
 To keep a chat handy, open **⋮ → Pin** in the chat or hold its row in **Chats** and tap **Pin**. Use **Unpin** the same way. Pins are saved on this device and appear on Home and in Chats, below **Needs you** and above **Recent**. A pinned chat that needs input appears only in **Needs you**, marked with a pin.
