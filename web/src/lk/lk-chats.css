@@ -9,10 +9,9 @@
   color: var(--text);
 }
 .lk-app [hidden] { display: none; }
-.lk-shell { height: 100%; }
+.lk-shell { display: flex; flex-direction: column; height: 100%; min-width: 0; max-width: 100%; }
 .lk-settings { flex: 1; min-height: 0; }
-.lk-shell { display: flex; flex-direction: column; }
-.lk-chats { display: grid; flex: 1; min-height: 0; min-width: 0; }
+.lk-chats { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-height: 0; min-width: 0; max-width: 100%; }
 .lk-list { display: flex; flex-direction: column; position: relative; min-height: 0; min-width: 0; background: var(--surface); }
 .lk-list-header, .lk-chat-header, .lk-company > header, .lk-settings .hr-session-settings-page > header {
   display: flex; align-items: center; gap: 6px; flex: 0 0 auto;
@@ -102,14 +101,16 @@
 .lk-company { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .lk-company > header { justify-content: space-between; min-height: calc(var(--lk-top) + 38px); padding-block: var(--lk-top) 0; border-bottom: 1px solid var(--border); font-weight: 650; }
 .lk-company > header .lk-icon { height: 38px; }
-.lk-chat { display: none; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; background: var(--surface); }
+/* Keep intrinsic transcript widths out of the track shared by the header and composer. */
+.lk-chat { display: none; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); min-height: 0; min-width: 0; max-width: 100%; background: var(--surface); }
 .lk-shell[data-chat-open] .lk-chat { display: grid; }
 .lk-shell[data-chat-open] .lk-list { display: none; }
 .lk-chat-header { border-bottom: 1px solid var(--border); padding-inline: 8px; }
 .lk-chat-header > .lk-status { margin-inline: 3px; }
 .lk-chat-heading { flex: 1; min-width: 0; }
 .lk-chat-heading h1.hr-native-session-title { margin: 0; padding: 0; font-size: 1.04rem; font-weight: 665; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lk-chat-heading .hr-native-session-title-button { padding: 0; font: inherit; text-align: start; }
+.lk-chat-heading .hr-native-session-title-button { min-width: 0; max-width: 100%; margin-inline-start: 0; padding: 0; font: inherit; text-align: start; }
+.lk-chat-heading .hr-native-session-title-button > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .lk-chat-heading .hr-native-session-title-button > svg { display: none; }
 .lk-chat-heading .hr-native-session-title-field input { font-size: 16px; }
 .lk-desktop-empty { height: 100%; }
@@ -117,10 +118,10 @@
 .lk-chat-conversation .hr-native-session-observer,
 .lk-chat-conversation .tdw-work-thread-conversation,
 .lk-chat-conversation .uw-conversation-core { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
-.lk-chat-conversation .uw-transcript-shell { flex: 1; min-height: 0; }
+.lk-chat-conversation .uw-transcript-shell { flex: 1; min-height: 0; min-width: 0; max-width: 100%; }
 .lk-chat-conversation .uw-transcript-shell > .uw-transcript {
   padding: 16px max(var(--lk-pad), calc((100% - 760px) / 2)) 14px;
-  background: var(--surface); border: 0;
+  background: var(--surface); border: 0; overflow-x: hidden;
 }
 .lk-chat-conversation .tdw-work-thread-conversation .uw-message {
   position: relative; display: flex; width: 100%; max-width: none; gap: 0; padding: 0; margin: 0 0 16px;
@@ -135,11 +136,16 @@
   background: var(--surface-subtle); border: 1px solid var(--border); border-radius: 15px 15px 4px 15px; box-shadow: none;
 }
 .lk-chat-conversation .uw-message-agent .uw-message-body > header { color: var(--muted); margin: 0 0 4px; }
-.lk-chat-conversation .tdw-work-thread-conversation .uw-markdown { font-size: .94rem; line-height: 1.52; }
+.lk-chat-conversation .tdw-work-thread-conversation .uw-markdown { font-size: .94rem; line-height: 1.52; overflow-wrap: anywhere; }
+.lk-chat-conversation .uw-markdown table { display: block; max-width: 100%; overflow-x: auto; }
+.lk-chat-conversation .uw-markdown pre, .lk-chat-conversation .uw-code-block pre { max-width: 100%; overflow-x: auto; }
+.lk-chat-conversation .uw-code-block pre { overflow-wrap: normal; }
+.lk-chat-conversation .uw-markdown img { max-width: 100%; height: auto; }
 .lk-chat-conversation .hr-activity-toggle { color: var(--muted); }
 .lk-chat-conversation .uw-conversation-core > .tdw-attention { max-height: 40%; overflow: auto; }
 .lk-chat-conversation .tdw-work-thread-conversation .uw-composer-shell {
   width: min(calc(100% - 20px), 760px); margin: 0 auto calc(7px + var(--lk-bottom));
+  min-width: 0; max-width: 100%;
   padding: 6px 8px; gap: 2px; flex: none; border: 1px solid var(--border-strong);
   border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-sm);
 }
@@ -147,7 +153,7 @@
   min-height: 34px; max-height: min(140px, 30dvh); font-size: 16px; padding: 6px 6px 3px; border: 0; border-radius: 8px; background: transparent;
 }
 .lk-chat-conversation .uw-composer-footer { padding: 0; }
-.lk-chat-conversation .uw-composer-footer > div { width: 100%; display: flex; align-items: center; justify-content: flex-start; gap: 5px; }
+.lk-chat-conversation .uw-composer-footer > div { width: 100%; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: 5px; }
 .lk-chat-conversation .uw-composer-footer .uw-composer-directory, .lk-chat-conversation #uw-composer-hint { display: none; }
 .lk-chat-conversation .uw-composer-footer > div > button { min-width: 38px; min-height: 36px; }
 .lk-chat-conversation .tdw-effort-anchor { display: flex; order: 2; min-width: 0; margin-inline-end: auto; }
@@ -159,7 +165,7 @@
 .lk-chat-conversation .tdw-controls-trigger > .tdw-controls-mode { display: none; }
 .lk-chat-conversation .uw-composer-footer [aria-label='Send'], .lk-chat-conversation .uw-composer-footer [aria-label='Stop'] { margin-inline-start: auto; }
 .lk-chat-conversation .uw-composer-footer [aria-label='Attach image'] { order: 1; }
-.lk-chat-conversation .uw-composer-footer :is([aria-label='Send'], [aria-label='Stop']) { order: 3; }
+.lk-chat-conversation .uw-composer-footer :is([aria-label='Send'], [aria-label='Stop'], [aria-label='Stopping']) { order: 3; flex: none; }
 .lk-chat-conversation .tdw-controls-backdrop { position: fixed; inset: 0; z-index: 300; border: 0; background: transparent; }
 .lk-chat-conversation .tdw-effort-card {
   --effort-accent: var(--primary);
