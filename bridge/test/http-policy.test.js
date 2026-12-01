@@ -28,6 +28,7 @@ test("emits credentialed CORS headers for a normalized origin", () => {
   applyCorsHeaders(request("http://localhost:5173"), result, { corsOrigins: ["http://localhost:5173/"] })
   assert.equal(result.headers.get("Access-Control-Allow-Origin"), "http://localhost:5173")
   assert.equal(result.headers.get("Access-Control-Allow-Credentials"), "true")
+  assert.ok(result.headers.get("Access-Control-Allow-Headers").split(", ").includes("x-lk-compact"), "LK transcript reads must pass the preflight")
 })
 
 test("does not turn a path into an allowed origin", () => {

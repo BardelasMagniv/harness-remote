@@ -38,7 +38,7 @@ export function applyCorsHeaders(request, response, config) {
   if (!origin) return
   response.setHeader("Access-Control-Allow-Origin", origin)
   response.setHeader("Access-Control-Allow-Credentials", "true")
-  response.setHeader("Access-Control-Allow-Headers", "authorization, content-type, x-harness-backend")
+  response.setHeader("Access-Control-Allow-Headers", "authorization, content-type, x-harness-backend, x-lk-compact")
   response.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
   response.setHeader("Access-Control-Expose-Headers", "x-next-cursor, x-has-more, x-session-model")
   // Chromium's Private Network Access preflight is sent when this public PWA

@@ -2,13 +2,14 @@ import http from "node:http"
 import { allowedOrigin, applyCorsHeaders, matchesCredentials, guardRequestHandler, writeJSON } from "./http-policy.js"
 import { AGENT_EVENT_MULTIPLEX_PATH, parseRequestedAgents, serveAgentEventMultiplex } from "./agent-event-multiplex.js"
 import { ManagedEventFanout } from "./managed-event-fanout.js"
+import { createMachineStatsReader, createUsageReader } from "./machine-telemetry.js"
 import { inspectGitProjectIdentity } from "./project-identity.js"
 import { inspectGitProjectOutcome } from "./project-outcome.js"
 import { normalizeTaskModel } from "./task-model.js"
 
 const AGENT_ROUTE = /^\/v1\/agents\/([^/]+)(\/.*)?$/
 const TASK_WORKTREE_ROUTE = /^\/v1\/tasks\/([^/]+)\/worktree$/
-const MACHINE_ROUTES = new Set(["/v1/machine", "/global/machine", "/v1/projects", "/v1/project-identity", "/v1/project-outcome", "/v1/tasks", "/v1/diagnostics"])
+const MACHINE_ROUTES = new Set(["/v1/machine", "/global/machine", "/v1/machine/stats", "/v1/usage", "/v1/projects", "/v1/project-identity", "/v1/project-outcome", "/v1/tasks", "/v1/diagnostics"])
 const HOP_BY_HOP = new Set([
   "connection",
   "keep-alive",
@@ -209,6 +210,8 @@ export function createAgentRoutingServer({
   projectOutcome = inspectGitProjectOutcome,
   worktreeManager,
   diagnostics,
+  machineStats = createMachineStatsReader(),
+  readUsage = createUsageReader(),
   createServer = http.createServer,
   proxyRequest = proxyManagedHttpRequest
 }) {
@@ -283,6 +286,14 @@ export function createAgentRoutingServer({
       try {
         if (request.method === "GET" && (requestURL.pathname === "/v1/machine" || requestURL.pathname === "/global/machine")) {
           writeJSON(response, 200, daemon.snapshot())
+          return
+        }
+        if (request.method === "GET" && requestURL.pathname === "/v1/machine/stats") {
+          writeJSON(response, 200, await machineStats())
+          return
+        }
+        if (request.method === "GET" && requestURL.pathname === "/v1/usage") {
+          writeJSON(response, 200, await readUsage())
           return
         }
         if (request.method === "GET" && requestURL.pathname === "/v1/diagnostics") {
