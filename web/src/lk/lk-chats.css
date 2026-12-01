@@ -134,7 +134,7 @@
 .lk-dashboard .lk-home-grid { margin: 0; }
 .lk-dashboard .lk-home-grid button { align-items: flex-start; gap: 8px; min-height: 66px; padding: 11px; }
 .lk-dashboard button > svg { flex: none; color: var(--primary-strong); }
-.lk-dashboard button > span { display: grid; gap: 3px; min-width: 0; }
+.lk-dashboard button > span { display: grid; gap: 3px; min-width: 0; white-space: normal; }
 .lk-dashboard :is(small, .lk-home-note) { color: var(--muted-strong); overflow-wrap: anywhere; }
 .lk-dashboard button strong { overflow-wrap: anywhere; }
 .lk-dashboard :is(.lk-home-needs,.lk-home-pins button), .lk-dashboard-list > :is(button,div) {

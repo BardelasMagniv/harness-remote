@@ -39,7 +39,9 @@ export function LkSheet({ title, children, onClose, busy = false, kind }: { titl
   const dialogRef = useRef<HTMLElement>(null)
   const id = useId()
   useDialogDismiss(dialogRef, onClose, { enabled: !busy })
-  return <div className="lk-sheet-backdrop" data-kind={kind} onMouseDown={(event) => { if (!busy && event.target === event.currentTarget) onClose() }}>
+  // A touch that opened a long-press menu can synthesize a mousedown on the new backdrop
+  // when released. Only a new pointer press outside the sheet should dismiss it.
+  return <div className="lk-sheet-backdrop" data-kind={kind} onPointerDown={(event) => { if (!busy && event.target === event.currentTarget) onClose() }}>
     <section className="lk-sheet" role="dialog" aria-modal="true" aria-labelledby={id} aria-busy={busy || undefined} ref={dialogRef}>
       <header><h2 id={id}>{title}</h2><button className="lk-icon" type="button" data-lk-dismiss disabled={busy} onClick={onClose} aria-label="Close"><CloseIcon size={19} /></button></header>
       <div className="lk-sheet-content">{children}</div>

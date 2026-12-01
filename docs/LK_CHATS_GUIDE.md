@@ -43,6 +43,8 @@ Tap the title to rename a coding chat. Tap the model name below the message line
 
 **Home** shows a **Needs you** banner counting pending chat requests and company approvals; tap it to open **Inbox**. The **Quick dashboard** opens working chats, Inbox, machine connection status, active company agents, approvals, and spending. **Quick actions** let you start a chat or reopen the last chat you opened on this device. Your pinned chats appear under **Pinned**.
 
+![LK Chats Home with the Needs you banner, dashboard, quick actions, and settings gear](lk-screenshots/home-grid.png)
+
 Under **Company**, each tile opens the matching Paperclip area: Overview, Goals, Projects, Routines, Approvals, Costs & budgets, Activity, Skills, Apps, or Company settings. Use the header arrow to return to Home, or **Open in browser** if an embedded page does not load.
 
 Tap the **App settings** gear in the Home header to open **Appearance**, **Machines**, **Notifications**, **Plugins**, and **About** on one page. **Theme** is dark by default; choose **Light** to change the app and its embedded views. In **Appearance → Text size**, choose **Small**, **Medium**, or **Large** for chat messages. To pair a phone, open **App settings → Machines** on the computer, tap the phone icon beside a machine, and scan the QR from **App settings → Machines** on the phone. **Add machine** accepts manual connection details.
