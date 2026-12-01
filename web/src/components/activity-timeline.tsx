@@ -160,7 +160,8 @@ function ToolRow({ part, command, lk }: { part: MessagePart; command: DetailComm
   const hasBody = Boolean(lk || output || todos || description.command || description.edit || showInput || canLoad)
   const errorLine = !lk && status === "error" ? firstLine(output) : ""
   const elapsed = spanMs([part])
-  const duration = lk && elapsed !== undefined && elapsed < 1000 ? `${(elapsed / 1000).toFixed(1)}s` : formatSpan(elapsed)
+  const activeDuration = useElapsed(part.state?.time?.start, Boolean(lk && status === "running"))
+  const duration = activeDuration || (lk && elapsed !== undefined && elapsed < 1000 ? `${(elapsed / 1000).toFixed(1)}s` : formatSpan(elapsed))
   const exit = lk && description.kind === "run" && status !== "running" ? lkExitCode(state?.metadata, output) : undefined
   const preview = lk && open && !showFull && (truncated?.field === "state.output" || truncated?.field === "state.error") ? lkOutputPreview(output) : output
   const capOutput = !lk && !showFull && preview.length > OUTPUT_LIMIT
