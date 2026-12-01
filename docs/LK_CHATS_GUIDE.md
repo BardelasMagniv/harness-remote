@@ -8,12 +8,14 @@
 
 Open **Chats** to see coding sessions and company agents together. Use the magnifier to search. Use **Needs you**, **Working**, **Company**, or a machine chip to narrow the list. On a wide screen, coding chats open beside the list.
 
-- **Orange**: the agent needs you. These chats are pinned at the top and counted on **Chats** and **Inbox**. Open one to approve, deny, or answer above the reply box.
+- **Orange**: the agent needs you. These chats appear under **Needs you** even if they are not pinned. Open one to approve, deny, or answer above the reply box.
 - **Spinner**: working. **Blue**: unread. **Hollow**: idle. **Red**: failed.
 - The same OMP chat does not show twice just because both server accounts can open it. If different chats share a title, a short ID distinguishes them.
 - Empty OMP startup chats are hidden when browsing. **Search** can still find one by title or session ID. Once the first prompt of an **Untitled chat** is loaded, its short title appears in the header and the list.
 
-Tap **+ New chat** to start a coding chat. Choose the machine, project, and agent, then tap **Start chat**. Oh My Pi (OMP) is the default when available. Type your first message and tap **Send**. Use **+** in the composer to attach an image when supported, or **Stop** to cancel a running turn.
+Tap **+ New chat** from Chats or Home. Pick a project first, then choose an available **Machine** and **Assistant** and tap **Start chat**. Oh My Pi (OMP) is the default when available. Type your first message and tap **Send**. Use **+** in the composer to attach an image when supported, or **Stop** to cancel a running turn.
+
+To keep a chat handy, open **⋮ → Pin** in the chat or hold its row in **Chats** and tap **Pin**. Use **Unpin** the same way. Pins are saved on this device and appear on Home and in Chats, below **Needs you** and above **Recent**. A pinned chat that needs input appears only in **Needs you**, marked with a pin.
 
 While an agent is working, **Queue** means the message waits for the current turn; **Steer** means the agent can receive it during that turn. LK uses the capability reported by the chat’s bridge. OMP offers **Queue**, not **Steer**. The **Queued** strip shows waiting messages.
 
@@ -23,7 +25,7 @@ Tool calls start folded into one line, even while running. Tap the line to see i
 
 If a turn stops early, look for **Stopped** below its last activity. The notice shows the reason when the harness provides it. Tap **Continue** on the latest stopped turn to send `continue` without losing an unsent draft. A turn that ended normally without any text shows **Finished without a message**. When the agent needs you, its question or permission request takes the composer’s place, including when you reopen the chat. Choose an answer and tap **Send answer**, or choose **Allow once** or **Deny** for a permission request. Your draft returns when the request is resolved.
 
-Tap the title to rename a coding chat. Tap the model name below the message line to change model or effort. Anthropic models appear first, then OpenAI, then other providers. If a long history stalls, tap **Retry**. Use **⋮** for **Model & mode**, **Continue on another machine**, **Handoff & lineage details**, **Outcome**, and **Open in Team** when available. **Open via other account** appears when a second account can open that chat. **Archive** and **Delete** ask for confirmation. Archiving may stop a running turn.
+Tap the title to rename a coding chat. Tap the model name below the message line and choose a model. Anthropic appears first, then the OpenAI Codex subscription, then the OpenAI API and other providers. If the model offers reasoning levels, use the effort slider for your next message. A newly selected model may show **Loading reasoning levels…** briefly. If a long history stalls, tap **Retry**. Use **⋮** for **Model & mode**, **Continue on another machine**, **Handoff & lineage details**, **Outcome**, and **Open in Team** when available. **Open via other account** appears when a second account can open that chat. **Archive** and **Delete** ask for confirmation. Archiving may stop a running turn.
 
 ## Speak or listen in an OMP chat
 
@@ -33,17 +35,17 @@ Tap the title to rename a coding chat. Tap the model name below the message line
 
 ## Inbox, Tasks, and Team
 
-- **Inbox** shows coding chats under **Waiting for you**, then board approvals, decisions, and assigned tasks under **Company**, newest first. Tap a row to open it in the app. To approve or reject a request, open its approval row. The same total appears on the Inbox badge and on Home.
+- **Inbox** shows coding chats under **Waiting for you**, then board approvals, decisions, and assigned tasks under **Company**, newest first. Tap a row to open it in the app. To approve or reject a request, open its approval row.
 - **Tasks** opens your Paperclip issues. Tap **+ New task** to open the task form.
 - **Team → Call** opens the Everyone room: top-level coding sessions and company agents are together, without subagents. Tap someone to open their chat. Audio is off until you turn it on. **Team → Org** opens the Paperclip org view.
 
 ## Home and app settings
 
-**Home** shows your company’s activity and a grid of Paperclip areas, including **Goals**, **Approvals**, and **Costs & budgets**. Tap an area to open it and use its header arrow to return to Home. If an embedded Paperclip page does not load, tap **Open in browser** in its header.
+**Home** shows a **Needs you** banner counting pending chat requests and company approvals; tap it to open **Inbox**. The **Quick dashboard** opens working chats, Inbox, machine connection status, active company agents, approvals, and spending. **Quick actions** let you start a chat or reopen the last chat you opened on this device. Your pinned chats appear under **Pinned**.
 
-![Paperclip areas and App settings on the Home grid](lk-screenshots/home-grid.png)
+Under **Company**, each tile opens the matching Paperclip area: Overview, Goals, Projects, Routines, Approvals, Costs & budgets, Activity, Skills, Apps, or Company settings. Use the header arrow to return to Home, or **Open in browser** if an embedded page does not load.
 
-**Home → App settings** puts **Appearance**, **Machines**, **Notifications**, **Plugins**, and **About** on one page. **Theme** is dark by default; choose **Light** to change the app and its embedded views. In **Appearance → Text size**, choose **Small**, **Medium**, or **Large** for chat messages. To pair a phone, open **App settings → Machines** on the computer, tap the phone icon beside a machine, and scan the QR from **App settings → Machines** on the phone. **Add machine** accepts manual connection details.
+Tap the **App settings** gear in the Home header to open **Appearance**, **Machines**, **Notifications**, **Plugins**, and **About** on one page. **Theme** is dark by default; choose **Light** to change the app and its embedded views. In **Appearance → Text size**, choose **Small**, **Medium**, or **Large** for chat messages. To pair a phone, open **App settings → Machines** on the computer, tap the phone icon beside a machine, and scan the QR from **App settings → Machines** on the phone. **Add machine** accepts manual connection details.
 
 On Android, **Back** first closes an open control or goes back inside the current embedded page. It then returns to the previous app screen. From a tab root it returns to **Chats**; from the Chats list it exits.
 

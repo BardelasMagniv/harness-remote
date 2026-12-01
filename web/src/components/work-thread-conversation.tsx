@@ -424,6 +424,9 @@ export function WorkThreadConversation({
   const [targetMachineID, setTargetMachineID] = useState(routing?.currentMachineID || "")
   const [models, setModels] = useState<ModelOption[]>([])
   const [modelsLoading, setModelsLoading] = useState(false)
+  const [variantsOnDemand, setVariantsOnDemand] = useState(false)
+  const [variantDiscovery, setVariantDiscovery] = useState<{ key: string; error?: boolean } | null>(null)
+  const discoveredVariantsRef = useRef(new Set<string>())
   const t = useTranslator()
   const dictationLanguage = useDictationLanguage()
   const [targetModelKey, setTargetModelKey] = useState(initialModelKey)
@@ -1016,6 +1019,9 @@ export function WorkThreadConversation({
 
   useEffect(() => {
     const current = ++modelGeneration.current
+    setVariantsOnDemand(false)
+    setVariantDiscovery(null)
+    discoveredVariantsRef.current.clear()
     if (!interactionEnabled) {
       // Do not let a catalog from the last healthy connection make the first reconnect render look
       // writable. Preserve the selected key as preference only; membership is re-verified before the
@@ -1041,6 +1047,7 @@ export function WorkThreadConversation({
     void taskClient.listAgentModels(catalogConfig, targetAgentID, scope).then((catalog) => {
       if (modelGeneration.current !== current) return
       setModels(catalog.models)
+      setVariantsOnDemand(catalog.variantsOnDemand === true)
       const prior = !routing || targetMachineID === routing.currentMachineID
         ? lastModelForAgent(conversationRef.current, targetAgentID)
         : null
@@ -1053,8 +1060,11 @@ export function WorkThreadConversation({
         ? catalog.models.find((model) => model.isDefault) || catalog.models[0]
         : latestHasUserPrompt ? provenCopilotAutoDefault(destinationAgent?.backend, catalog.models) || undefined : undefined
       const chosen = catalog.models.find((model) => modelKey(model) === priorKey) || fallback
+      const priorNeedsDiscovery = catalog.variantsOnDemand && prior?.variant && catalog.models.some((model) =>
+        !model.variant && model.providerID === prior.providerID && model.modelID === prior.modelID)
       setTargetModelKey((currentKey) => {
         if (modelSelectionTouchedRef.current && catalog.models.some((model) => modelKey(model) === currentKey)) return currentKey
+        if (priorNeedsDiscovery) return priorKey
         return chosen ? modelKey(chosen) : ""
       })
     }).catch((reason) => {
@@ -1556,12 +1566,39 @@ ${current}` : text) : current)
   const selectedModelKey = targetModelKey
     || (currentModelForPicker ? modelOptionKey(currentModelForPicker) : "")
     || (catalogDefaultModel ? modelOptionKey(catalogDefaultModel) : "")
-  const [selProvider, selModel] = selectedModelKey.split("|")
+  const [selProvider, selModel, selVariant] = selectedModelKey.split("|")
   const effortOptions = selProvider && selModel
     ? models.filter((model) => model.providerID === selProvider && model.modelID === selModel)
     : []
+  const effortLookupKey = JSON.stringify([selProvider, selModel])
+  const hasEffort = effortOptions.some((model) => Boolean(model.variant))
+  const canDiscoverEffort = variantsOnDemand && !modelsLoading && !hasEffort && effortOptions.length > 0
+    && (controlsOpen || Boolean(selVariant))
+  useEffect(() => {
+    if (!canDiscoverEffort || discoveredVariantsRef.current.has(effortLookupKey)) return
+    const generation = modelGeneration.current
+    const scope = routing ? NATIVE_ROUTE_MODEL_SCOPE : (modelScope ?? {})
+    const config = configForAgent(destinationConfig, destinationAgents, targetAgentID)
+    let active = true
+    setVariantDiscovery({ key: effortLookupKey })
+    void taskClient.listAgentModels(config, targetAgentID, {
+      ...scope,
+      model: { providerID: selProvider, modelID: selModel }
+    }).then(({ models: modelOptions }) => {
+      if (!active || generation !== modelGeneration.current) return
+      discoveredVariantsRef.current.add(effortLookupKey)
+      const variants = modelOptions.filter((option) => option.variant)
+      if (variants.length) setModels((current) => [...current, ...variants])
+      setVariantDiscovery(null)
+    }).catch(() => {
+      if (active && generation === modelGeneration.current) setVariantDiscovery({ key: effortLookupKey, error: true })
+    })
+    return () => { active = false }
+  }, [canDiscoverEffort, effortLookupKey, selProvider, selModel, targetAgentID, targetMachineID, conversation.id, destinationConfig, modelScopeKey])
+  const effortLookup = canDiscoverEffort && !discoveredVariantsRef.current.has(effortLookupKey)
+  const effortLookupFailed = effortLookup && variantDiscovery?.key === effortLookupKey && variantDiscovery.error
   const effortIndex = Math.max(0, effortOptions.findIndex((option) => modelOptionKey(option) === selectedModelKey))
-  const effortLabel = effortOptions.length > 1 ? (effortOptions[effortIndex]?.variant || t("card.default")) : t("card.default")
+  const effortLabel = effortOptions[effortIndex]?.variantName || effortOptions[effortIndex]?.variant || t("card.default")
   const selectedModelName = models.find((model) => modelOptionKey(model) === selectedModelKey)?.modelName
     || effortOptions[0]?.modelName
     || (currentModelForPicker?.modelID && currentModelForPicker.modelID !== "default" ? currentModelForPicker.modelID : "Harness default")
@@ -1803,7 +1840,7 @@ ${current}` : text) : current)
                       />
                     </div>
                   ) : (
-                    <p className="tdw-effort-card-note">{t("card.noEffort")}</p>
+                    <p className="tdw-effort-card-note">{effortLookupFailed ? "Could not load reasoning levels" : effortLookup ? "Loading reasoning levels…" : t("card.noEffort")}</p>
                   )}
                   {modeTarget && !(sessionModes.state?.loaded && sessionModes.state.modes.length === 0) ? (
                     <section className="tdw-effort-card-modes" aria-label={t("mode.title")}>

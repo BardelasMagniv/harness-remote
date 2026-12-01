@@ -137,11 +137,13 @@ export type AgentModelCatalog = {
   source?: string
   /** Which discovery phase the daemon reported while still loading, when it reports one. */
   phase?: string
+  variantsOnDemand?: boolean
 }
 
 export type AgentModelScope = {
   projectId?: string
   workThreadId?: string
+  model?: Pick<ModelSelection, "providerID" | "modelID">
 }
 
 export type TaskContinueInput = {
@@ -177,6 +179,7 @@ function cacheKey(config: ServerConfig): string {
 }
 
 function modelScopeKey(scope: AgentModelScope): string {
+  if (scope.model) return JSON.stringify([scope.workThreadId, scope.projectId, scope.model.providerID, scope.model.modelID])
   if (scope.workThreadId) return `conversation:${scope.workThreadId}`
   if (scope.projectId) return `project:${scope.projectId}`
   return "default"
@@ -199,6 +202,10 @@ function modelCatalogPath(agentId: string, scope: AgentModelScope): string {
   const params = new URLSearchParams({ waitMs: "4000" })
   if (scope.workThreadId) params.set("workThreadId", scope.workThreadId)
   else if (scope.projectId) params.set("projectId", scope.projectId)
+  if (scope.model) {
+    params.set("providerID", scope.model.providerID)
+    params.set("modelID", scope.model.modelID)
+  }
   return `/v1/agents/${encodeURIComponent(agentId)}/models?${params.toString()}`
 }
 
@@ -386,6 +393,7 @@ function requireModelCatalog(value: unknown, path: string): AgentModelCatalog {
     stale: Boolean(catalog.stale),
     refreshedAt: typeof catalog.refreshedAt === "string" ? catalog.refreshedAt : null,
     ...(catalog.loading === true ? { loading: true } : {}),
+    ...(catalog.variantsOnDemand === true ? { variantsOnDemand: true } : {}),
     ...(typeof catalog.source === "string" ? { source: catalog.source } : {}),
     ...(typeof catalog.phase === "string" ? { phase: catalog.phase } : {}),
     ...(typeof catalog.error === "string" ? { error: catalog.error } : typeof catalog.lastError === "string" ? { error: catalog.lastError } : {})

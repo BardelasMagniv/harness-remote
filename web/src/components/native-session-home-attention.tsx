@@ -555,6 +555,10 @@ export function NativeSessionHome(props: Props) {
       project: known?.directory.split(/[\\/]/).filter(Boolean).pop() || "",
       agent: target.agent.label,
       title: known?.title || "",
+      attentionRequests: [
+        ...item.questions.map(({ id }) => `question:${id}`),
+        ...item.permissions.map(({ id }) => `permission:${id}`)
+      ],
       disabled: openingKey === routeKey,
       open: () => void openAttentionSession(target, item.sessionID)
     }

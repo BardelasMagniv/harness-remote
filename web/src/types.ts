@@ -150,6 +150,7 @@ export type ModelOption = ModelSelection & {
   sortPriority?: number
   /** Exact harness-native model value for a variant, when the adapter provides one. */
   variantValue?: string
+  variantName?: string
   /** Pricing metadata is optional because not every harness advertises it. Costs follow the
    * provider catalog's token-pricing units. `isFree` is set only when the catalog explicitly says
    * so or all advertised token costs are exactly zero; Harness Remote never guesses from a model name. */

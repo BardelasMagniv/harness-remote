@@ -433,7 +433,7 @@ const ConversationTranscript = memo(function ConversationTranscript({
   }
 
   return (
-    <div className="uw-transcript-shell">
+    <div className="uw-transcript-shell" data-lk-transcript={compactComposer || undefined}>
       <div
         className="uw-transcript"
         role="log"
@@ -504,9 +504,9 @@ const ConversationTranscript = memo(function ConversationTranscript({
       </div>
 
       {compactComposer && newLkActivity ? (
-        <button type="button" className="lk-new-activity" onClick={jumpToBottom}>
-          <JumpToBottomIcon size={14} />New activity
-        </button>
+        <div className="lk-new-activity-dock"><button type="button" className="lk-new-activity" aria-label="Jump to newest activity" onClick={jumpToBottom}>
+          <span aria-hidden="true"><JumpToBottomIcon size={14} /></span>New activity
+        </button></div>
       ) : null}
       {!compactComposer && (jumpAffordances.top || jumpAffordances.bottom) ? (
         <div className="uw-transcript-jumps" aria-label="Conversation navigation">

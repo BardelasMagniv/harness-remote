@@ -95,12 +95,12 @@ assert.equal(prioritizedGroups[0].variants[0].variantValue, 'xiaomi/mimo-v2.6-fl
 const lkGroups = groupModels([
   ...catalog,
   { providerID: 'anthropic', modelID: 'claude-opus', sortPriority: 2 },
-  { providerID: 'openai-codex', modelID: 'gpt-coding', sortPriority: 3 },
+  { providerID: 'openai-codex', modelID: 'gpt-coding' },
   { providerID: 'xiaomi', modelID: 'mimo', sortPriority: 1 }
 ])
 assert.deepEqual(orderLkModelGroups(lkGroups).map((group) => group.modelID),
   ['claude-opus', 'claude-sonnet', 'gpt-coding', 'gpt-5.6', 'mimo'],
-  'LK promotes Anthropic then OpenAI without hiding providers or reordering within each band')
+  'LK puts the Codex subscription before the OpenAI API even when an API model is the default')
 
 assert.deepEqual(
   filterModelGroups(groups, 'anthropic').map((group) => group.modelID),

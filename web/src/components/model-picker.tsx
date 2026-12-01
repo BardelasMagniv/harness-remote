@@ -36,6 +36,13 @@ export type ModelGroup = {
 const MAX_VISIBLE_MODEL_GROUPS = 100
 const LK_MODEL_ORDER = import.meta.env.VITE_LK_SHELL === "1"
 
+function providerLabel(group: ModelGroup): string {
+  if (LK_MODEL_ORDER && group.providerName === group.providerID) {
+    if (group.providerID === "openai-codex") return "OpenAI Codex (subscription)"
+    if (group.providerID === "openai") return "OpenAI (API)"
+  }
+  return group.providerName
+}
 
 export function modelOptionKey(model: Pick<ModelOption, "providerID" | "modelID" | "variant">): string {
   return `${model.providerID}|${model.modelID}|${model.variant || ""}`
@@ -103,15 +110,19 @@ export function visibleModelGroups(models: ModelOption[]): ModelGroup[] {
 
 export function orderLkModelGroups(groups: readonly ModelGroup[]): ModelGroup[] {
   const anthropic: ModelGroup[] = []
+  const codexSubscription: ModelGroup[] = []
   const openAI: ModelGroup[] = []
   const rest: ModelGroup[] = []
   for (const group of groups) {
     const id = group.providerID.toLowerCase()
     if (id === "claude" || id === "anthropic" || id.startsWith("anthropic-")) anthropic.push(group)
-    else if (id === "codex" || id === "openai" || id.startsWith("openai-")) openAI.push(group)
+    // The `anthropic` ACP identity does not distinguish how it was authenticated.
+    // `openai-codex` and the native Codex harness explicitly identify a subscription.
+    else if (id === "openai-codex" || id === "codex") codexSubscription.push(group)
+    else if (id === "openai" || id.startsWith("openai-")) openAI.push(group)
     else rest.push(group)
   }
-  return anthropic.concat(openAI, rest)
+  return anthropic.concat(codexSubscription, openAI, rest)
 }
 
 export function filterModelGroups(groups: ModelGroup[], query: string, freeOnly = false): ModelGroup[] {
@@ -171,7 +182,7 @@ export function ModelPicker({ models, value, onChange, disabled = false, loading
   const providers = useMemo(() => {
     const result = new Map<string, ModelGroup[]>()
     for (const group of visibleGroups) {
-      const key = group.providerName || group.providerID
+      const key = group.providerID
       const providerModels = result.get(key)
       if (providerModels) providerModels.push(group)
       else result.set(key, [group])
@@ -284,7 +295,7 @@ export function ModelPicker({ models, value, onChange, disabled = false, loading
           <div className="tdw-model-results">
             {providers.length === 0 ? <div className="tdw-model-empty"><strong>No models found</strong><span>Try another model name, provider or variant.</span></div> : providers.map(([provider, providerModels]) => (
               <section className="tdw-model-provider" key={provider}>
-                <header>{providerIconUrl(providerModels[0]?.providerID) ? <img className="tdw-model-provider-icon" src={providerIconUrl(providerModels[0]?.providerID)} alt="" /> : null}<strong>{provider}</strong><span>{providerModels.length} model{providerModels.length === 1 ? "" : "s"}</span></header>
+                <header>{providerIconUrl(provider) ? <img className="tdw-model-provider-icon" src={providerIconUrl(provider)} alt="" /> : null}<strong>{providerLabel(providerModels[0])}</strong><span>{providerModels.length} model{providerModels.length === 1 ? "" : "s"}</span></header>
                 {providerModels.map((group) => {
                   const baseSelected = selected && selected.providerID === group.providerID && selected.modelID === group.modelID && !selected.variant
                   return (

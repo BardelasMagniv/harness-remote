@@ -91,6 +91,7 @@ import { SKINS } from "../skins"
 import { LkBackIcon, LkChatShell, LkSheet, type LkDetail, type LkTab } from "../lk/chat-shell"
 import { LkStatus, rememberLkMachine, type LkChatGroup, type LkChatListOptions } from "../lk/chat-list-view"
 import { chatTitle, LK_CHAT_TITLES_CHANGED, loadPromptTitles, UNTITLED_CHAT } from "../lk/chat-list"
+import { chatPinKey, partitionPinned, readChatPins, readLastChat, togglePin, writeChatPins, writeLastChat } from "../lk/chat-pins"
 import { LK_BACK_REQUEST, LK_TEXT_SIZE_STORAGE, loadLkTextSize, standupAgent, standupSessionId, type CompanyChat, type LkTextSize, type LkTheme, type StandupSession } from "../lk/unified"
 import { useCompanySummary } from "../lk/use-company-summary"
 import { autoReadReplies, loadDictationLanguage, saveAutoReadReplies, saveDictationLanguage } from "../lk/voice-preferences"
@@ -1039,7 +1040,13 @@ function NativeSessionsWorkspace({
   const [lkTab, setLkTab] = useState<LkTab>("chats")
   const [lkTeamFocus, setLkTeamFocus] = useState<StandupSession | null>(null)
   const [lkTeamRequest, setLkTeamRequest] = useState<StandupSession | null>(null)
-  const [lkAgentChat, setLkAgentChat] = useState<{ section: string; title: string } | null>(null)
+  const [lkAgentChat, setLkAgentChat] = useState<{ section: string; title: string; key: string } | null>(null)
+  const [lkPins, setLkPins] = useState(() => lkShell ? readChatPins() : [])
+  const [lkLastChat, setLkLastChat] = useState(() => lkShell ? readLastChat() : "")
+  const [lkHomeRequest, setLkHomeRequest] = useState<LkChatListOptions["homeRequest"]>(null)
+  const toggleLkPin = useCallback((key: string) => setLkPins((pins) => togglePin(pins, key)), [])
+  useEffect(() => { if (lkShell) writeChatPins(lkPins) }, [lkShell, lkPins])
+  const rememberLkChat = useCallback((key: string) => { setLkLastChat(key); writeLastChat(key) }, [])
   const [lkTheme, setLkTheme] = useState<LkTheme>(() => loadThemePreference() === "light" ? "light" : "dark")
   const [lkTextSize, setLkTextSize] = useState<LkTextSize>(loadLkTextSize)
   const { summary, state: summaryState } = useCompanySummary(lkShell)
@@ -1090,6 +1097,9 @@ function NativeSessionsWorkspace({
   const [selectedLinks, setSelectedLinks] = useState<NativeSessionLink[]>([])
   const [lineageError, setLineageError] = useState<string | null>(null)
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false)
+  const selectedLkGroupKey = lkShell && selected && mobileDetailOpen && lkTab === "chats" && !lkAgentChat
+    ? lkGroups.find((chat) => chat.accounts.some((route) => route.routeKey === selected.key))?.key : undefined
+  useEffect(() => { if (selectedLkGroupKey) rememberLkChat(selectedLkGroupKey) }, [selectedLkGroupKey, rememberLkChat])
   // A native metadata mutation happens outside the discovery cycle. Machine polling can legitimately
   // return an identical snapshot, so the Session list needs an explicit signal to re-read its
   // Sessions after a rename or delete instead of waiting up to 30s for its own refresh.
@@ -1506,8 +1516,10 @@ function NativeSessionsWorkspace({
     setLkTab("chats")
     setMobileDetailOpen(false)
     setLkTeamRequest(null)
-    setLkAgentChat({ section: `chats/${companyChat.agentRef}`, title: companyChat.agentName })
-  }, [companyChats, onCloseSettings])
+    const key = chatPinKey(companyChat)
+    rememberLkChat(key)
+    setLkAgentChat({ section: `chats/${companyChat.agentRef}`, title: companyChat.agentName, key })
+  }, [companyChats, onCloseSettings, rememberLkChat])
   const lkList = useMemo<LkChatListOptions | undefined>(() => lkShell ? {
     onSettings: () => { setLkTab("home"); onManageSettings() },
     onRefresh: requestRefresh,
@@ -1516,8 +1528,9 @@ function NativeSessionsWorkspace({
     teamRequest: lkTeamRequest,
     onCreated: focusLkComposer,
     promptTitles: lkPromptTitles,
-    companyChats, workingCompanyRefs, onOpenCompanyChat: openCompanyChat
-  } : undefined, [lkShell, lkTeamRequest, onManageSettings, requestRefresh, focusLkComposer, lkPromptTitles, companyChats, workingCompanyRefs, openCompanyChat])
+    companyChats, workingCompanyRefs, onOpenCompanyChat: openCompanyChat,
+    pins: lkPins, onTogglePin: toggleLkPin, homeRequest: lkHomeRequest
+  } : undefined, [lkShell, lkTeamRequest, onManageSettings, requestRefresh, focusLkComposer, lkPromptTitles, companyChats, workingCompanyRefs, openCompanyChat, lkPins, toggleLkPin, lkHomeRequest])
 
   const markSessionDeleting = useCallback((key: string) => {
     setDeletingSessionKeys((current) => {
@@ -1718,12 +1731,27 @@ function NativeSessionsWorkspace({
     const working = selectedState ? selectedState === "working" : account?.status === "working"
     const learnedTitle = selected ? lkPromptTitles.get(selected.key) ?? (group?.title === UNTITLED_CHAT ? undefined : group?.title) : undefined
     const target = selected ? { ...selected, title: chatTitle(selected.title, learnedTitle) } : null
+    const homeRows = [...lkGroups, ...companyChats]
+    const waitingGroups = lkGroups.filter((chat) => !chat.neverUsed && chat.status === "needs")
+    const waitingRequests = waitingGroups.reduce((total, chat) => total + Math.max(1,
+      new Set(chat.accounts.flatMap((account) => account.attentionRequests ?? [])).size), 0)
+    const homeLink = (item: (typeof homeRows)[number]) => "agentRef" in item
+      ? { key: chatPinKey(item), title: item.title || item.agentName, subtitle: `Company · ${item.agentName}`, open: () => openCompanyChat(item.agentRef), disabled: summaryState === "offline" }
+      : { key: item.key, title: item.title, subtitle: `${item.project} · ${item.machine}`, disabled: item.disabled, open: () => item.open(item.title) }
+    const last = lkLastChat ? homeRows.find((item) => chatPinKey(item) === lkLastChat) : undefined
     function backToChats() {
       closeLkLive()
       setMobileDetailOpen(false)
       setLkMenu(false)
       setLkDetail(null)
       setLkFocusComposer(false)
+    }
+    function homeChats(action: "working" | "create") {
+      backToChats()
+      onCloseSettings?.()
+      setLkAgentChat(null)
+      setLkTab("chats")
+      setLkHomeRequest({ action })
     }
     return <LkChatShell
       tab={lkTab}
@@ -1737,7 +1765,19 @@ function NativeSessionsWorkspace({
         if (tab === "chats") backToChats()
       }}
       chatOpen={chatOnScreen}
-      waiting={lkGroups.filter((group) => !group.neverUsed && group.status === "needs").map((group) => ({
+      pins={lkPins}
+      onTogglePin={toggleLkPin}
+      home={{
+        loading: startupPhase !== "ready",
+        working: lkGroups.filter((item) => !item.neverUsed && item.status === "working").length,
+        needs: waitingRequests,
+        machines: runtimes.map(({ machine, state }) => ({ key: machine.id, name: machine.name, state })),
+        pinned: partitionPinned(homeRows, lkPins).pinned.map(homeLink),
+        last: last ? homeLink(last) : lkLastChat ? { key: lkLastChat, title: startupPhase !== "ready" ? "Loading last chat…" : "Last chat unavailable", subtitle: "", disabled: true, open: () => undefined } : undefined,
+        onWorking: () => homeChats("working"),
+        onCreate: () => homeChats("create")
+      }}
+      waiting={waitingGroups.map((group) => ({
         key: group.key, title: group.title, open: () => group.open(group.title)
       }))}
       teamFocus={lkTeamFocus}
@@ -1783,6 +1823,7 @@ function NativeSessionsWorkspace({
         <div className="lk-chat-conversation">{observer}</div>
         {lkMenu ? <LkSheet title="Chat actions" kind="menu" onClose={() => setLkMenu(false)}>
           <div className="lk-chat-actions">
+            {group ? <button type="button" onClick={() => { toggleLkPin(group.key); setLkMenu(false) }}>{lkPins.includes(group.key) ? "Unpin" : "Pin"}</button> : null}
             {target.renameSupported ? <button type="button" onClick={() => { setLkMenu(false); setLkRenameRequest((value) => value + 1) }}>Rename</button> : null}
             <button type="button" onClick={() => { setLkMenu(false); setLkModelRequest((value) => value + 1) }}>Model &amp; mode</button>
             <button type="button" onClick={() => { setLkMenu(false); setLkDetail("continue") }}>Continue on another machine</button>

@@ -77,6 +77,12 @@ LK uses that detail for **Stopped** notices. Normal `end_turn` with no text show
 without a message**, without a **Continue** button. For older bridges or a missed event, LK
 uses the turn status and transcript to show the reason it can establish.
 
+Update both LK Chats and its machine daemon for reasoning levels on models outside the daemon's
+first catalog pass. LK Chats asks the daemon for the selected model's levels; it only offers
+levels advertised by the harness and applies the selected level with the next message. The
+daemon must be restarted after its code is updated. Wait for live turns and questions to settle
+first: restarting the daemon interrupts them. Existing saved chats are not migrated.
+
 ## Voice service
 
 The LK builds allow microphone access only for their main app page. Android dictation and Live

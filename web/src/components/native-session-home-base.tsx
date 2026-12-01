@@ -1061,6 +1061,7 @@ export function NativeSessionHome({
         : undefined
       return { machine: source?.machine.name || canonical || machineId, store, primary: canonical === "server" }
     }
+    const pendingByRoute = new Map(lkPendingRows?.map((pending) => [pending.routeKey, pending]))
     const present = new Set<string>()
     const rows = records.flatMap((item): LkChatRow[] => {
       const key = recordKey(item)
@@ -1080,6 +1081,7 @@ export function NativeSessionHome({
         sessionId: record.session.id, backend: record.backend, agent: record.agentLabel,
         project: item.project?.name || fallbackProjectName(record),
         updatedAt: sessionActivityTime(record.session), status,
+        attentionRequests: pendingByRoute.get(key)?.attentionRequests,
         attached: record.writerOwned === true || (record.transport === "acp" && record.session.external !== true),
         title,
         neverUsed: status === "idle" && isNeverUsedOmpChat({

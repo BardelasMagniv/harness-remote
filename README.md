@@ -206,6 +206,10 @@ Harness Remote surfaces capabilities advertised by the harness instead of invent
 
 **LK Chats:** Thinking and agent messages start visible; tool calls start folded, even while running. Tap a thinking or tool heading to change how that block appears while the chat is open. When updates arrive while you’re scrolled up, **↓ New activity** appears just above the composer or question card. A pending question replaces the composer, including when you reopen the chat. An early stop shows the available reason and **Continue** sends `continue` without changing your draft. See the [LK Chats guide](docs/LK_CHATS_GUIDE.md) and [ACP compatibility notes](docs/LK.md#chat-and-bridge-compatibility).
 
+**LK Home and pins:** Home links to waiting work, running chats, machine status, and company activity. Start a chat by picking a project, then a machine and assistant, or use **Continue last chat**. Pin a native or company chat from **⋮** or by holding its row in Chats. Pins are stored on the device and appear on Home and above Recent in Chats.
+
+**LK model picker:** The OpenAI Codex subscription appears above the OpenAI API. Choose a model and, if it offers reasoning levels, choose an effort for the next message. The [bridge compatibility notes](docs/LK.md#chat-and-bridge-compatibility) explain the required update.
+
 A turn runs inside the harness process that the gateway started, so stopping or restarting the gateway interrupts any turn still in progress. The Session itself is kept by the harness: open it again to see what was done and continue from there.
 
 See the [capability matrix](docs/V3_HARNESS_CAPABILITY_MATRIX.md) for the detailed runtime contract.
