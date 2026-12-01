@@ -202,6 +202,8 @@ Harness Remote surfaces capabilities advertised by the harness instead of invent
 
 **Oh My Pi:** An OMP question appears in the chat's existing question card. Choose or type the answer and send it there. On the host, the bridge passes enabled stdio, HTTP and SSE servers from OMP's `mcp.json` and the working directory's `.omp/mcp.json` when OMP enables project MCP. Remote URL-based OAuth continues to use OMP's own credentials. Imported provider and plugin definitions, and server options ACP cannot represent, are not passed through.
 
+**LK Chats:** A pending question replaces the composer, including when you reopen the chat. Scroll inside a long card to reach every question and **Send answer**. Agent messages stay visible while thinking and tools fold. An early stop shows the available reason and **Continue** sends `continue` without changing your draft. See the [LK Chats guide](docs/LK_CHATS_GUIDE.md) for the phone flow and [LK setup](docs/LK.md#chat-and-bridge-compatibility) for the optional ACP completion event.
+
 A turn runs inside the harness process that the gateway started, so stopping or restarting the gateway interrupts any turn still in progress. The Session itself is kept by the harness: open it again to see what was done and continue from there.
 
 See the [capability matrix](docs/V3_HARNESS_CAPABILITY_MATRIX.md) for the detailed runtime contract.

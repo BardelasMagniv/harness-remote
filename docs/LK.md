@@ -65,6 +65,18 @@ npm run package:win -- --config scripts/lk-desktop.cjs
 The unsigned NSIS installer is in `web/release/`. It does not replace an existing Harness Remote
 installation.
 
+## Chat and bridge compatibility
+
+The renderer reads pending questions and permissions from the attached bridge on open and when
+the app returns to the foreground. An OMP bridge with question support can return multiple
+questions in one card; older bridges cannot relay OMP's `ask` tool. See the
+[phone steps](LK_CHATS_GUIDE.md#find-a-chat-or-reply) for answering.
+
+ACP bridges can put `turnCompletion: { stopReason?, errorMessage? }` on `session.updated`.
+LK uses that detail for **Stopped** notices. Normal `end_turn` with no text shows **Finished
+without a message**, without a **Continue** button. For older bridges or a missed event, LK
+uses the turn status and transcript to show the reason it can establish.
+
 ## Voice service
 
 The LK builds allow microphone access only for their main app page. Android dictation and Live
