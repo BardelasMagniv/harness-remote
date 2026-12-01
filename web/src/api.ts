@@ -16,6 +16,7 @@ import type {
   HarnessAction,
   HarnessActionResult,
   MessageEnvelope,
+  MessagePart,
   ModelOption,
   ModelSelection,
   ProjectCurrent,
@@ -61,6 +62,7 @@ type RequestOptions = {
   method?: "GET" | "POST" | "PATCH" | "DELETE"
   body?: unknown
   readTimeout?: number
+  compactHistory?: boolean
 }
 
 type ResponseWithHeaders<T> = {
@@ -178,7 +180,8 @@ async function requestWithHeaders<T>(config: ServerConfig, path: string, options
       path,
       method,
       body: options.body,
-      readTimeout: options.readTimeout
+      readTimeout: options.readTimeout,
+      ...(options.compactHistory ? { compactHistory: true } : {})
     })
     return { data: response.data as T, headers: response.headers }
   }
@@ -189,6 +192,7 @@ async function requestWithHeaders<T>(config: ServerConfig, path: string, options
     ...routingHeaders(config, { preflight: !Capacitor.isNativePlatform() })
   }
   if (hasCredentials(config)) headers.Authorization = authHeader(config)
+  if (options.compactHistory) headers["X-LK-Compact"] = "1"
   if (options.body !== undefined) headers["Content-Type"] = "application/json"
 
   if (Capacitor.isNativePlatform()) {
@@ -460,14 +464,14 @@ export const api = {
     return request<{ removed: boolean }>(config, withDirectory(`/session/${id}/queue/${encodeURIComponent(messageID)}`, directory), { method: "DELETE" })
   },
 
-  async loadMessagePage(config: ServerConfig, sessionID: string, directory?: string, before?: string, limit = 100, refreshHistory = false): Promise<MessagePage> {
+  async loadMessagePage(config: ServerConfig, sessionID: string, directory?: string, before?: string, limit = 100, refreshHistory = false, compactHistory = false): Promise<MessagePage> {
     const params = new URLSearchParams({ limit: String(Math.max(1, Math.min(500, Math.trunc(limit) || 100))) })
     if (before) params.set("before", before)
     if (refreshHistory) params.set("refresh", "1")
     const response = await requestWithHeaders<MessageEnvelope[]>(
       config,
       withDirectory(`/session/${sessionID}/message?${params.toString()}`, directory),
-      longStartReadOptions(config)
+      { ...longStartReadOptions(config), compactHistory }
     )
     return {
       messages: response.data,
@@ -475,6 +479,11 @@ export const api = {
       hasMore: response.headers["x-has-more"] === "1",
       model: sessionModelHeader(response.headers["x-session-model"])
     }
+  },
+
+  loadToolPart(config: ServerConfig, source: NonNullable<MessagePart["lkSource"]>, directory?: string) {
+    const params = new URLSearchParams({ session: source.sessionID, message: source.messageID, part: source.partID })
+    return request<MessagePart>(config, withDirectory(`/lk/part?${params}`, directory))
   },
 
   async loadMessages(config: ServerConfig, sessionID: string, directory?: string, refreshHistory = false) {

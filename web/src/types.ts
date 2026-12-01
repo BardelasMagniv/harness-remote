@@ -249,6 +249,9 @@ export type MessagePart = {
   url?: string
   filename?: string
   time?: { start: number; end?: number }
+  /** LK compact transport omits the end of large tool output until explicitly requested. */
+  lkTruncated?: { field: string; bytes: number }
+  lkSource?: { sessionID: string; messageID: string; partID: string }
 }
 
 export type MessageEnvelope = {

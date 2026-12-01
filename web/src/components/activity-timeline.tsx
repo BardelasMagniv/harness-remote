@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { memo, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import {
   buildActivityTimeline, currentStep, describeTool, formatSpan, isThoughtRunning, latestNote, spanMs, startedAt,
   summarizeActivity, textValue, toolKind, toolStatus, type ActivityItem, type ToolKind
@@ -13,6 +13,7 @@ import {
 import type { MessagePart, TodoItem } from "../types"
 import { useTranslator } from "../useTranslator"
 import { CopyButton, Markdown } from "./message-markdown"
+import { LkToolOutput } from "../lk/tool-output"
 
 type ActivityGroupValue = Extract<ConversationPartGroup, { kind: "activity" }>
 
@@ -133,9 +134,17 @@ function EditDiff({ before, after }: { before: string; after: string }) {
 
 function ToolRow({ part, command }: { part: MessagePart; command: DetailCommand }) {
   const t = useTranslator()
-  const state = part.state
+  const load = useContext(LkToolOutput)
+  const [full, setFull] = useState<MessagePart | null>(null)
+  const [loadingFull, setLoadingFull] = useState(false)
+  const [fullError, setFullError] = useState(false)
+  const source = part.lkSource
+  const truncated = part.lkTruncated
+  const showFull = full?.id === source?.partID && full !== null
+  const canLoad = load && source && truncated && Number.isFinite(truncated.bytes) && truncated.bytes > 0
+  const state = showFull ? full.state : part.state
   const status = toolStatus(part)
-  const description = describeTool(part)
+  const description = describeTool(showFull ? full : part)
   const [open, setOpen] = useState(false)
   useDetailCommand(command, setOpen)
 
@@ -145,7 +154,7 @@ function ToolRow({ part, command }: { part: MessagePart; command: DetailCommand 
   const todos = description.kind === "todo" ? parseTodos(input.todos) : null
   const showInput = !description.command && !description.edit && !todos
     && ["tool", "task", "web", "search"].includes(description.kind) && Object.keys(input).length > 0
-  const hasBody = Boolean(output || todos || description.command || description.edit || showInput)
+  const hasBody = Boolean(output || todos || description.command || description.edit || showInput || canLoad)
   const errorLine = status === "error" ? firstLine(output) : ""
   const duration = formatSpan(spanMs([part]))
   const KindIcon = KIND_ICON[description.kind]
@@ -183,19 +192,28 @@ function ToolRow({ part, command }: { part: MessagePart; command: DetailCommand 
             </div>
           ) : null}
           {description.edit ? <EditDiff before={description.edit.before} after={description.edit.after} /> : null}
-          {showInput ? <pre className="hr-act-pre hr-act-input">{JSON.stringify(input, null, 2).slice(0, 2_000)}</pre> : null}
+          {showInput ? <pre className="hr-act-pre hr-act-input">{showFull && truncated?.field === "state.input"
+            ? JSON.stringify(input, null, 2) : JSON.stringify(input, null, 2).slice(0, 2_000)}</pre> : null}
           {todos ? <TodoListView items={todos} /> : null}
           {/* The truncated body is what is on screen, but the copy carries the whole output: a stack
               trace clipped at 4000 characters is the half you cannot paste anywhere useful. */}
           {output && !todos ? (
             <div className="uw-code-block">
-              <CopyButton text={output} label="Copy output" />
+              <CopyButton text={output} label={canLoad && !showFull ? "Copy preview" : "Copy output"} />
               <pre className={`hr-act-pre hr-act-output${status === "error" ? " is-error" : ""}`}>
-                {output.length > OUTPUT_LIMIT ? `${output.slice(0, OUTPUT_LIMIT)}\n…` : output}
+                {!showFull && output.length > OUTPUT_LIMIT ? `${output.slice(0, OUTPUT_LIMIT)}\n…` : output}
               </pre>
-              {output.length > OUTPUT_LIMIT ? <p className="hr-act-truncated">{t("act.outputTruncated", { count: OUTPUT_LIMIT.toLocaleString() })}</p> : null}
+              {!showFull && !canLoad && output.length > OUTPUT_LIMIT ? <p className="hr-act-truncated">{t("act.outputTruncated", { count: OUTPUT_LIMIT.toLocaleString() })}</p> : null}
             </div>
           ) : null}
+          {canLoad && !showFull ? <>
+            <button type="button" className="lk-tool-full" disabled={loadingFull} onClick={() => {
+              setLoadingFull(true)
+              setFullError(false)
+              void load(source).then(setFull).catch(() => setFullError(true)).finally(() => setLoadingFull(false))
+            }}>{loadingFull ? "Loading tool details…" : `Show full ${truncated.field === "state.input" ? "input" : "output"} (${truncated.bytes >= 1_000_000 ? `${(truncated.bytes / 1_000_000).toFixed(1)} MB` : `${Math.ceil(truncated.bytes / 1_000)} KB`})`}</button>
+            {fullError ? <p role="alert">Could not load tool details. Try again.</p> : null}
+          </> : null}
         </div>
       ) : null}
     </div>

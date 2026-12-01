@@ -17,6 +17,7 @@ import {
   loadRecentsEnabled,
   loadSkinPreference,
   loadThemePreference,
+  notifyPreferencesChanged,
   persistLanguage,
   persistHideRules,
   persistRecentsEnabled,
@@ -90,7 +91,7 @@ import { SKINS } from "../skins"
 import { LkBackIcon, LkChatShell, LkSheet, type LkDetail, type LkTab } from "../lk/chat-shell"
 import { LkStatus, rememberLkMachine, type LkChatGroup, type LkChatListOptions } from "../lk/chat-list-view"
 import { chatTitle, LK_CHAT_TITLES_CHANGED, loadPromptTitles, UNTITLED_CHAT } from "../lk/chat-list"
-import { LK_BACK_REQUEST, standupAgent, standupSessionId, type CompanyChat, type LkTheme, type StandupSession } from "../lk/unified"
+import { LK_BACK_REQUEST, LK_TEXT_SIZE_STORAGE, loadLkTextSize, standupAgent, standupSessionId, type CompanyChat, type LkTextSize, type LkTheme, type StandupSession } from "../lk/unified"
 import { useCompanySummary } from "../lk/use-company-summary"
 
 /** The 2.x shell persisted its sidebar width and this one did not, so a large monitor got the same
@@ -641,6 +642,7 @@ function MobileSettingsPage({ onClose, onOpenPlugins, lk }: {
     const preference = loadThemePreference()
     return lk && preference === "system" ? "dark" : preference
   })
+  const [textSize, setTextSize] = useState(loadLkTextSize)
   const [skin, setSkin] = useState<SkinPreference>(loadSkinPreference)
   const [recents, setRecents] = useState(loadRecentsEnabled)
   const [hideRules, setHideRules] = useState(loadHideRules)
@@ -788,7 +790,16 @@ function MobileSettingsPage({ onClose, onOpenPlugins, lk }: {
         </header>
         <div className="hr-mobile-settings-body">
           {lk ? <>
-            <div className="hr-mobile-settings-group"><span>Appearance</span>{themeChoice}</div>
+            <div className="hr-mobile-settings-group"><span>Appearance</span>{themeChoice}
+              <label><strong>Text size</strong><select value={textSize} onChange={(event) => {
+                const size = event.target.value
+                if (size !== "s" && size !== "m" && size !== "l") return
+                setTextSize(size)
+                try { localStorage.setItem(LK_TEXT_SIZE_STORAGE, size) } catch { /* Keep the applied size for this session. */ }
+                document.documentElement.dataset.lkTextSize = size
+                notifyPreferencesChanged()
+              }} aria-label="Text size"><option value="s">Small</option><option value="m">Medium</option><option value="l">Large</option></select></label>
+            </div>
             {lk.machines}
             <NotificationSettingsGroup t={t} />
             <section className="lk-plugins-inline" aria-label="Plugins" ref={pluginsRef}>{lk.plugins}</section>
@@ -1009,6 +1020,7 @@ function NativeSessionsWorkspace({
   const [lkTeamRequest, setLkTeamRequest] = useState<StandupSession | null>(null)
   const [lkAgentChat, setLkAgentChat] = useState<{ section: string; title: string } | null>(null)
   const [lkTheme, setLkTheme] = useState<LkTheme>(() => loadThemePreference() === "light" ? "light" : "dark")
+  const [lkTextSize, setLkTextSize] = useState<LkTextSize>(loadLkTextSize)
   const { summary, state: summaryState } = useCompanySummary(lkShell)
   const workingCompanyRefs = useMemo(() => new Set(summary?.agents.filter(({ status }) => status === "running").map(({ chatRef }) => chatRef)), [summary])
   const companyChats = useMemo<CompanyChat[]>(() => {
@@ -1023,7 +1035,11 @@ function NativeSessionsWorkspace({
   }, [summary])
   useEffect(() => {
     if (!lkShell) return
-    const update = () => setLkTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark")
+    const update = () => {
+      setLkTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark")
+      const size = document.documentElement.dataset.lkTextSize
+      setLkTextSize(size === "s" || size === "l" ? size : "m")
+    }
     window.addEventListener(APP_PREFERENCES_CHANGED_EVENT, update)
     return () => window.removeEventListener(APP_PREFERENCES_CHANGED_EVENT, update)
   }, [lkShell])
@@ -1701,6 +1717,7 @@ function NativeSessionsWorkspace({
       onOpenAgent={openCompanyChat}
       onCloseAgent={() => setLkAgentChat(null)}
       theme={lkTheme}
+      textSize={lkTextSize}
       onOpenSettings={onManageSettings}
       onTeamOpenChat={(session) => {
         backToChats()

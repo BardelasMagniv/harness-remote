@@ -133,6 +133,8 @@ export type DesktopRequest = {
   method?: DesktopRequestMethod
   body?: unknown
   readTimeout?: number
+  /** Only used for an LK GET of an already authorized session message page. */
+  compactHistory?: boolean
   /** Harness routing within an already-approved machine endpoint. */
   route?: DesktopRequestRoute
 }

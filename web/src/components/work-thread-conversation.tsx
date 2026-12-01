@@ -19,6 +19,7 @@ import type {
   CommandInfo,
   MachineAgentHost,
   MessageEnvelope,
+  MessagePart,
   ModelOption,
   ModelSelection,
   PermissionRequest,
@@ -39,9 +40,11 @@ import { WorkThreadAttention } from "./work-thread-attention"
 import { SessionModeList, SessionModeMenu, useSessionModes } from "./session-mode-control"
 import { harnessIconUrl } from "../harness-icons"
 import { useTranslator } from "../useTranslator"
+import { LkToolOutput } from "../lk/tool-output"
 import type { LkConversationOptions } from "../lk/chat-shell"
 
 const INITIAL_PAGE_SIZE = 200
+const LK_HISTORY_SLOW_MS = 10_000
 const OLDER_PAGE_SIZE = 500
 const INITIAL_HISTORY_BACKFILL_PAGES = 3
 const ACTIVE_RECONCILE_MS = 5_000
@@ -363,6 +366,8 @@ export function WorkThreadConversation({
   const [feeds, setFeeds] = useState<Record<string, SessionFeed>>({})
   const feedsRef = useRef<Record<string, SessionFeed>>({})
   const [loading, setLoading] = useState(true)
+  const [slowHistory, setSlowHistory] = useState(false)
+  const [historyAttempt, setHistoryAttempt] = useState(0)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [draft, setDraft] = useState(() => localStorage.getItem(draftStorageKey) || "")
   const [attachments, setAttachments] = useState<AttachmentPart[]>([])
@@ -570,12 +575,14 @@ export function WorkThreadConversation({
     if (lkHistory) {
       const pending = initialReads.current.get(target.sessionID)
       if (pending) return pending
-      const request = controller.loadMessagePage(target.config, target.sessionID, target.directory, undefined, INITIAL_PAGE_SIZE, false)
+      const request = controller.loadMessagePage(target.config, target.sessionID, target.directory, undefined, INITIAL_PAGE_SIZE, false, true)
         .then((page) => {
-          onHistoryPageRef.current?.(target.sessionID, page)
+          if (initialReads.current.get(target.sessionID) === request) onHistoryPageRef.current?.(target.sessionID, page)
           return page
         })
-        .finally(() => initialReads.current.delete(target.sessionID))
+        .finally(() => {
+          if (initialReads.current.get(target.sessionID) === request) initialReads.current.delete(target.sessionID)
+        })
       initialReads.current.set(target.sessionID, request)
       return request
     }
@@ -606,6 +613,7 @@ export function WorkThreadConversation({
         if (cancelled || loadGeneration.current !== generation) return
         setFeeds((current) => current[target.sessionID] ? current : { ...current, [target.sessionID]: feed })
       } catch (reason) {
+        if (cancelled || loadGeneration.current !== generation) return
         if (isTransportFailure(reason)) onConnectionIssueRef.current?.()
         firstFailure ??= reason instanceof Error ? reason.message : String(reason)
         // Durable Session history can outlive a live transport. Persisted turn outcome/error is the safe
@@ -618,7 +626,23 @@ export function WorkThreadConversation({
       }
     })
     return () => { cancelled = true }
-  }, [targetSignature, loadInitialTarget, interactionEnabled])
+  }, [targetSignature, loadInitialTarget, interactionEnabled, historyAttempt])
+
+  useEffect(() => {
+    if (!lkHistory || !loading) return
+    const timer = window.setTimeout(() => setSlowHistory(true), LK_HISTORY_SLOW_MS)
+    return () => window.clearTimeout(timer)
+  }, [lkHistory, loading, historyAttempt])
+
+  const retryHistory = useCallback(() => {
+    // Native HTTP may still be waiting on a body. The retry must start a fresh read,
+    // and must not accept either a success or an error from the abandoned attempt.
+    loadGeneration.current += 1
+    initialReads.current.clear()
+    setSlowHistory(false)
+    setLoading(true)
+    setHistoryAttempt((attempt) => attempt + 1)
+  }, [])
 
   const messagesBySession = useMemo(
     () => Object.fromEntries(Object.entries(feeds).map(([session, feed]) => [session, feed.messages])),
@@ -1025,7 +1049,7 @@ export function WorkThreadConversation({
       await Promise.all(olderTargets.map(async (target) => {
         const current = feedsRef.current[target.sessionID]
         if (!current?.before) return
-        const page = await controller.loadMessagePage(target.config, target.sessionID, target.directory, current.before, OLDER_PAGE_SIZE, false)
+        const page = await controller.loadMessagePage(target.config, target.sessionID, target.directory, current.before, OLDER_PAGE_SIZE, false, lkHistory)
         onHistoryPageRef.current?.(target.sessionID, page, current.before)
         setFeeds((feedsNow) => {
           const feed = feedsNow[target.sessionID] ?? current
@@ -1343,6 +1367,13 @@ ${current}` : text) : current)
     setTargetAgentID(agentID)
   }
   const statePill = <ConversationStatePill working={working || replyPending || sending || replySettling || modelBootstrapBlocked} attention={hasAttention} workingLabel={conversationStateLabel} startedAt={sending || modelBootstrapBlocked ? undefined : conversation.currentTurn?.startedAt} status={conversation.status} detail={conversation.error?.message || undefined} listeningLabel={conversation.backgroundWork ? t("sf.statusListening", { count: conversation.backgroundWork }) : undefined} />
+  const loadFullToolPart = useCallback(async (source: NonNullable<MessagePart["lkSource"]>) => {
+    const owner = targets.find((target) => target.sessionID === source.sessionID)
+    if (!owner) throw new Error("This tool output no longer belongs to an open session.")
+    const full = await api.loadToolPart(owner.config, source, owner.directory)
+    if (full?.id !== source.partID || full.type !== "tool" || full.lkTruncated) throw new Error("The bridge did not return this tool output.")
+    return full
+  }, [targets])
   const attentionCards = (
     <WorkThreadAttention
       config={currentTarget?.config || configForAgent(baseConfig, agents, currentAgentID)}
@@ -1414,11 +1445,13 @@ ${current}` : text) : current)
 
       {(error || stickyError) ? <div className="tdw-chat-error" role="alert"><span>{error || stickyError}</span><button type="button" onClick={() => { setError(null); setStickyError(null) }} aria-label={t("action.dismiss")}>×</button></div> : null}
 
-      <TaskDeskConversation
+      <LkToolOutput.Provider value={lk ? loadFullToolPart : null}><TaskDeskConversation
         messages={presentedTimeline}
         agentLabel={pendingAgentLabel}
         agentBackend={pendingAgentBackend}
         loading={loading}
+        slowHistory={lkHistory && loading && slowHistory}
+        onRetryHistory={lkHistory ? retryHistory : undefined}
         ready={!loading}
         waiting={working || replySettling}
         workingLabel={waitingLabel}
@@ -1453,8 +1486,8 @@ ${current}` : text) : current)
               {/* Two labelled parts, so the reasoning level ("Default", "High") is never read as the
                   permission mode: a spark for the model or its effort, a shield for the mode. */}
               <span className="tdw-controls-part tdw-controls-model">
-                <SparkIcon size={12} className="tdw-controls-part-icon" />
-                <span>{effortOptions.length > 1 ? effortLabel : selectedModelName}</span>
+                {!lk ? <SparkIcon size={12} className="tdw-controls-part-icon" /> : null}
+                <span>{lk ? selectedModelName : effortOptions.length > 1 ? effortLabel : selectedModelName}</span>
               </span>
               {modeTarget && sessionModes.current ? (
                 <span className="tdw-controls-part tdw-controls-mode">
@@ -1568,7 +1601,7 @@ ${current}` : text) : current)
         composerBusyLabel={interactionEnabled ? modelWaitLabel : undefined}
         onStop={working && interactionEnabled ? stop : undefined}
         stopping={stopping}
-        placeholder={lk ? "Reply…" : `Message ${agentLabel(destinationAgents, targetAgentID)}…`}
+        placeholder={`Message ${agentLabel(destinationAgents, targetAgentID)}…`}
         emptyText={lk ? "Send a message to start this chat." : "Start the conversation. You can continue with another coding agent at any time."}
         transcriptError={transcriptError || undefined}
         queuedPrompts={queuedPrompts}
@@ -1597,7 +1630,7 @@ ${current}` : text) : current)
             />
           )
         }}
-      />
+      /></LkToolOutput.Provider>
     </div>
   )
 }

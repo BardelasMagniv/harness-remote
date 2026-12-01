@@ -9,6 +9,7 @@
 }
 
 :root[data-lk-app] {
+  --lk-message-size: 17px;
   --pc-radius: .5rem;
   --pc-background: oklch(100% 0 0);
   --pc-foreground: oklch(14.5% 0 0);
@@ -68,6 +69,17 @@
   --td3-shadow-panel: 0 1px 2px rgb(0 0 0 / .09);
   --td3-shadow-overlay: 0 8px 24px rgb(0 0 0 / .17);
   --code-bg: var(--pc-muted); --code-text: var(--pc-foreground);
+}
+:root[data-lk-app][data-lk-text-size="s"] { --lk-message-size: 15px; }
+:root[data-lk-app][data-lk-text-size="l"] { --lk-message-size: 19px; }
+@media (min-width: 840px) {
+  :root[data-lk-app] { --lk-message-size: 16px; }
+  :root[data-lk-app][data-lk-text-size="s"] { --lk-message-size: 14px; }
+  :root[data-lk-app][data-lk-text-size="l"] { --lk-message-size: 18px; }
+}
+:root[data-lk-app] .lk-chat-conversation .tdw-work-thread-conversation .uw-markdown {
+  font-size: var(--lk-message-size);
+  line-height: 1.55;
 }
 
 :root[data-lk-app][data-theme="dark"] {
@@ -131,11 +143,9 @@
 :root[data-lk-app] .lk-chat-conversation :is(.hr-activity, .hr-activity-head, .hr-act-tool, .hr-act-chip) { background: transparent; box-shadow: none; border-radius: var(--pc-radius); }
 :root[data-lk-app] .lk-chat-conversation .hr-activity-toggle { color: var(--pc-muted-foreground); }
 :root[data-lk-app] .lk-chat-conversation :is(.tdw-attention, .tdw-attention-card) { border-color: var(--pc-border); border-radius: var(--pc-radius); background: var(--pc-card); box-shadow: none; color: var(--pc-card-foreground); }
-:root[data-lk-app] .lk-chat-conversation :is(.tdw-attention-actions button, .tdw-controls-trigger, .tdw-model-trigger, .uw-composer-footer .uw-button) { border-radius: var(--pc-radius) !important; }
-:root[data-lk-app] .lk-app .lk-chat .hr-native-session-observer .uw-composer-shell { border: 1px solid var(--pc-input); border-radius: var(--pc-radius) !important; background: var(--pc-card); box-shadow: var(--td3-shadow-panel); }
+:root[data-lk-app] .lk-chat-conversation :is(.tdw-attention-actions button, .tdw-controls-trigger, .tdw-model-trigger) { border-radius: var(--pc-radius) !important; }
+:root[data-lk-app] .lk-app .lk-chat .hr-native-session-observer .uw-composer-shell:focus-within { border: 0; box-shadow: none; }
 :root[data-lk-app] .lk-app .uw-composer-shell textarea { color: var(--pc-foreground); background: transparent; }
-:root[data-lk-app] .lk-app .uw-composer-footer .uw-button-primary { background: var(--pc-primary) !important; color: var(--pc-primary-foreground) !important; border-color: var(--pc-primary) !important; }
-:root[data-lk-app] .lk-app .uw-composer-footer .uw-button-danger { background: var(--pc-destructive) !important; color: var(--pc-destructive-foreground) !important; }
 :root[data-lk-app] .lk-app :is(.uw-manager-button.primary, .tdw-button.primary, .uw-button-primary) { color: var(--pc-primary-foreground); }
 :root[data-lk-app] .lk-app :is(.lk-sheet, .tdw-effort-card, .tdw-model-popover, .hr-session-action-panel, .uw-machine-pairing-card, .hr-rules-modal) { border-radius: var(--pc-radius); border-color: var(--pc-border); background: var(--pc-popover); color: var(--pc-popover-foreground); box-shadow: var(--td3-shadow-overlay); }
 :root[data-lk-app] .lk-app :is(.lk-chips button[aria-pressed="true"], .lk-chat-row:hover) { background: var(--pc-accent); color: var(--pc-accent-foreground); }

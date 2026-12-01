@@ -15,11 +15,11 @@ Open **Chats** to see coding sessions and company agents together. Use the magni
 
 Tap **+ New chat** to start a coding chat. Choose the machine, project, and agent, then tap **Start chat**. Oh My Pi (OMP) is the default when available. Type your first message and tap **Send**. Use **+** in the composer to attach an image when supported, or **Stop** to cancel a running turn.
 
-Tap the title to rename a coding chat. Tap a **Worked…** line to expand its steps. Use **⋮** for **Model & mode**, **Continue on another machine**, **Handoff & lineage details**, **Outcome**, and **Open in Team** when available. **Open via other account** appears when a second account can open that chat. **Archive** and **Delete** ask for confirmation. Archiving may stop a running turn.
+Tap the title to rename a coding chat. Tap the model name below the message line to change model or effort. Tap a **Worked…** line to expand its steps; large tool results offer **Show full output**. If a long history stalls, tap **Retry**. Use **⋮** for **Model & mode**, **Continue on another machine**, **Handoff & lineage details**, **Outcome**, and **Open in Team** when available. **Open via other account** appears when a second account can open that chat. **Archive** and **Delete** ask for confirmation. Archiving may stop a running turn.
 
 ## Inbox, Tasks, and Team
 
-- **Inbox** combines Paperclip’s inbox count with coding chats that need you. Tap a chat in **Chats waiting for you** to open it; the strip is hidden when none are waiting.
+- **Inbox** shows coding chats under **Waiting for you**, then board approvals, decisions, and assigned tasks under **Company**, newest first. Tap a row to open it in the app. To approve or reject a request, open its approval row. The same total appears on the Inbox badge and on Home.
 - **Tasks** opens your Paperclip issues. Tap **+ New task** to open the task form.
 - **Team → Call** opens the Everyone room: top-level coding sessions and company agents are together, without subagents. Tap someone to open their chat. Audio is off until you turn it on. **Team → Org** opens the Paperclip org view.
 
@@ -29,7 +29,7 @@ Tap the title to rename a coding chat. Tap a **Worked…** line to expand its st
 
 ![Paperclip areas and App settings on the Home grid](lk-screenshots/home-grid.png)
 
-**Home → App settings** puts **Appearance**, **Machines**, **Notifications**, **Plugins**, and **About** on one page. **Theme** is dark by default; choose **Light** to change the app and its embedded views. To pair a phone, open **App settings → Machines** on the computer, tap the phone icon beside a machine, and scan the QR from **App settings → Machines** on the phone. **Add machine** accepts manual connection details.
+**Home → App settings** puts **Appearance**, **Machines**, **Notifications**, **Plugins**, and **About** on one page. **Theme** is dark by default; choose **Light** to change the app and its embedded views. In **Appearance → Text size**, choose **Small**, **Medium**, or **Large** for chat messages. To pair a phone, open **App settings → Machines** on the computer, tap the phone icon beside a machine, and scan the QR from **App settings → Machines** on the phone. **Add machine** accepts manual connection details.
 
 On Android, **Back** first closes an open control or goes back inside the current embedded page. It then returns to the previous app screen. From a tab root it returns to **Chats**; from the Chats list it exits.
 

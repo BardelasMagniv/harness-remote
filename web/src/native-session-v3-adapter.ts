@@ -1111,8 +1111,8 @@ function requireConversationScope(entry: NativeConversationEntry, conversationId
  */
 function nativeConversationController(entry: NativeConversationEntry): ConversationController {
   return {
-    async loadMessagePage(config, sessionID, directory, before, limit, refreshHistory) {
-      let page = await api.loadMessagePage(config, sessionID, directory, before, limit, refreshHistory)
+    async loadMessagePage(config, sessionID, directory, before, limit, refreshHistory, compactHistory) {
+      let page = await api.loadMessagePage(config, sessionID, directory, before, limit, refreshHistory, compactHistory)
       const activeEntry = entryForRead(config, sessionID, directory)
       if (activeEntry === entry) {
         page = stabilizeTailPage(entry, page, before)

@@ -2,12 +2,23 @@ export const PAPERCLIP_ORIGIN = "https://ax42.tail833b45.ts.net:8445"
 export const TEAM_ORIGIN = "https://ax42.tail833b45.ts.net:8443"
 export const LK_BACK_REQUEST = "lk-chats:navigate-back"
 export type LkTheme = "dark" | "light"
+export type LkTextSize = "s" | "m" | "l"
+export const LK_TEXT_SIZE_STORAGE = "lk-chats.text-size.v1"
+
+export function loadLkTextSize(): LkTextSize {
+  try {
+    const saved = localStorage.getItem(LK_TEXT_SIZE_STORAGE)
+    if (saved === "s" || saved === "l") return saved
+  } catch { /* Browser storage is optional. */ }
+  return "m"
+}
 export type StandupAgent = "omp" | "claude" | "codex"
 export type StandupSession = { sessionId: string; agent: StandupAgent }
 export type CompanyChat = { agentRef: string; agentName: string; title: string; updatedAt: number; unread: boolean }
+export type BoardInboxItem = { kind: "approval" | "decision" | "issue"; id: string; title: string; subtitle: string; updatedAt: number; path: string }
 export type CompanySummary = {
   company: { id: string; name: string; prefix: string }
-  inbox: { count: number }
+  inbox: { count: number; items: BoardInboxItem[] | null }
   approvals: { pending: number }
   agents: { id: string; name: string; role: string; status: string; lastActiveAt: number; chatRef: string }[]
   chats: CompanyChat[]
@@ -49,9 +60,17 @@ export function parseCompanySummary(value: unknown): CompanySummary | null {
   if (!record(company) || !ref(company.id) || !ref(company.prefix) || !text(company.name)
     || !record(inbox) || !count(inbox.count) || !record(approvals) || !count(approvals.pending)
     || !Array.isArray(agents) || !Array.isArray(chats)) return null
+  const prefix = company.prefix.toLowerCase()
+  const items = Array.isArray(inbox.items) ? inbox.items.flatMap((item): BoardInboxItem[] => {
+    if (!record(item) || (item.kind !== "approval" && item.kind !== "decision" && item.kind !== "issue")
+      || !ref(item.id) || !text(item.title, 512) || !text(item.subtitle, 512) || !lkPath(item.path)) return []
+    const url = new URL(item.path, PAPERCLIP_ORIGIN)
+    if (url.origin !== PAPERCLIP_ORIGIN || url.pathname.split("/")[1].toLowerCase() !== prefix) return []
+    return [{ kind: item.kind, id: item.id, title: item.title, subtitle: item.subtitle, updatedAt: timestamp(item.updatedAt), path: item.path }]
+  }).sort((a, b) => b.updatedAt - a.updatedAt) : null
   return {
     company: { id: company.id, prefix: company.prefix, name: company.name },
-    inbox: { count: inbox.count }, approvals: { pending: approvals.pending },
+    inbox: { count: inbox.count, items }, approvals: { pending: approvals.pending },
     agents: agents.flatMap((agent) => record(agent) && ref(agent.id) && ref(agent.chatRef)
       && text(agent.name) && text(agent.role) && text(agent.status) ? [{
         id: agent.id, name: agent.name, role: agent.role, status: agent.status,

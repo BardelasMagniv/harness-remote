@@ -67,6 +67,14 @@ test("a latest page starting mid-turn renders its leading reply without inventin
   assert.equal(leadingAssistantMessage([user, later], agents.codex), undefined)
 })
 
+test("compact tool rows retain their raw message and part identities after aggregation", () => {
+  const native = message("session-codex", "native-reply", "assistant", 1)
+  native.parts.push({ type: "tool", id: "part:with-colons", callID: "call", lkTruncated: { field: "state.output", bytes: 1250000 } })
+  const [part] = leadingAssistantMessage([native], agents.codex).parts
+  assert.deepEqual(part.lkSource, { sessionID: "session-codex", messageID: "native-reply", partID: "part:with-colons" })
+  assert.equal(part.lkTruncated.bytes, 1250000)
+})
+
 test("one persisted Run renders one user instruction and one logical assistant turn", () => {
   const first = run()
   const started = Date.parse(first.startedAt)

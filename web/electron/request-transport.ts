@@ -171,6 +171,8 @@ export async function executeDesktopRequest(profile: DesktopProfile, request: De
     ? {}
     : routingHeaders(targetProfile, { preflight: false })
   const headers: Record<string, string> = { Accept: "application/json", ...routeHeaders }
+  if (request.compactHistory === true && (request.method ?? "GET") === "GET"
+    && /^(?:\/v1\/agents\/[^/]+)?\/session\/[^/]+\/message$/.test(target.pathname)) headers["X-LK-Compact"] = "1"
   if (profile.username && profile.password) {
     headers.Authorization = `Basic ${Buffer.from(`${profile.username}:${profile.password}`, "utf8").toString("base64")}`
   }

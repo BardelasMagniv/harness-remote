@@ -26,6 +26,8 @@ type Props = {
   agentLabel: string
   agentBackend?: string
   loading?: boolean
+  slowHistory?: boolean
+  onRetryHistory?: () => void
   waiting?: boolean
   ready?: boolean
   hasMore?: boolean
@@ -79,7 +81,7 @@ type Props = {
 type TranscriptProps = Pick<Props,
   "messages" | "agentLabel" | "agentBackend" | "loading" | "waiting" | "ready" | "hasMore" |
   "loadingOlder" | "onLoadOlder" | "loadOlderOnScroll" | "sending" | "workingLabel" | "showWaitingIndicator" | "emptyText" |
-  "transcriptError" | "renderMessage"
+  "transcriptError" | "renderMessage" | "slowHistory" | "onRetryHistory"
 >
 
 type JumpAffordances = { top: boolean; bottom: boolean }
@@ -169,6 +171,8 @@ function transcriptPropsEqual(previous: TranscriptProps, next: TranscriptProps):
     && previous.agentLabel === next.agentLabel
     && previous.agentBackend === next.agentBackend
     && previous.loading === next.loading
+    && previous.slowHistory === next.slowHistory
+    && previous.onRetryHistory === next.onRetryHistory
     && previous.waiting === next.waiting
     && previous.ready === next.ready
     && previous.hasMore === next.hasMore
@@ -193,6 +197,8 @@ const ConversationTranscript = memo(function ConversationTranscript({
   agentLabel,
   agentBackend,
   loading = false,
+  slowHistory = false,
+  onRetryHistory,
   waiting = false,
   ready = true,
   hasMore = false,
@@ -424,7 +430,11 @@ const ConversationTranscript = memo(function ConversationTranscript({
         }}
       >
         {loading || !ready ? (
-          <div className="uw-empty-panel"><LoadingIcon size={22} /><strong>Loading conversation…</strong></div>
+          <div className="uw-empty-panel" role="status">
+            {slowHistory ? null : <LoadingIcon size={22} />}
+            <strong>{slowHistory ? "Still loading a long history…" : "Loading conversation…"}</strong>
+            {slowHistory && onRetryHistory ? <button className="lk-secondary" type="button" onClick={onRetryHistory}>Retry</button> : null}
+          </div>
         ) : (
           <>
             {hasMore ? (
@@ -447,6 +457,7 @@ const ConversationTranscript = memo(function ConversationTranscript({
                 <AlertIcon size={24} />
                 <strong>Session history could not be loaded.</strong>
                 <span>{transcriptError}</span>
+                {onRetryHistory ? <button className="lk-secondary" type="button" onClick={onRetryHistory}>Retry</button> : null}
               </div>
             ) : null}
             {messages.length === 0 && !waiting && !transcriptError ? (
@@ -492,6 +503,8 @@ export function TaskDeskConversation({
   agentLabel,
   agentBackend,
   loading = false,
+  slowHistory = false,
+  onRetryHistory,
   waiting = false,
   ready = true,
   hasMore = false,
@@ -619,6 +632,57 @@ export function TaskDeskConversation({
     if (canSend) void onSend()
   }
 
+  const draftInput = <textarea
+    ref={composerRef}
+    value={draft}
+    onChange={(event) => onDraftChange(event.target.value)}
+    onKeyDown={onComposerKeyDown}
+    placeholder={waiting ? compactComposer ? "Working…" : `${agentLabel} is working…` : placeholder || `Continue with ${agentLabel}…`}
+    rows={compactComposer ? 1 : 3}
+    enterKeyHint={touchFirst ? "enter" : "send"}
+    disabled={!ready || composerDisabled}
+    aria-disabled={!ready || composerDisabled || undefined}
+    aria-label={`Message ${agentLabel}`}
+    aria-describedby={composerBusy ? "uw-composer-busy" : "uw-composer-hint"}
+  />
+  const attachmentControl = attachmentsSupported ? <>
+    <input ref={attachmentInputRef} type="file" accept="image/*" multiple hidden onChange={async (event) => {
+      const room = Math.max(0, ATTACHMENT_MAX_COUNT - attachments.length)
+      const chosen = Array.from(event.target.files ?? []).slice(0, room)
+      event.target.value = ""
+      if (!chosen.length) return
+      try {
+        const prepared = await Promise.all(chosen.map((file) => fileToAttachment(file)))
+        onAttachmentsChange?.([...attachments, ...prepared])
+      } catch (reason) {
+        onAttachmentError?.(reason instanceof Error ? reason.message : String(reason))
+      }
+    }} />
+    <button type="button" className="uw-button uw-composer-attach"
+      disabled={!ready || composerDisabled || sending || waiting || attachments.length >= ATTACHMENT_MAX_COUNT}
+      onClick={() => attachmentInputRef.current?.click()} aria-label="Attach image" title="Attach image">
+      {compactComposer ? <PlusIcon size={19} /> : <PaperclipIcon size={15} />}
+    </button>
+  </> : null
+  const showStop = waiting && onStop
+  const sendLabel = sending && !midTurnSend ? "Sending" : "Send"
+  // When the harness can queue or steer, keep an explicit Send path for a draft during a turn.
+  const actions = <>
+    {!showStop || midTurnSend && draft.trim() ? <button type="button" className="uw-button uw-button-primary"
+      disabled={!canSend} onClick={() => void onSend()} aria-label={sendLabel} title={compactComposer ? sendLabel : undefined}>
+      {sendLabel === "Sending" ? <LoadingIcon size={15} /> : compactComposer ? (
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6" /></svg>
+      ) : "↑"}
+      {!compactComposer ? <span className="uw-button-label">{sendLabel}</span> : null}
+    </button> : null}
+    {showStop ? <button type="button" className="uw-button uw-button-danger"
+      disabled={stopping} onClick={() => void onStop()} aria-label={stopping ? "Stopping" : "Stop"} title={compactComposer ? "Stop" : undefined}>
+      {stopping ? <LoadingIcon size={15} /> : <StopCircleIcon size={compactComposer ? 19 : 15} />}
+      {!compactComposer ? <span className="uw-button-label">{stopping ? "Stopping" : "Stop"}</span> : null}
+    </button> : null}
+  </>
+  const hintLabel = composerBusy ? null : <small id="uw-composer-hint">{hint}</small>
+
   return (
     <div className="uw-conversation-core">
       <ConversationTranscript
@@ -626,6 +690,8 @@ export function TaskDeskConversation({
         agentLabel={agentLabel}
         agentBackend={agentBackend}
         loading={loading}
+        slowHistory={slowHistory}
+        onRetryHistory={onRetryHistory}
         waiting={waiting}
         ready={ready}
         hasMore={hasMore}
@@ -713,96 +779,15 @@ export function TaskDeskConversation({
             <span>{composerBusyLabel}</span>
           </div>
         ) : null}
-        <textarea
-          ref={composerRef}
-          value={draft}
-          onChange={(event) => onDraftChange(event.target.value)}
-          onKeyDown={onComposerKeyDown}
-          placeholder={waiting ? `${agentLabel} is working…` : placeholder || `Continue with ${agentLabel}…`}
-          rows={compactComposer ? 1 : 3}
-          enterKeyHint={touchFirst ? "enter" : "send"}
-          disabled={!ready || composerDisabled}
-          aria-disabled={!ready || composerDisabled || undefined}
-          aria-label={`Message ${agentLabel}`}
-          aria-describedby={composerBusy ? "uw-composer-busy" : "uw-composer-hint"}
-        />
-        <div className="uw-composer-footer">
-          <span className="uw-composer-directory">{directory || ""}</span>
-          <div>
-            {attachmentsSupported ? (
-              <>
-                <input
-                  ref={attachmentInputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  hidden
-                  onChange={async (event) => {
-                    const room = Math.max(0, ATTACHMENT_MAX_COUNT - attachments.length)
-                    const chosen = Array.from(event.target.files ?? []).slice(0, room)
-                    event.target.value = ""
-                    if (!chosen.length) return
-                    try {
-                      const prepared = await Promise.all(chosen.map((file) => fileToAttachment(file)))
-                      onAttachmentsChange?.([...attachments, ...prepared])
-                    } catch (reason) {
-                      onAttachmentError?.(reason instanceof Error ? reason.message : String(reason))
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="uw-button"
-                  disabled={!ready || composerDisabled || sending || waiting || attachments.length >= ATTACHMENT_MAX_COUNT}
-                  onClick={() => attachmentInputRef.current?.click()}
-                  aria-label="Attach image"
-                  title="Attach image"
-                >
-                  {compactComposer ? <PlusIcon size={19} /> : <PaperclipIcon size={15} />}
-                </button>
-              </>
-            ) : null}
-            {composerAccessory}
-            {/* While the composer is busy its status row above the field already says why. */}
-            {composerBusy ? null : <small id="uw-composer-hint">{hint}</small>}
-            {waiting && onStop && midTurnSend && draft.trim() ? (
-              // Stop alone left no way to deliver the message typed while the agent works - and no
-              // way at all on a phone, where Enter only adds a line.
-              <button
-                type="button"
-                className="uw-button uw-button-primary"
-                disabled={!canSend}
-                onClick={() => void onSend()}
-                aria-label="Send"
-              >
-                ↑<span className="uw-button-label">Send</span>
-              </button>
-            ) : null}
-            {waiting && onStop ? (
-              <button
-                type="button"
-                className="uw-button uw-button-danger"
-                disabled={stopping}
-                onClick={() => void onStop()}
-                aria-label={stopping ? "Stopping" : "Stop"}
-              >
-                {stopping ? <LoadingIcon size={15} /> : <StopCircleIcon size={15} />}
-                <span className="uw-button-label">{stopping ? "Stopping" : "Stop"}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="uw-button uw-button-primary"
-                disabled={!canSend}
-                onClick={() => void onSend()}
-                aria-label={sending && !midTurnSend ? "Sending" : "Send"}
-              >
-                {sending && !midTurnSend ? <LoadingIcon size={15} /> : "↑"}
-                <span className="uw-button-label">{sending && !midTurnSend ? "Sending" : "Send"}</span>
-              </button>
-            )}
+        {compactComposer ? <>
+          <div className="lk-composer-line">{attachmentControl}<div className="lk-composer-entry">{draftInput}{actions}</div></div>
+          <div className="lk-composer-model">{composerAccessory}{hintLabel}</div>
+        </> : <>
+          {draftInput}
+          <div className="uw-composer-footer"><span className="uw-composer-directory">{directory || ""}</span>
+            <div>{attachmentControl}{composerAccessory}{hintLabel}{actions}</div>
           </div>
-        </div>
+        </>}
       </div>
     </div>
   )

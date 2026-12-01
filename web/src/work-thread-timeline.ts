@@ -218,7 +218,8 @@ function assistantParts(messages: MessageEnvelope[], aggregateID: string): Messa
       const part: MessagePart = {
         ...raw,
         id: `${message.info.id}:${raw.id}`,
-        messageID: aggregateID
+        messageID: aggregateID,
+        ...(raw.lkTruncated ? { lkSource: { sessionID: message.info.sessionID, messageID: message.info.id, partID: raw.id } } : {})
       }
 
       // A callID is protocol identity, not a content heuristic. Keep the newest state for the same
