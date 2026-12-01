@@ -743,6 +743,7 @@ export class AcpService {
   #acpOpenSessions = new Set()
   #promptAcknowledgements = new Map()
   #titles = new Map()
+  #deferredNativeRenames = new Map()
   #titleIndexLoaded = false
   #titleIndexLoading
   #titleIndexWrite = Promise.resolve()
@@ -1420,6 +1421,21 @@ export class AcpService {
     }
 
     if (await this.#nativeRenameAvailable(sessionID)) {
+      if (this.#isBusy(sessionID)) {
+        // The rename command is itself a session/prompt, and OMP cancels a streaming prompt when a
+        // second one arrives. Show the name now and hand it to the harness once the Session is idle.
+        this.#titles.set(sessionID, normalized)
+        this.#deferredNativeRenames.set(sessionID, normalized)
+        await this.#persistTitleIndex()
+        this.#persistSnapshot(sessionID)
+        this.#emit("session.updated", sessionID)
+        return sessionView(
+          this.#sessions.get(sessionID),
+          "busy",
+          normalized,
+          Boolean(this.#historyLoader && !this.#ownedSessions.has(sessionID))
+        )
+      }
       await this.#sendNativeSessionName(sessionID, normalized)
       this.#titles.delete(sessionID)
       await this.#persistTitleIndex()
@@ -1513,6 +1529,7 @@ export class AcpService {
   }
 
   async deleteSession(sessionID) {
+    this.#deferredNativeRenames.delete(sessionID)
     await this.#restoreTitleIndex()
     // A Session deleted by a pre-index Harness Remote may already carry deleted:true only in its
     // per-Session snapshot. Restoring that snapshot must migrate the tombstone into the lightweight
@@ -2428,7 +2445,27 @@ export class AcpService {
     this.#clearQuestions(sessionID, true)
     this.#emit("session.updated", sessionID, turnCompletion && Object.keys(turnCompletion).length ? { turnCompletion } : {})
     this.#persistSnapshot(sessionID)
-    void this.#runNextQueued(sessionID)
+    if (this.#queues.get(sessionID)?.length) void this.#runNextQueued(sessionID)
+    else void this.#flushDeferredRename(sessionID)
+  }
+
+  /** Hand a name chosen mid-turn to the harness, once nothing of the Session is running or queued. */
+  async #flushDeferredRename(sessionID) {
+    const title = this.#deferredNativeRenames.get(sessionID)
+    if (title === undefined || this.#isBusy(sessionID)) return
+    this.#deferredNativeRenames.delete(sessionID)
+    try {
+      await this.#sendNativeSessionName(sessionID, title)
+      if (this.#titles.get(sessionID) === title) this.#titles.delete(sessionID)
+      await this.#persistTitleIndex()
+      await this.#refreshSessions()
+      this.#persistSnapshot(sessionID)
+      this.#emit("session.updated", sessionID)
+    } catch {
+      // The name the user chose is already kept here; only the harness's own copy failed.
+    }
+    if (this.#queues.get(sessionID)?.length) this.#resumeQueue(sessionID)
+    else if (this.#deferredNativeRenames.has(sessionID)) void this.#flushDeferredRename(sessionID)
   }
 
   /**

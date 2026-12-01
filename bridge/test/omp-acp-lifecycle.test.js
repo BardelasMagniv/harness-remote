@@ -484,6 +484,45 @@ test("renaming a Session later persists the same way and leaves no trace in the 
   }
 })
 
+test("renaming a Session while its turn runs neither interrupts the turn nor loses the name", async () => {
+  const { acp, service, cleanup } = await harness()
+  const renameCommands = () => acp.calls("session/prompt").filter(([, params]) => params.prompt?.[0]?.text === "/rename VNUM")
+  const until = async (condition) => {
+    for (let attempt = 0; attempt < 200 && !condition(); attempt += 1) await new Promise((resolve) => setTimeout(resolve, 5))
+    assert.ok(condition())
+  }
+  try {
+    const sessionID = (await service.createSession({ directory: "/repo" })).id
+    let release
+    acp.queueTurn({
+      tools: [{ id: "call-1", name: "bash", input: { command: "make test" } }],
+      gate: new Promise((resolve) => { release = resolve }),
+      text: ["Fixed and verified"]
+    })
+    const turn = service.promptAndWait(sessionID, "Fix the number")
+    await until(() => service.status(sessionID).type === "busy")
+
+    const renamed = await service.renameSession(sessionID, "VNUM")
+    assert.equal(renamed.title, "VNUM")
+    assert.equal((await service.listSessions())[0].title, "VNUM", "the app shows the new name at once")
+    assert.equal(renameCommands().length, 0, "the rename command must not reach the harness mid-turn")
+
+    release()
+    await turn
+    const answers = (await tail(service, sessionID))
+      .filter((message) => message.info.role === "assistant")
+      .flatMap((message) => message.parts.filter((part) => part.type === "text").map((part) => part.text))
+    assert.ok(answers.includes("Fixed and verified"), "the running turn finished instead of being cancelled")
+
+    await until(() => renameCommands().length === 1)
+    await until(() => service.status(sessionID).type === "idle")
+    assert.equal((await acp.listSessions())[0].title, "VNUM", "OMP stores the name once the turn is over")
+    assert.equal((await service.listSessions())[0].title, "VNUM")
+  } finally {
+    await cleanup()
+  }
+})
+
 test("a Session named in OMP itself keeps that name here", async () => {
   const { acp, service, cleanup } = await harness()
   try {

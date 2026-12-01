@@ -20,6 +20,28 @@ async function readConfig(file) {
   }
 }
 
+/** OMP loads `<agent dir>/.env` into its own environment; `${VAR}` placeholders in mcp.json resolve from it. */
+async function readDotEnv(file) {
+  let text
+  try {
+    text = await readFile(file, "utf8")
+  } catch (error) {
+    if (error?.code !== "ENOENT") debug("Ignoring unreadable OMP .env")
+    return {}
+  }
+  const values = {}
+  for (const line of text.split(/\r?\n/)) {
+    const match = /^\s*(?:export\s+)?([A-Za-z_][\w.]*)\s*=\s*(.*?)\s*$/.exec(line)
+    if (!match || !safeName(match[1])) continue
+    let value = match[2]
+    const quote = value[0]
+    if ((quote === "\"" || quote === "'") && value.length > 1 && value.endsWith(quote)) value = value.slice(1, -1)
+    else value = value.replace(/\s+#.*$/, "")
+    values[match[1]] = value
+  }
+  return values
+}
+
 async function projectMcpEnabled(cwd, env) {
   try {
     const { stdout } = await exec("omp", ["config", "get", "mcp.enableProjectConfig", "--json"], {
@@ -69,6 +91,8 @@ export async function loadOmpAcpMcpServers(cwd, {
   allowProject = projectMcpEnabled
 } = {}) {
   const user = (await readConfig(path.join(agentDirectory, "mcp.json"))) ?? {}
+  // The process environment wins over the file, as it does for OMP itself.
+  const expansionEnv = { ...(await readDotEnv(path.join(agentDirectory, ".env"))), ...env }
   const disabled = new Set(Array.isArray(user.disabledServers) ? user.disabledServers : [])
   const enabled = new Set(Array.isArray(user.enabledServers) ? user.enabledServers : [])
   const candidate = await readConfig(path.join(cwd, ".omp", "mcp.json"))
@@ -80,7 +104,7 @@ export async function loadOmpAcpMcpServers(cwd, {
   }
   return Object.entries(servers).flatMap(([name, server]) => {
     if (!safeName(name) || disabled.has(name) || (server?.enabled === false && !enabled.has(name))) return []
-    const result = mapping(name, server, env)
+    const result = mapping(name, server, expansionEnv)
     if (typeof result !== "string") return [result]
     debug("Skipping MCP server %s: %s", name, result)
     return []

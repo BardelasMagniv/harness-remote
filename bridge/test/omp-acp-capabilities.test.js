@@ -91,6 +91,20 @@ test("maps native OMP config, respects precedence and disable lists, and leaves 
   ])
 })
 
+test("fills mcp.json placeholders from OMP's own .env, with the process environment taking precedence", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "omp-acp-dotenv-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await writeFile(path.join(root, "mcp.json"), JSON.stringify({ mcpServers: {
+    db: { command: "npx", env: { SUPABASE_ACCESS_TOKEN: "${DB_TOKEN}", REGION: "${REGION}" } }
+  } }))
+  await writeFile(path.join(root, ".env"), "# OMP secrets\nexport DB_TOKEN=\"from-file\"\nREGION=eu # comment\n")
+  const load = (env) => loadOmpAcpMcpServers(root, { agentDirectory: root, env, allowProject: async () => false })
+  assert.deepEqual(await load({}), [{ name: "db", command: "npx", args: [], env: [
+    { name: "SUPABASE_ACCESS_TOKEN", value: "from-file" }, { name: "REGION", value: "eu" }
+  ] }])
+  assert.equal((await load({ DB_TOKEN: "from-process" }))[0].env[0].value, "from-process")
+})
+
 test("passes MCP options through OMP create, load and journal resume", async (t) => {
   const mcpServers = [{ name: "example", type: "http", url: "https://example.test/mcp", headers: [] }]
   const options = { modelProviderID: "omp", mcpServers: async (cwd) => { assert.equal(cwd, "/repo"); return mcpServers } }

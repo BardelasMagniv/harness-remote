@@ -227,6 +227,19 @@ export class FakeOmpAcp extends EventEmitter {
     const sessionId = params.sessionId
     const session = this.#record(sessionId)
     session.cancelled = false
+    // Like OMP, a second session/prompt arriving while one streams cancels the streaming one.
+    const run = {}
+    if (session.running) session.running.superseded = true
+    session.running = run
+    try {
+      return await this.#runPrompt(params, session, run)
+    } finally {
+      if (session.running === run) session.running = undefined
+    }
+  }
+
+  async #runPrompt(params, session, run) {
+    const sessionId = params.sessionId
     const promptText = (params.prompt ?? [])
       .filter((part) => part.type === "text")
       .map((part) => part.text)
@@ -281,7 +294,9 @@ export class FakeOmpAcp extends EventEmitter {
         _meta: { toolName: tool.name }
       })
     }
-    if (session.cancelled) {
+    // `gate` holds the turn open after its tool calls, as a long-running tool does.
+    if (turn.gate) await turn.gate
+    if (session.cancelled || run.superseded) {
       // `#resolveStopReason` reports `cancelled`, and the aborted assistant message keeps
       // `USER_INTERRUPT_LABEL` on `errorMessage` - which OMP's own renderers suppress.
       await assistantEntry(reasoningContent, { stopReason: "aborted", errorMessage: "Interrupted by user" })
