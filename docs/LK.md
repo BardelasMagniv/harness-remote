@@ -34,6 +34,9 @@ Look for package `ai.harness.remote.lk` and label `LK Chats`. The first successf
 `~/.config/lk-chats/keystore.env`. Keep a secure backup of **both** files outside Git. Android only
 accepts an update signed by the original key.
 
+The Android build copies the native notification sources from `web/native-android` using
+`web/scripts/sync-native-live-events.mjs`; add new native notification sources to that list.
+
 To install or update LK Chats, run this from the machine already connected to your phone over ADB:
 
 ```sh
