@@ -99,7 +99,9 @@
   padding: 0 4px; color: white; background: #9c4f08; font-size: .65rem; line-height: 17px;
 }
 .lk-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--surface); }
-.lk-shell > .lk-frame { margin-top: var(--lk-top); }
+.lk-team-embed { display: flex; flex: 1; min-height: 0; }
+.lk-team-standup-status { flex: 1; padding: var(--lk-pad); text-align: center; color: var(--text); }
+.lk-team-standup-status p { margin: 0 0 12px; }
 .lk-paperclip { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
 .lk-frame-status {
   position: absolute; inset: 0; display: grid; place-items: center; padding: var(--lk-pad);
@@ -111,7 +113,6 @@
 }
 .lk-section-header h1 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.125rem; }
 .lk-section-header > button:first-child { margin-inline-start: -9px; }
-.lk-section-header + .lk-frame { margin-top: 0; }
 .lk-home { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .lk-home-scroll { overflow: auto; padding: var(--lk-pad); width: min(100%, 860px); margin: 0 auto; }
 .lk-segments button {
