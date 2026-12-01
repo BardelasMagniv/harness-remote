@@ -7,8 +7,8 @@ if (!appId || !appName) throw new Error("Set LK_APP_ID and LK_APP_NAME before st
 
 const gradlePath = resolve(android, "build.gradle")
 const gradle = readFileSync(gradlePath, "utf8")
-const applicationId = /^(\s*applicationId\s+)["'][^"']+["']/m
-if (!/^\s*namespace\s+["']ai\.harness\.remote["']/m.test(gradle) || !applicationId.test(gradle)) {
+const applicationId = /^(\s*applicationId\s*=?\s*)["'][^"']+["']/m
+if (!/^\s*namespace\s*=?\s*["']ai\.harness\.remote["']/m.test(gradle) || !applicationId.test(gradle)) {
   throw new Error("Regenerate web/android with Capacitor's upstream identity before building LK Chats")
 }
 
