@@ -143,4 +143,4 @@ const harnessDesktop = Object.freeze({
   }
 })
 
-contextBridge.exposeInMainWorld("harnessDesktop", harnessDesktop)
+if (process.isMainFrame) contextBridge.exposeInMainWorld("harnessDesktop", harnessDesktop)

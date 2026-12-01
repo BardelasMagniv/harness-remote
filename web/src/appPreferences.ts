@@ -211,8 +211,9 @@ export function notifyPreferencesChanged(): void {
  * meant TaskDesk — the shell that now boots first — never applied one at all and stayed on the
  * stylesheet default regardless of the saved preference.
  */
-export function installAppPreferences(): () => void {
-  const preference = loadThemePreference()
+export function installAppPreferences({ darkByDefault = false } = {}): () => void {
+  const saved = loadThemePreference()
+  const preference = darkByDefault && saved === "system" ? "dark" : saved
   applyTheme(preference)
   applySkin(loadSkinPreference())
   if (typeof document !== "undefined") document.documentElement.lang = loadLanguage()
@@ -220,7 +221,7 @@ export function installAppPreferences(): () => void {
   if (typeof window === "undefined") return () => undefined
   const media = window.matchMedia("(prefers-color-scheme: dark)")
   const followSystem = () => {
-    if (loadThemePreference() === "system") applyTheme("system")
+    if (!darkByDefault && loadThemePreference() === "system") applyTheme("system")
   }
   media.addEventListener("change", followSystem)
   const width = typeof window.matchMedia === "function" ? window.matchMedia(PHONE_WIDTH_QUERY) : null

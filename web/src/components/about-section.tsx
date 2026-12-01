@@ -2,6 +2,7 @@ import { useState } from "react"
 import { SKINS } from "../skins"
 import { version } from "../../package.json"
 import type { Translator } from "../i18n"
+import interLicense from "../lk/fonts/Inter-OFL.txt?raw"
 
 const REPOSITORY_URL = "https://github.com/giuliastro/harness-remote"
 
@@ -74,6 +75,7 @@ export function AboutSection({ t, skin, onSkinChange, lk = false }: { t: Transla
         <strong>{t("settings.aboutContributors")}</strong>
         <span>GitHub ›</span>
       </a>
+      {lk ? <details className="lk-font-license"><summary>Inter Variable font license</summary><pre>{interLicense}</pre></details> : null}
     </div>
   )
 }

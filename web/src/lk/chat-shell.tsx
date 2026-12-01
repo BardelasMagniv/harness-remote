@@ -1,8 +1,11 @@
-import { useEffect, useId, useRef, type ReactNode } from "react"
-import { ChatIcon, CloseIcon, ServerIcon, TaskListIcon } from "../Icons"
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react"
+import { Capacitor } from "@capacitor/core"
+import { App } from "@capacitor/app"
+import { AgentIcon, ChatIcon, CloseIcon, PlusIcon, SettingsIcon, TaskListIcon } from "../Icons"
 import { useDialogDismiss } from "../useDialogDismiss"
+import { frameMessage, lkPath, LK_BACK_REQUEST, PAPERCLIP_ORIGIN, TEAM_ORIGIN, type CompanySummary, type LkTheme, type StandupSession } from "./unified"
 
-export type LkTab = "chats" | "team" | "company"
+export type LkTab = "chats" | "inbox" | "tasks" | "team" | "home"
 export type LkDetail = "continue" | "lineage" | "outcome"
 export type LkConversationOptions = {
   detail: LkDetail | null
@@ -12,21 +15,20 @@ export type LkConversationOptions = {
   focusComposer: boolean
 }
 
-const TEAM_URL = "https://ax42.tail833b45.ts.net:8443/"
-const TEAM_ORIGIN = new URL(TEAM_URL).origin
-const COMPANY_URL = "https://ax42.tail833b45.ts.net:8445/"
-const SESSION_ID = /^[A-Za-z0-9_-]{6,128}$/
-
-export function lkCanOpenInTeam(backend: string, sessionId: string) {
-  return backend === "omp" && SESSION_ID.test(sessionId)
-}
-
 export function LkBackIcon() {
   return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5m7-7-7 7 7 7" /></svg>
 }
 
 function OpenIcon() {
   return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M13 5h6v6m0-6-8 8m6 0v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h5" /></svg>
+}
+
+function InboxIcon() {
+  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 13.5 6 5h12l3 8.5V19H3zM3 13h6l1 2h4l1-2h6" /></svg>
+}
+
+function HomeIcon() {
+  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10h-6v-6H9v6H3z" /></svg>
 }
 
 export function LkSheet({ title, children, onClose, busy = false, kind }: { title: string; children: ReactNode; onClose: () => void; busy?: boolean; kind?: "menu" }) {
@@ -41,51 +43,214 @@ export function LkSheet({ title, children, onClose, busy = false, kind }: { titl
   </div>
 }
 
+const AREAS = [
+  ["Overview", "dashboard"], ["Goals", "goals"], ["Projects", "projects"], ["Routines", "routines"],
+  ["Approvals", "approvals"], ["Costs & budgets", "activity/costs"], ["Activity", "activity"],
+  ["Skills", "skills/studio"], ["Apps", "apps"], ["Company settings", "company/settings"]
+] as const
+const TABS = [
+  { tab: "chats", label: "Chats", Icon: ChatIcon }, { tab: "inbox", label: "Inbox", Icon: InboxIcon },
+  { tab: "tasks", label: "Tasks", Icon: TaskListIcon }, { tab: "team", label: "Team", Icon: AgentIcon },
+  { tab: "home", label: "Home", Icon: HomeIcon }
+] as const
+
+type FrameKey = "paperclip" | "team"
+type Page = { section: string; title: string }
 type ShellProps = {
   tab: LkTab
   onTabChange: (tab: LkTab) => void
   chatOpen: boolean
   list: ReactNode
   chat: ReactNode
-  needsCount: number
-  teamPin: string | null
-  onTeamOpenChat: (sessionId: string) => void
+  waiting: { key: string; title: string; open: () => void }[]
+  teamFocus: StandupSession | null
+  onTeamOpenChat: (session: StandupSession) => void
   settings?: ReactNode
+  onOpenSettings: () => void
+  summary: CompanySummary | null
+  summaryState: "loading" | "ready" | "offline"
+  companyChat: Page | null
+  onOpenAgent: (agentRef: string) => void
+  onCloseAgent: () => void
+  theme: LkTheme
 }
 
-export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, needsCount, teamPin, onTeamOpenChat, settings }: ShellProps) {
+export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, teamFocus, onTeamOpenChat, settings, onOpenSettings, summary, summaryState, companyChat, onOpenAgent, onCloseAgent, theme }: ShellProps) {
   const team = useRef<HTMLIFrameElement>(null)
-  const openChatRef = useRef(onTeamOpenChat)
-  openChatRef.current = onTeamOpenChat
-  const teamUrl = teamPin ? `${TEAM_URL}?embed=1&pin=${encodeURIComponent(teamPin)}&pproj=_omp` : `${TEAM_URL}?embed=1`
-  useEffect(() => {
-    const listener = (event: MessageEvent<unknown>) => {
-      if (event.origin !== TEAM_ORIGIN || event.source !== team.current?.contentWindow) return
-      const message = event.data
-      if (!message || typeof message !== "object" || !("type" in message) || message.type !== "lk-open-chat"
-        || !("agent" in message) || message.agent !== "omp" || !("sessionId" in message)
-        || typeof message.sessionId !== "string" || !SESSION_ID.test(message.sessionId)) return
-      openChatRef.current(message.sessionId)
-    }
-    window.addEventListener("message", listener)
-    return () => window.removeEventListener("message", listener)
+  const paperclip = useRef<HTMLIFrameElement>(null)
+  const [teamView, setTeamView] = useState<"call" | "org">("call")
+  const [homePage, setHomePage] = useState<Page | null>(null)
+  const [createTask, setCreateTask] = useState(false)
+  const [ready, setReady] = useState({ team: false, paperclip: false })
+  const [framePath, setFramePath] = useState("")
+  const [frameTitle, setFrameTitle] = useState("")
+  const [slowFrame, setSlowFrame] = useState(false)
+  const lastNav = useRef("")
+  const pendingBack = useRef<{ frame: FrameKey; timer: number; fallback: () => void } | null>(null)
+
+  const page = settings || chatOpen ? null : companyChat ?? (
+    tab === "inbox" ? { section: "decisions", title: "Inbox" }
+      : tab === "tasks" ? { section: createTask ? "issues?lk-new-task=1" : "issues", title: "Tasks" }
+        : tab === "team" && teamView === "org" ? { section: "org", title: "Org" }
+          : tab === "home" ? homePage : null
+  )
+  const paperPath = page && summary ? `/${summary.company.prefix}/${page.section}` : ""
+  const showTeam = !settings && !chatOpen && !companyChat && tab === "team" && teamView === "call"
+  const fullScreen = chatOpen || Boolean(companyChat)
+
+  const post = useCallback((frame: FrameKey, message: Record<string, unknown>) => {
+    const target = frame === "team" ? team.current : paperclip.current
+    target?.contentWindow?.postMessage({ ...message, v: 1 }, frame === "team" ? TEAM_ORIGIN : PAPERCLIP_ORIGIN)
   }, [])
 
-  return <div className="lk-shell" data-lk-tab={tab} data-chat-open={chatOpen || undefined} data-settings-open={Boolean(settings) || undefined}>
-    <div className="lk-chats" hidden={tab !== "chats" || Boolean(settings)}>
+  function pickTab(next: LkTab) {
+    setHomePage(null)
+    setCreateTask(false)
+    setTeamView("call")
+    onTabChange(next)
+  }
+
+  function appBack() {
+    if (companyChat) onCloseAgent()
+    else if (tab === "home" && homePage) setHomePage(null)
+    else if (tab === "team" && teamView === "org") setTeamView("call")
+    else if (tab !== "chats") pickTab("chats")
+    else if (Capacitor.getPlatform() === "android") void App.exitApp()
+  }
+
+  function back() {
+    const frame = page && ready.paperclip ? "paperclip" : showTeam && ready.team ? "team" : null
+    if (!frame) { appBack(); return }
+    if (pendingBack.current) return
+    const timer = window.setTimeout(() => {
+      const pending = pendingBack.current
+      pendingBack.current = null
+      pending?.fallback()
+    }, 500)
+    pendingBack.current = { frame, timer, fallback: appBack }
+    post(frame, { type: "lk-back" })
+  }
+
+  const actions = useRef({ onOpenAgent, onTeamOpenChat, back, theme })
+  actions.current = { onOpenAgent, onTeamOpenChat, back, theme }
+  useEffect(() => {
+    const receive = (event: MessageEvent<unknown>) => {
+      const frame = event.source && event.source === paperclip.current?.contentWindow && event.origin === PAPERCLIP_ORIGIN
+        ? "paperclip"
+        : event.source && event.source === team.current?.contentWindow && event.origin === TEAM_ORIGIN ? "team" : null
+      if (!frame) return
+      const message = frameMessage(frame, event.data)
+      if (!message) return
+      switch (message.type) {
+        case "lk-ready":
+          post(frame, { type: "lk-theme", theme: actions.current.theme })
+          setReady((value) => value[frame] ? value : { ...value, [frame]: true })
+          break
+        case "lk-route":
+          setFramePath(message.path); setFrameTitle(message.title)
+          break
+        case "lk-back-result": {
+          const pending = pendingBack.current
+          if (!pending || pending.frame !== frame) break
+          window.clearTimeout(pending.timer)
+          pendingBack.current = null
+          if (!message.handled) pending.fallback()
+          break
+        }
+        case "lk-open-chat": actions.current.onTeamOpenChat(message); break
+        case "lk-open-agent": actions.current.onOpenAgent(message.chatRef); break
+        case "lk-open-chat-agent": actions.current.onOpenAgent(message.agentRef); break
+      }
+    }
+    const nativeBack = (event: Event) => { event.preventDefault(); actions.current.back() }
+    window.addEventListener("message", receive)
+    window.addEventListener(LK_BACK_REQUEST, nativeBack)
+    return () => {
+      window.removeEventListener("message", receive)
+      window.removeEventListener(LK_BACK_REQUEST, nativeBack)
+      if (pendingBack.current) window.clearTimeout(pendingBack.current.timer)
+      pendingBack.current = null
+    }
+  }, [post])
+
+  useEffect(() => {
+    post("paperclip", { type: "lk-theme", theme })
+    post("team", { type: "lk-theme", theme })
+  }, [post, theme])
+  useEffect(() => {
+    if (teamFocus && ready.team && showTeam) post("team", { type: "lk-focus-session", ...teamFocus })
+  }, [teamFocus, ready.team, showTeam, post])
+  useEffect(() => {
+    if (!paperPath) { lastNav.current = ""; return }
+    if (!ready.paperclip || !lkPath(paperPath) || lastNav.current === paperPath) return
+    lastNav.current = paperPath
+    setFramePath("")
+    setFrameTitle("")
+    post("paperclip", { type: "lk-nav", path: paperPath })
+  }, [paperPath, ready.paperclip, post])
+  useEffect(() => {
+    if (!page || ready.paperclip) { setSlowFrame(false); return }
+    const timer = window.setTimeout(() => setSlowFrame(true), 6_000)
+    return () => window.clearTimeout(timer)
+  }, [Boolean(page), ready.paperclip])
+
+  const inboxCount = waiting.length + (summary?.inbox.count ?? 0)
+  const homeRoot = !settings && !companyChat && !chatOpen && tab === "home" && !homePage
+  const sectionHeader = page && (tab !== "team" || companyChat)
+  const externalPath = framePath || paperPath
+  return <div className="lk-shell" data-lk-tab={tab} data-chat-open={fullScreen || undefined} data-settings-open={Boolean(settings) || undefined}>
+    <div className="lk-chats" hidden={tab !== "chats" || Boolean(settings) || Boolean(companyChat)}>
       <aside className="lk-list" aria-label="Chats list">{list}</aside>
       <main className="lk-chat" aria-label="Chat">{chatOpen ? chat : <div className="lk-empty lk-desktop-empty"><ChatIcon size={25} /><strong>Open a chat</strong><span>Choose a chat or start a new one.</span></div>}</main>
     </div>
     {settings}
-    {!settings && tab === "team" ? <iframe title="Team · Agent Standup" className="lk-frame" src={teamUrl} ref={team} /> : null}
-    {!settings && tab === "company" ? <section className="lk-company">
-      <header><span>Company</span><a className="lk-icon" href={COMPANY_URL} target="_blank" rel="noopener noreferrer" title="Open in browser" aria-label="Open in browser"><OpenIcon /></a></header>
-      <iframe title="Company · Paperclip" className="lk-frame" src={COMPANY_URL} />
+    {homeRoot ? <main className="lk-home" aria-label="Home">
+      <header className="lk-section-header"><h1>Home</h1></header>
+      <div className="lk-home-scroll">
+        <section className="lk-company-card" aria-label="Company summary">
+          <h2>{summary?.company.name ?? "Company"}</h2>
+          {summary ? <dl>
+            <div><dt>Agents working</dt><dd>{summary.agents.filter((agent) => agent.status === "running").length}</dd></div>
+            <div><dt>Inbox</dt><dd>{summary.inbox.count}</dd></div>
+            {summary.spend ? <div><dt>Spend this month</dt><dd>{new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(summary.spend.monthCents / 100)}</dd></div> : null}
+          </dl> : <p role="status">{summaryState === "offline" ? "Company is unavailable. Check Tailscale and try again." : "Loading company…"}</p>}
+        </section>
+        <div className="lk-home-grid">
+          <button type="button" onClick={onOpenSettings}><SettingsIcon size={18} /> App settings</button>
+          {AREAS.map(([title, section]) => <button key={section} type="button" onClick={() => setHomePage({ section, title })}>{title}{section === "approvals" && summary?.approvals.pending ? <b>{summary.approvals.pending}</b> : null}</button>)}
+        </div>
+      </div>
+    </main> : null}
+    {!settings && !companyChat && !chatOpen && tab === "team" ? <header className="lk-section-header lk-team-header"><h1>Team</h1><div className="lk-segments" role="group" aria-label="Team view">
+      <button type="button" aria-pressed={teamView === "call"} onClick={() => setTeamView("call")}>Call</button>
+      <button type="button" aria-pressed={teamView === "org"} onClick={() => setTeamView("org")}>Org</button>
+    </div></header> : null}
+    {sectionHeader ? <header className="lk-section-header lk-frame-top">
+      {companyChat || homePage ? <button className="lk-icon" type="button" onClick={appBack} aria-label={companyChat ? "Back to chats" : "Back to Home"}><LkBackIcon /></button> : null}
+      <h1>{page.title}</h1>
+      <a className="lk-icon" href={`${PAPERCLIP_ORIGIN}${externalPath || "/"}`} target="_blank" rel="noopener noreferrer" aria-label="Open in browser" title={frameTitle || "Open in browser"}><OpenIcon /></a>
+    </header> : null}
+    {page && !companyChat && tab === "inbox" && waiting.length ? <section className="lk-inbox-strip" aria-label="Chats waiting for you">
+      <h2>Chats waiting for you</h2><div>{waiting.map((item) => <button type="button" key={item.key} onClick={item.open}>{item.title}</button>)}</div>
     </section> : null}
-    {settings || !chatOpen || tab !== "chats" ? <nav className="lk-tabs" aria-label="Main navigation">
-      <button type="button" data-lk-chats aria-current={tab === "chats" ? "page" : undefined} onClick={() => onTabChange("chats")}><ChatIcon size={21} /><span>Chats</span>{needsCount ? <b aria-label={`${needsCount} need you`}>{needsCount}</b> : null}</button>
-      <button type="button" aria-current={tab === "team" ? "page" : undefined} onClick={() => onTabChange("team")}><TaskListIcon size={21} /><span>Team</span></button>
-      <button type="button" aria-current={tab === "company" ? "page" : undefined} onClick={() => onTabChange("company")}><ServerIcon size={21} /><span>Company</span></button>
-    </nav> : null}
+    <iframe title="Everyone — Team call" className="lk-frame" src={`${TEAM_ORIGIN}/?embed=1`} ref={team} hidden={!showTeam} />
+    <div className="lk-paperclip" hidden={!page}>
+      <iframe title="Paperclip" className="lk-frame" src={`${PAPERCLIP_ORIGIN}/`} ref={paperclip} />
+      {page && (!ready.paperclip || !summary) ? <div className="lk-frame-status" role="status">
+        {summaryState === "offline" || slowFrame ? "Could not connect to the company. Check Tailscale or open in your browser." : "Loading company…"}
+      </div> : null}
+      {page && tab === "tasks" && !companyChat ? <button className="lk-new lk-new-task" type="button" disabled={!summary || !ready.paperclip} onClick={() => {
+        if (createTask && lkPath(paperPath)) post("paperclip", { type: "lk-nav", path: paperPath })
+        else setCreateTask(true)
+      }}><PlusIcon size={18} /> New task</button> : null}
+    </div>
+    <nav className="lk-tabs" aria-label="Main navigation">
+      {TABS.map(({ tab: item, label, Icon }) => {
+        const count = item === "chats" ? waiting.length : item === "inbox" ? inboxCount : 0
+        return <button key={item} type="button" data-lk-chats={item === "chats" ? true : undefined} aria-current={tab === item ? "page" : undefined} onClick={() => pickTab(item)}>
+          <Icon size={20} /><span>{label}</span>{count ? <b aria-label={`${count} pending`}>{count}</b> : null}
+        </button>
+      })}
+    </nav>
   </div>
 }

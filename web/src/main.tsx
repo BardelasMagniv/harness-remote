@@ -60,11 +60,15 @@ import "./plugin-center.css"
 // purpose: it settles rules for these elements that are spread over the stylesheets above.
 import "./session-toolbar.css"
 import "./lk/lk-chats.css"
+import "./lk/paperclip-theme.css"
 
-installAppPreferences()
-installCompletionAudioGuard()
 const LK_SHELL = import.meta.env.VITE_LK_SHELL === "1"
-if (LK_SHELL) document.title = "LK Chats"
+if (LK_SHELL) {
+  document.title = "LK Chats"
+  document.documentElement.dataset.lkApp = "true"
+}
+installAppPreferences({ darkByDefault: LK_SHELL })
+installCompletionAudioGuard()
 
 type PairingNotice = {
   kind: "working" | "success" | "error"

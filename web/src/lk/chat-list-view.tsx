@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { CloseIcon, LoadingIcon, PlusIcon, SearchIcon, SettingsIcon } from "../Icons"
+import { CloseIcon, LoadingIcon, PlusIcon, SearchIcon } from "../Icons"
 import type { BackendKind, MachineAgentHost } from "../types"
 import { duplicateChatLabels, groupChats, withPromptTitle, type ChatStatus, type GroupedChat } from "./chat-list"
 import { LkSheet } from "./chat-shell"
+import type { CompanyChat, StandupSession } from "./unified"
 
 export type LkChatRow = {
   routeKey: string
@@ -31,10 +32,13 @@ export type LkChatListOptions = {
   onSettings: () => void
   onRefresh: () => void
   onGroups: (groups: LkChatGroup[]) => void
-  teamRequest: { sessionId: string } | null
+  teamRequest: StandupSession | null
   onTeamError: (error: string) => void
   onCreated: () => void
   promptTitles: ReadonlyMap<string, string>
+  companyChats: CompanyChat[]
+  workingCompanyRefs: ReadonlySet<string>
+  onOpenCompanyChat: (agentRef: string) => void
 }
 export type LkPendingRow = Pick<LkChatRow, "routeKey" | "sessionId" | "backend" | "machineId" | "machine" | "project" | "agent" | "title" | "disabled" | "open">
 
@@ -84,7 +88,7 @@ export function rememberLkMachine(machineId: string) {
 }
 
 export function LkChatList(props: Props) {
-  const { rows, machineLabels, machines, selectedKey, connecting, error, olderError, hasOlder, loadingOlder, onGroups, onSettings, onRefresh, onRetryOlder, promptTitles } = props
+  const { rows, machineLabels, machines, selectedKey, connecting, error, olderError, hasOlder, loadingOlder, onGroups, onSettings, onRefresh, onRetryOlder, promptTitles, companyChats, workingCompanyRefs, onOpenCompanyChat } = props
   const [filter, setFilter] = useState("all")
   const [query, setQuery] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
@@ -100,18 +104,25 @@ export function LkChatList(props: Props) {
   const filterIsSearch = query !== null
   const needle = (query || "").trim().toLowerCase()
   const visible = filteredGroups.filter((chat) =>
+    filter !== "company" &&
     (!chat.neverUsed || Boolean(needle)) &&
     (filter !== "needs" || chat.status === "needs") && (filter !== "working" || chat.status === "working") &&
     (!needle || [chat.title, chat.project, chat.agent, chat.sessionId, ...chat.accounts.map((account) => account.machine)].some((value) => value.toLowerCase().includes(needle))))
   const needs = visible.filter((chat) => chat.status === "needs")
-  const recent = visible.filter((chat) => chat.status !== "needs")
+  const recent = [
+    ...visible.filter((chat) => chat.status !== "needs"),
+    ...(machineId || filter === "needs" ? [] : companyChats.filter((chat) =>
+      (filter !== "working" || workingCompanyRefs.has(chat.agentRef))
+      && (!needle || `${chat.title} ${chat.agentName} company`.toLowerCase().includes(needle))))
+  ].sort((a, b) => b.updatedAt - a.updatedAt)
   const disambiguators = duplicateChatLabels(visible)
   const needsCount = groups.filter((chat) => !chat.neverUsed && chat.status === "needs").length
   const workingCount = groups.filter((chat) => !chat.neverUsed && chat.status === "working").length
+    + companyChats.filter((chat) => workingCompanyRefs.has(chat.agentRef)).length
   const latest = useRef(props)
   latest.current = props
   const consumedTeamRequest = useRef<LkChatListOptions["teamRequest"]>(null)
-  const chips = [["all", "All"], ["needs", `Needs you (${needsCount})`], ["working", `Working (${workingCount})`],
+  const chips = [["all", "All"], ["needs", `Needs you (${needsCount})`], ["working", `Working (${workingCount})`], ["company", "Company"],
     ...(machineLabels.length > 1 ? machineLabels.map((machine) => [`machine:${machine.id}`, machine.label]) : [])]
 
   useEffect(() => onGroups(groups), [groups, onGroups])
@@ -137,7 +148,7 @@ export function LkChatList(props: Props) {
   const request = props.teamRequest
   useEffect(() => {
     if (!request || request === consumedTeamRequest.current) return
-    const chat = groups.find((row) => row.backend === "omp" && row.sessionId === request.sessionId)
+    const chat = groups.find((row) => row.backend === request.agent && row.sessionId === request.sessionId)
     if (chat && !chat.disabled) {
       consumedTeamRequest.current = request
       chat.open(chat.title)
@@ -149,11 +160,16 @@ export function LkChatList(props: Props) {
     }
   }, [request, groups, connecting, hasOlder, loadingOlder, olderError])
 
-  function section(label: string, chats: LkChatGroup[]) {
+  function section(label: string, chats: (LkChatGroup | CompanyChat)[]) {
     if (!chats.length) return null
     return <section className="lk-list-section" aria-label={label}>
       <h2>{label}</h2>
       {chats.map((chat) => {
+        if ("agentRef" in chat) return <button type="button" className="lk-chat-row" key={`company:${chat.agentRef}`} onClick={() => onOpenCompanyChat(chat.agentRef)}>
+          <LkStatus status={workingCompanyRefs.has(chat.agentRef) ? "working" : chat.unread ? "unread" : "idle"} />
+          <span className="lk-row-text"><strong>{chat.title || chat.agentName}</strong><small>Company · {chat.agentName}</small></span>
+          <time>{relativeTime(chat.updatedAt, now)}</time>
+        </button>
         const selected = chat.accounts.some((account) => account.routeKey === selectedKey)
         const context = [chat.project, chat.machine, chat.backend === "omp" ? "" : chat.agent].filter(Boolean).join(" · ")
         const disambiguator = disambiguators.get(chat.key)
@@ -172,7 +188,6 @@ export function LkChatList(props: Props) {
       <button className="lk-icon" type="button" aria-label={filterIsSearch ? "Close search" : "Search chats"} aria-expanded={filterIsSearch} onClick={() => setQuery(filterIsSearch ? null : "")}>
         {filterIsSearch ? <CloseIcon size={20} /> : <SearchIcon size={20} />}
       </button>
-      <button className="lk-icon" type="button" aria-label="Settings" onClick={onSettings}><SettingsIcon size={20} /></button>
     </header>
     {filterIsSearch ? <div className="lk-search"><input type="search" ref={searchRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search chats…" aria-label="Search chats" onKeyDown={(event) => { if (event.key === "Escape") setQuery(null) }} /></div> : null}
     <div className="lk-chips" role="group" aria-label="Filter chats">
@@ -182,8 +197,9 @@ export function LkChatList(props: Props) {
       {error ? <p className="lk-inline-error" role="alert">{error}</p> : null}
       {section("Needs you", needs)}
       {section("Recent", recent)}
-      {!visible.length ? <div className="lk-empty" role="status">
-        {connecting || loadingOlder ? <><LoadingIcon size={20} /><strong>Loading chats…</strong></>
+      {!needs.length && !recent.length ? <div className="lk-empty" role="status">
+        {filter === "company" ? <strong>{needle ? "No matching company chats" : "No company chats to show"}</strong>
+          : connecting || loadingOlder ? <><LoadingIcon size={20} /><strong>Loading chats…</strong></>
           : !machineLabels.length ? <><strong>Connect a machine to see your chats.</strong><button className="lk-secondary" type="button" onClick={onSettings}>Open Settings</button></>
           : !machines.length ? <><strong>No machines available</strong><button className="lk-secondary" type="button" onClick={onRefresh}>Retry</button></>
           : <><strong>{needle ? "No matching chats" : filter === "needs" ? "You’re all caught up" : filter === "working" ? "No chats are working" : "No chats yet"}</strong>

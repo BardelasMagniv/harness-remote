@@ -1,0 +1,29 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { frameMessage, lkPath, parseCompanySummary } from "./unified.ts"
+
+const company = { id: "comp-1", name: "LK", prefix: "LK" }
+const agent = { id: "agent-1", name: "CEO", role: "CEO", status: "running", lastActiveAt: "2026-12-01T15:00:00Z", chatRef: "ceo" }
+const chat = { agentRef: "ceo", agentName: "CEO", title: "Company planning", updatedAt: "2026-12-01T15:00:00Z", unread: true }
+const summary = { company, agents: [agent], chats: [chat], inbox: { count: 2 }, approvals: { pending: 1 }, spend: { monthCents: 780 } }
+
+test("gate data accepts the expected company and rejects invalid route identities", () => {
+  assert.equal(parseCompanySummary(summary)?.company.prefix, "LK")
+  assert.equal(parseCompanySummary(summary)?.chats[0].updatedAt, Date.parse(chat.updatedAt))
+  assert.equal(parseCompanySummary({ ...summary, company: { ...company, prefix: "../other" } }), null)
+  assert.deepEqual(parseCompanySummary({ ...summary, chats: [{ ...chat, agentRef: "x/y" }] })?.chats, [])
+})
+
+test("only short same-origin hrefs qualify as frame routes", () => {
+  assert.equal(lkPath("/LK/issues?lk-new-task=1"), true)
+  for (const path of ["/", "//other.test", "/\\other.test", "https://other.test", "/%5csite", "/LK/\nissues", `/LK/${"x".repeat(512)}`]) assert.equal(lkPath(path), false, path)
+})
+
+test("bridge rejects wrong versions, oversized payloads and cross-frame message types", () => {
+  assert.deepEqual(frameMessage("paperclip", { type: "lk-route", v: 1, path: "/LK/inbox", title: "Inbox", canGoBack: true }), { type: "lk-route", v: 1, path: "/LK/inbox", title: "Inbox", canGoBack: true })
+  assert.equal(frameMessage("paperclip", { type: "lk-ready", v: 2 }), null)
+  assert.equal(frameMessage("paperclip", { type: "lk-ready", v: 1, detail: "x".repeat(4096) }), null)
+  assert.equal(frameMessage("paperclip", { type: "lk-open-chat", sessionId: "native-1", agent: "omp" }), null)
+  assert.equal(frameMessage("team", { type: "lk-route", v: 1, path: "/LK/inbox", title: "Inbox", canGoBack: false }), null)
+  assert.equal(frameMessage("team", { type: "lk-open-chat", v: 1, sessionId: "native-1", agent: "codex" })?.type, "lk-open-chat")
+})

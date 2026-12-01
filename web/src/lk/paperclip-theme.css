@@ -1,0 +1,147 @@
+/* Paperclip 2026.1117.0: neutral theme, Inter v4.1, and the shadcn surface scale. */
+@font-face {
+  font-family: "LK Inter"; src: url("./fonts/InterVariable.woff2") format("woff2");
+  font-style: normal; font-weight: 100 900; font-display: swap;
+}
+@font-face {
+  font-family: "LK Inter"; src: url("./fonts/InterVariable-Italic.woff2") format("woff2");
+  font-style: italic; font-weight: 100 900; font-display: swap;
+}
+
+:root[data-lk-app] {
+  --pc-radius: .5rem;
+  --pc-background: oklch(100% 0 0);
+  --pc-foreground: oklch(14.5% 0 0);
+  --pc-card: oklch(100% 0 0);
+  --pc-card-foreground: oklch(14.5% 0 0);
+  --pc-popover: oklch(100% 0 0);
+  --pc-popover-foreground: oklch(14.5% 0 0);
+  --pc-primary: oklch(20.5% 0 0);
+  --pc-primary-foreground: oklch(98.5% 0 0);
+  --pc-secondary: oklch(97% 0 0);
+  --pc-secondary-foreground: oklch(20.5% 0 0);
+  --pc-muted: oklch(97% 0 0);
+  --pc-muted-foreground: oklch(55.6% 0 0);
+  --pc-accent: oklch(97% 0 0);
+  --pc-accent-foreground: oklch(20.5% 0 0);
+  --pc-destructive: oklch(57.7% .245 27.325);
+  --pc-destructive-foreground: oklch(98.5% 0 0);
+  --pc-border: oklch(92.2% 0 0);
+  --pc-input: oklch(92.2% 0 0);
+  --pc-ring: oklch(70.8% 0 0);
+  --pc-chart-1: oklch(87% 0 0);
+  --pc-chart-2: oklch(55.6% 0 0);
+  --pc-chart-3: oklch(43.9% 0 0);
+  --pc-chart-4: oklch(37.1% 0 0);
+  --pc-chart-5: oklch(26.9% 0 0);
+  --pc-sidebar: oklch(98.5% 0 0);
+  --pc-sidebar-foreground: oklch(14.5% 0 0);
+  --pc-sidebar-primary: oklch(20.5% 0 0);
+  --pc-sidebar-primary-foreground: oklch(98.5% 0 0);
+  --pc-sidebar-accent: oklch(88% 0 0);
+  --pc-sidebar-accent-foreground: oklch(20.5% 0 0);
+  --pc-sidebar-border: oklch(92.2% 0 0);
+  --pc-sidebar-ring: oklch(70.8% 0 0);
+
+  /* Keep upstream markup and behavior; map its existing semantic variables to Paperclip. */
+  --font-family: "LK Inter", Inter, system-ui, sans-serif;
+  --bg: var(--pc-background); --surface: var(--pc-card); --surface-subtle: var(--pc-muted);
+  --surface-strong: var(--pc-accent); --surface-inset: var(--pc-muted);
+  --text: var(--pc-foreground); --muted: var(--pc-muted-foreground); --muted-strong: var(--pc-foreground);
+  --border: var(--pc-border); --border-strong: var(--pc-input); --on-accent: var(--pc-primary-foreground);
+  --primary: var(--pc-primary); --primary-strong: var(--pc-foreground);
+  --primary-soft: var(--pc-accent); --primary-border: var(--pc-input);
+  --danger: var(--pc-destructive); --danger-soft: color-mix(in srgb, var(--danger) 13%, var(--surface));
+  --danger-border: color-mix(in srgb, var(--danger) 40%, var(--border));
+  --focus-ring: var(--pc-ring); --modal-backdrop: rgb(0 0 0 / .5); --sheet-backdrop: var(--modal-backdrop);
+  --radius-xs: calc(var(--pc-radius) - 4px); --radius-sm: calc(var(--pc-radius) - 2px);
+  --radius-md: var(--pc-radius); --radius-lg: var(--pc-radius); --radius-xl: var(--pc-radius);
+  --nav-bg: var(--pc-sidebar); --bottom-nav-bg: var(--pc-sidebar);
+  --td3-bg: var(--pc-background); --td3-panel: var(--pc-card); --td3-panel-2: var(--pc-popover);
+  --td3-chrome: var(--pc-background); --td3-control: var(--pc-muted); --td3-control-2: var(--pc-accent);
+  --td3-text: var(--pc-foreground); --td3-text-2: var(--pc-foreground); --td3-muted: var(--pc-muted-foreground);
+  --td3-border: var(--pc-border); --td3-border-strong: var(--pc-input); --td3-border-soft: var(--pc-border);
+  --td3-blue: var(--pc-primary); --td3-blue-text: var(--pc-primary); --td3-blue-soft: var(--pc-accent);
+  --td3-blue-border: var(--pc-input); --td3-red: var(--pc-destructive); --td3-red-text: var(--pc-destructive);
+  --td3-red-soft: var(--danger-soft); --td3-red-border: var(--danger-border);
+  --td3-raise-1: var(--pc-muted); --td3-raise-2: var(--pc-accent); --td3-scrim: var(--modal-backdrop);
+  --td3-shadow-panel: 0 1px 2px rgb(0 0 0 / .09);
+  --td3-shadow-overlay: 0 8px 24px rgb(0 0 0 / .17);
+  --code-bg: var(--pc-muted); --code-text: var(--pc-foreground);
+}
+
+:root[data-lk-app][data-theme="dark"] {
+  --pc-background: oklch(20.5% 0 0);
+  --pc-foreground: oklch(98.5% 0 0);
+  --pc-card: oklch(20.5% 0 0);
+  --pc-card-foreground: oklch(98.5% 0 0);
+  --pc-popover: oklch(20.5% 0 0);
+  --pc-popover-foreground: oklch(98.5% 0 0);
+  --pc-primary: oklch(92.2% 0 0);
+  --pc-primary-foreground: oklch(20.5% 0 0);
+  --pc-secondary: oklch(26.9% 0 0);
+  --pc-secondary-foreground: oklch(98.5% 0 0);
+  --pc-muted: oklch(26.9% 0 0);
+  --pc-muted-foreground: oklch(70.8% 0 0);
+  --pc-accent: oklch(26.9% 0 0);
+  --pc-accent-foreground: oklch(98.5% 0 0);
+  --pc-destructive: oklch(63.7% .237 25.331);
+  --pc-destructive-foreground: oklch(98.5% 0 0);
+  --pc-border: oklch(100% 0 0 / .1);
+  --pc-input: oklch(100% 0 0 / .15);
+  --pc-ring: oklch(55.6% 0 0);
+  --pc-sidebar: oklch(20.5% 0 0);
+  --pc-sidebar-foreground: oklch(98.5% 0 0);
+  --pc-sidebar-primary: oklch(48.8% .243 264.376);
+  --pc-sidebar-primary-foreground: oklch(98.5% 0 0);
+  --pc-sidebar-accent: oklch(32% 0 0);
+  --pc-sidebar-accent-foreground: oklch(98.5% 0 0);
+  --pc-sidebar-border: oklch(100% 0 0 / .1);
+  --pc-sidebar-ring: oklch(55.6% 0 0);
+}
+
+@supports not (color: oklch(50% 0 0)) {
+  :root[data-lk-app] {
+    --pc-background: #fff; --pc-foreground: #0a0a0a; --pc-card: #fff; --pc-card-foreground: #0a0a0a;
+    --pc-popover: #fff; --pc-popover-foreground: #0a0a0a; --pc-primary: #171717; --pc-primary-foreground: #fafafa;
+    --pc-secondary: #f5f5f5; --pc-secondary-foreground: #171717; --pc-muted: #f5f5f5; --pc-muted-foreground: #737373;
+    --pc-accent: #f5f5f5; --pc-accent-foreground: #171717; --pc-destructive: #dc2626; --pc-destructive-foreground: #fafafa;
+    --pc-border: #e5e5e5; --pc-input: #e5e5e5; --pc-ring: #a3a3a3;
+    --pc-chart-1: #d4d4d4; --pc-chart-2: #737373; --pc-chart-3: #525252; --pc-chart-4: #404040; --pc-chart-5: #262626;
+    --pc-sidebar: #fafafa; --pc-sidebar-foreground: #0a0a0a; --pc-sidebar-primary: #171717; --pc-sidebar-primary-foreground: #fafafa;
+    --pc-sidebar-accent: #d8d8d8; --pc-sidebar-accent-foreground: #171717; --pc-sidebar-border: #e5e5e5; --pc-sidebar-ring: #a3a3a3;
+  }
+  :root[data-lk-app][data-theme="dark"] {
+    --pc-background: #171717; --pc-foreground: #fafafa; --pc-card: #171717; --pc-card-foreground: #fafafa;
+    --pc-popover: #171717; --pc-popover-foreground: #fafafa; --pc-primary: #e5e5e5; --pc-primary-foreground: #171717;
+    --pc-secondary: #262626; --pc-secondary-foreground: #fafafa; --pc-muted: #262626; --pc-muted-foreground: #a3a3a3;
+    --pc-accent: #262626; --pc-accent-foreground: #fafafa; --pc-destructive: #ef4444; --pc-destructive-foreground: #fafafa;
+    --pc-border: rgb(255 255 255 / .1); --pc-input: rgb(255 255 255 / .15); --pc-ring: #737373;
+    --pc-sidebar: #171717; --pc-sidebar-foreground: #fafafa; --pc-sidebar-primary: #1d4ed8; --pc-sidebar-primary-foreground: #fafafa;
+    --pc-sidebar-accent: #333; --pc-sidebar-accent-foreground: #fafafa; --pc-sidebar-border: var(--pc-border); --pc-sidebar-ring: #737373;
+  }
+}
+
+:root[data-lk-app] .lk-app :is(.lk-icon, .lk-chat-actions button, .lk-chips button, .lk-primary, .lk-secondary, .lk-new, input, select) { border-radius: var(--pc-radius); }
+:root[data-lk-app] .lk-app :focus-visible { outline: 2px solid var(--pc-ring); outline-offset: 2px; }
+:root[data-lk-app] .lk-chat-conversation .uw-message-user .uw-message-body { border: 0; border-radius: var(--pc-radius); background: var(--pc-muted); color: var(--pc-secondary-foreground); }
+:root[data-lk-app] .lk-chat-conversation .uw-markdown { color: var(--pc-foreground); }
+:root[data-lk-app] .lk-chat-conversation .uw-markdown a { color: inherit; text-decoration: underline; }
+:root[data-lk-app] .lk-chat-conversation :is(.uw-markdown pre, .uw-code-block, .hr-act-tool-body) { background: var(--pc-muted); color: var(--pc-foreground); border-radius: var(--pc-radius); }
+:root[data-lk-app] .lk-chat-conversation :is(.hr-activity, .hr-activity-head, .hr-act-tool, .hr-act-chip) { background: transparent; box-shadow: none; border-radius: var(--pc-radius); }
+:root[data-lk-app] .lk-chat-conversation .hr-activity-toggle { color: var(--pc-muted-foreground); }
+:root[data-lk-app] .lk-chat-conversation :is(.tdw-attention, .tdw-attention-card) { border-color: var(--pc-border); border-radius: var(--pc-radius); background: var(--pc-card); box-shadow: none; color: var(--pc-card-foreground); }
+:root[data-lk-app] .lk-chat-conversation :is(.tdw-attention-actions button, .tdw-controls-trigger, .tdw-model-trigger, .uw-composer-footer .uw-button) { border-radius: var(--pc-radius) !important; }
+:root[data-lk-app] .lk-app .lk-chat .hr-native-session-observer .uw-composer-shell { border: 1px solid var(--pc-input); border-radius: var(--pc-radius) !important; background: var(--pc-card); box-shadow: var(--td3-shadow-panel); }
+:root[data-lk-app] .lk-app .uw-composer-shell textarea { color: var(--pc-foreground); background: transparent; }
+:root[data-lk-app] .lk-app .uw-composer-footer .uw-button-primary { background: var(--pc-primary) !important; color: var(--pc-primary-foreground) !important; border-color: var(--pc-primary) !important; }
+:root[data-lk-app] .lk-app .uw-composer-footer .uw-button-danger { background: var(--pc-destructive) !important; color: var(--pc-destructive-foreground) !important; }
+:root[data-lk-app] .lk-app :is(.uw-manager-button.primary, .tdw-button.primary, .uw-button-primary) { color: var(--pc-primary-foreground); }
+:root[data-lk-app] .lk-app :is(.lk-sheet, .tdw-effort-card, .tdw-model-popover, .hr-session-action-panel, .uw-machine-pairing-card, .hr-rules-modal) { border-radius: var(--pc-radius); border-color: var(--pc-border); background: var(--pc-popover); color: var(--pc-popover-foreground); box-shadow: var(--td3-shadow-overlay); }
+:root[data-lk-app] .lk-app :is(.lk-chips button[aria-pressed="true"], .lk-chat-row:hover) { background: var(--pc-accent); color: var(--pc-accent-foreground); }
+:root[data-lk-app] .lk-app :is(.lk-list-header, .lk-chat-header, .lk-section-header) h1 { font-weight: 650; letter-spacing: -.02em; }
+:root[data-lk-app] .lk-app :is(.lk-search input, .lk-create input, .lk-create select) { background: transparent; border-color: var(--pc-input); }
+:root[data-lk-app] .lk-status.unread { background: #3b82f6; border-color: #3b82f6; }
+.lk-font-license { padding: 10px 14px; border-top: 1px solid var(--pc-border); }
+.lk-font-license summary { cursor: pointer; }
+.lk-font-license pre { max-height: 240px; overflow: auto; white-space: pre-wrap; }

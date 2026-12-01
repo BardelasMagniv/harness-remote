@@ -1,7 +1,7 @@
-import { app, BrowserWindow, clipboard, dialog, Menu, Notification, nativeImage, powerSaveBlocker, screen, session, shell, Tray, ipcMain, type IpcMainInvokeEvent } from "electron"
+import { app, BrowserWindow, clipboard, dialog, Menu, Notification, nativeImage, net, powerSaveBlocker, protocol, screen, session, shell, Tray, ipcMain, type IpcMainInvokeEvent } from "electron"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { desktopTranslator, networkPairingDialogs, projectFolderDialogs } from "./desktop-locale.js"
 import { executeConfigurationProbe } from "./configuration-probe.js"
@@ -34,6 +34,24 @@ const desktopIdentity = app.isPackaged
 const isWindows = process.platform === "win32"
 const isMac = process.platform === "darwin"
 const rendererEntry = join(__dirname, "../../dist/index.html")
+const lkScheme = "lkchats"
+const rendererUrl = desktopIdentity ? `${lkScheme}://app/index.html` : pathToFileURL(rendererEntry).toString()
+const lkFrameOrigins = new Set(["https://ax42.tail833b45.ts.net:8443", "https://ax42.tail833b45.ts.net:8445"])
+if (desktopIdentity) protocol.registerSchemesAsPrivileged([{
+  scheme: lkScheme, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true }
+}])
+
+async function lkRendererAsset(request: Request): Promise<Response> {
+  const url = new URL(request.url)
+  if (request.method !== "GET" || url.host !== "app" || url.username || url.password) return new Response(null, { status: 404 })
+  const root = dirname(rendererEntry)
+  let pathname: string
+  try { pathname = decodeURIComponent(url.pathname) } catch { return new Response(null, { status: 404 }) }
+  if (pathname.includes("\\") || pathname.includes("\0")) return new Response(null, { status: 404 })
+  const file = resolve(root, `.${pathname === "/" ? "/index.html" : pathname}`)
+  if (!file.startsWith(`${root}${sep}`)) return new Response(null, { status: 404 })
+  return net.fetch(pathToFileURL(file).toString()).catch(() => new Response(null, { status: 404 }))
+}
 const profileFile = () => join(app.getPath("userData"), "desktop-profiles.json")
 const embeddedDaemonAuthFile = () => join(app.getPath("userData"), "embedded-daemon-auth.json")
 const projectRootsFile = () => join(app.getPath("userData"), "desktop-project-roots.json")
@@ -88,10 +106,11 @@ function trustedSender(event: IpcMainInvokeEvent): boolean {
   if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return false
   if (event.senderFrame !== mainWindow.webContents.mainFrame) return false
   try {
-    const expected = new URL(pathToFileURL(rendererEntry).toString())
+    const expected = new URL(rendererUrl)
     const actual = new URL(event.senderFrame.url)
     return actual.protocol === expected.protocol
       && actual.hostname === expected.hostname
+      && actual.port === expected.port
       && actual.pathname === expected.pathname
   } catch {
     return false
@@ -257,6 +276,7 @@ function createWindow(): BrowserWindow {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
       webSecurity: true,
       spellcheck: false,
       // The window lives on in the tray. Chromium otherwise slows a hidden page's timers down to
@@ -330,10 +350,18 @@ function createWindow(): BrowserWindow {
     return { action: "deny" }
   })
   contents.on("will-navigate", (event, url) => {
-    if (url !== pathToFileURL(rendererEntry).toString()) {
+    if (url !== rendererUrl) {
       event.preventDefault()
       openExternalLink(url)
     }
+  })
+  if (desktopIdentity) contents.on("will-frame-navigate", (event) => {
+    if (event.isMainFrame) return
+    try {
+      if (event.url === "about:blank" || lkFrameOrigins.has(new URL(event.url).origin)) return
+    } catch { /* Invalid URL must never stay in a privileged renderer. */ }
+    event.preventDefault()
+    openExternalLink(event.url)
   })
   contents.session.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
   contents.session.on("will-download", (event) => event.preventDefault())
@@ -356,7 +384,7 @@ function createWindow(): BrowserWindow {
     eventTransport.closeForOwner(contents)
     if (mainWindow === window) mainWindow = undefined
   })
-  void window.loadFile(rendererEntry).catch((error: unknown) => log(`renderer load rejected: ${error instanceof Error ? error.message : "unknown error"}`))
+  void (desktopIdentity ? window.loadURL(rendererUrl) : window.loadFile(rendererEntry)).catch((error: unknown) => log(`renderer load rejected: ${error instanceof Error ? error.message : "unknown error"}`))
   return window
 }
 
@@ -558,6 +586,7 @@ function installIPC(): void {
 }
 
 async function start(): Promise<void> {
+  if (desktopIdentity) protocol.handle(lkScheme, lkRendererAsset)
   app.setAppUserModelId(desktopIdentity?.appId ?? "com.harnessremote.desktop")
   app.setName(desktopIdentity?.productName ?? "Harness Remote")
   registry = new ProfileRegistry(profileFile())

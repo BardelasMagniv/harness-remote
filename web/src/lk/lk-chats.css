@@ -13,7 +13,7 @@
 .lk-settings { flex: 1; min-height: 0; }
 .lk-chats { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-height: 0; min-width: 0; max-width: 100%; }
 .lk-list { display: flex; flex-direction: column; position: relative; min-height: 0; min-width: 0; background: var(--surface); }
-.lk-list-header, .lk-chat-header, .lk-company > header, .lk-settings .hr-session-settings-page > header {
+.lk-list-header, .lk-chat-header, .lk-settings .hr-session-settings-page > header {
   display: flex; align-items: center; gap: 6px; flex: 0 0 auto;
   padding: calc(var(--lk-top) + 8px) var(--lk-pad) 8px;
   min-height: calc(var(--lk-top) + 60px);
@@ -98,9 +98,42 @@
 }
 .lk-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--surface); }
 .lk-shell > .lk-frame { margin-top: var(--lk-top); }
-.lk-company { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.lk-company > header { justify-content: space-between; min-height: calc(var(--lk-top) + 38px); padding-block: var(--lk-top) 0; border-bottom: 1px solid var(--border); font-weight: 650; }
-.lk-company > header .lk-icon { height: 38px; }
+.lk-paperclip { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
+.lk-frame-status {
+  position: absolute; inset: 0; display: grid; place-items: center; padding: var(--lk-pad);
+  background: var(--surface); color: var(--muted); text-align: center;
+}
+.lk-section-header {
+  display: flex; align-items: center; flex: none; gap: 8px; min-height: calc(52px + var(--lk-top));
+  padding: var(--lk-top) var(--lk-pad) 0; border-bottom: 1px solid var(--border);
+}
+.lk-section-header h1 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.125rem; }
+.lk-section-header > button:first-child { margin-inline-start: -9px; }
+.lk-section-header + .lk-frame { margin-top: 0; }
+.lk-home { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+.lk-home-scroll { overflow: auto; padding: var(--lk-pad); width: min(100%, 860px); margin: 0 auto; }
+.lk-company-card { padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.lk-company-card h2 { margin: 0 0 9px; font-size: 1.125rem; }
+.lk-company-card p { margin: 0; color: var(--muted); }
+.lk-company-card dl { display: flex; flex-wrap: wrap; gap: 10px 20px; margin: 0; }
+.lk-company-card dt { color: var(--muted); font-size: .8rem; }
+.lk-company-card dd { margin: 4px 0 0; font-weight: 650; font-size: 1.07rem; }
+.lk-home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-block: 14px; }
+.lk-home-grid button, .lk-inbox-strip button, .lk-segments button {
+  display: flex; align-items: center; gap: 7px; min-width: 0; min-height: 44px; padding: 7px 10px;
+  border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--surface);
+  color: var(--text); font: inherit; font-weight: 520; cursor: pointer; text-align: start;
+}
+.lk-home-grid button:hover, .lk-inbox-strip button:hover, .lk-segments button[aria-pressed='true'] { background: var(--surface-subtle); }
+.lk-home-grid button b { margin-inline-start: auto; }
+.lk-inbox-strip { padding: 8px var(--lk-pad) 10px; border-bottom: 1px solid var(--border); }
+.lk-inbox-strip h2 { font-size: .8rem; margin: 0 0 5px; }
+.lk-inbox-strip > div { display: flex; gap: 5px; overflow: auto; }
+.lk-inbox-strip button { flex: 0 0 auto; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.lk-segments { display: flex; align-items: center; gap: 3px; padding: 2px; }
+.lk-segments button { min-height: 36px; border-color: transparent; }
+.lk-segments button[aria-pressed='true'] { border-color: var(--border); }
+.lk-new-task:disabled { opacity: .55; cursor: default; }
 /* Keep intrinsic transcript widths out of the track shared by the header and composer. */
 .lk-chat { display: none; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); min-height: 0; min-width: 0; max-width: 100%; background: var(--surface); }
 .lk-shell[data-chat-open] .lk-chat { display: grid; }
@@ -228,7 +261,8 @@
 .lk-app .lk-chat .hr-session-actions { position: absolute; }
 .lk-app .lk-chat .hr-session-action-panel { max-width: calc(100vw - 18px); }
 .lk-settings .hr-session-settings-page {
-  position: static; display: flex; flex-direction: column; width: 100%; max-width: none; height: 100%; max-height: none;
+  /* Upstream's mobile settings overlay is fixed and would cover the unified tabs. */
+  position: static !important; display: flex; flex-direction: column; width: 100%; max-width: none; height: 100%; max-height: none;
   border: 0; border-radius: 0; box-shadow: none; background: var(--surface);
 }
 .lk-settings .hr-session-settings-page > header { justify-content: start; border-bottom: 1px solid var(--border); }
@@ -244,11 +278,13 @@
 .lk-settings .hr-plugin-center .hr-plugin-detail-back { display: none; }
 
 @media (min-width: 840px) {
-  .lk-shell { flex-direction: column-reverse; }
-  .lk-shell[data-chat-open]:not([data-settings-open]) { flex-direction: column; }
-  .lk-tabs { justify-content: start; padding: 2px var(--lk-pad); border-top: 0; border-bottom: 1px solid var(--border); }
-  .lk-tabs button { flex: none; flex-direction: row; gap: 7px; min-width: 94px; min-height: 40px; font-size: .83rem; }
-  .lk-tabs b { position: static; }
+  .lk-shell:has(> .lk-tabs) { padding-inline-start: 72px; }
+  .lk-tabs {
+    position: absolute; inset-block: 0; inset-inline-start: 0; width: 72px; flex-direction: column; justify-content: start;
+    padding: 10px 5px; border: 0; border-inline-end: 1px solid var(--border); background: var(--nav-bg);
+  }
+  .lk-tabs button { flex: none; gap: 5px; min-height: 50px; font-size: .75rem; }
+  .lk-home-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .lk-chats { grid-template-columns: clamp(325px, 31vw, 420px) minmax(0, 1fr); }
   .lk-shell[data-chat-open] .lk-list { display: flex; }
   .lk-list { border-inline-end: 1px solid var(--border); }
@@ -260,6 +296,7 @@
   .lk-sheet { border-radius: 16px; }
 }
 @media (max-width: 839px) {
+  .lk-shell[data-chat-open]:not([data-settings-open]) > .lk-tabs { display: none; }
   .lk-settings .hr-plugin-center .hr-plugin-center-body { display: flex; flex-direction: column; }
   .lk-settings .hr-plugin-center[data-mobile-detail] .hr-plugin-list,
   .lk-settings .hr-plugin-center[data-mobile-detail] .hr-plugin-detail { display: block; }

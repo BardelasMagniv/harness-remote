@@ -9,6 +9,7 @@ import {
 import { Capacitor } from "@capacitor/core"
 import {
   activeSkin,
+  APP_PREFERENCES_CHANGED_EVENT,
   isSkinPreference,
   isThemePreference,
   loadLanguage,
@@ -86,9 +87,11 @@ import "../conversation-control-plane.css"
 import "../machine-manager-health.css"
 import { AboutSection, SkinGalleryModal } from "./about-section"
 import { SKINS } from "../skins"
-import { LkBackIcon, LkChatShell, LkSheet, lkCanOpenInTeam, type LkDetail, type LkTab } from "../lk/chat-shell"
+import { LkBackIcon, LkChatShell, LkSheet, type LkDetail, type LkTab } from "../lk/chat-shell"
 import { LkStatus, rememberLkMachine, type LkChatGroup, type LkChatListOptions } from "../lk/chat-list-view"
 import { chatTitle, LK_CHAT_TITLES_CHANGED, loadPromptTitles, UNTITLED_CHAT } from "../lk/chat-list"
+import { LK_BACK_REQUEST, standupAgent, standupSessionId, type CompanyChat, type LkTheme, type StandupSession } from "../lk/unified"
+import { useCompanySummary } from "../lk/use-company-summary"
 
 /** The 2.x shell persisted its sidebar width and this one did not, so a large monitor got the same
  *  rail as a laptop. Its own key: the two shells have different rails and different defaults. */
@@ -634,7 +637,10 @@ function MobileSettingsPage({ onClose, onOpenPlugins, lk }: {
   lk?: { machines: ReactNode; plugins: ReactNode; showPlugins: boolean }
 }) {
   const [language, setLanguage] = useState<LanguageCode>(loadLanguage)
-  const [theme, setTheme] = useState<ThemePreference>(loadThemePreference)
+  const [theme, setTheme] = useState<ThemePreference>(() => {
+    const preference = loadThemePreference()
+    return lk && preference === "system" ? "dark" : preference
+  })
   const [skin, setSkin] = useState<SkinPreference>(loadSkinPreference)
   const [recents, setRecents] = useState(loadRecentsEnabled)
   const [hideRules, setHideRules] = useState(loadHideRules)
@@ -769,17 +775,20 @@ function MobileSettingsPage({ onClose, onOpenPlugins, lk }: {
     persistThemePreference(value)
   }
 
+  const themeChoice = <label data-icon="theme"><strong>{t("settings.theme")}</strong><select value={theme} onChange={(event) => changeTheme(event.target.value)}>{!lk ? <option value="system">{t("settings.themeSystem")}</option> : null}<option value="light">{t("settings.themeLight")}</option><option value="dark">{t("settings.themeDark")}</option></select></label>
+
   return (
     <div className={lk ? "lk-settings" : "hr-session-settings-backdrop"} role="presentation" onMouseDown={lk ? undefined : onClose}>
       <section className="hr-mobile-settings-page hr-session-settings-page" role={lk ? undefined : "dialog"} aria-modal={lk ? undefined : true} aria-label={t("nav.settings")} ref={pageRef} onMouseDown={(event) => event.stopPropagation()}>
         <header>
-          {lk ? <><button type="button" className="lk-icon" onClick={onClose} aria-label="Back"><LkBackIcon /></button><h2>Settings</h2></> : <>
+          {lk ? <><button type="button" className="lk-icon" onClick={onClose} aria-label="Back"><LkBackIcon /></button><h2>App settings</h2></> : <>
             <div><span>Harness Remote</span><h2>{t("nav.settings")}</h2></div>
             <button type="button" onClick={onClose} aria-label={t("action.close")}>×</button>
           </>}
         </header>
         <div className="hr-mobile-settings-body">
           {lk ? <>
+            <div className="hr-mobile-settings-group"><span>Appearance</span>{themeChoice}</div>
             {lk.machines}
             <NotificationSettingsGroup t={t} />
             <section className="lk-plugins-inline" aria-label="Plugins" ref={pluginsRef}>{lk.plugins}</section>
@@ -787,7 +796,7 @@ function MobileSettingsPage({ onClose, onOpenPlugins, lk }: {
           </> : null}
           <div className="hr-mobile-settings-group">
             <span>{t("sf.interface")}</span>
-            <label data-icon="theme"><strong>{t("settings.theme")}</strong><select value={theme} onChange={(event) => changeTheme(event.target.value)}><option value="system">{t("settings.themeSystem")}</option><option value="light">{t("settings.themeLight")}</option><option value="dark">{t("settings.themeDark")}</option></select></label>
+            {!lk ? themeChoice : null}
             <button type="button" className="hr-settings-row-button" data-icon="skin" onClick={() => setSkinGalleryOpen(true)}>
               <strong>{t("settings.skin")}</strong>
               <span>{t(SKINS.find((option) => option.id === skin)?.nameKey ?? "settings.skinClassic")} ›</span>
@@ -996,8 +1005,28 @@ function NativeSessionsWorkspace({
   const [reconnectingStreams, setReconnectingStreams] = useState<Record<string, boolean>>({})
   const [selected, setSelected] = useState<NativeSessionSurfaceTarget | null>(null)
   const [lkTab, setLkTab] = useState<LkTab>("chats")
-  const [lkTeamPin, setLkTeamPin] = useState<string | null>(null)
-  const [lkTeamRequest, setLkTeamRequest] = useState<{ sessionId: string } | null>(null)
+  const [lkTeamFocus, setLkTeamFocus] = useState<StandupSession | null>(null)
+  const [lkTeamRequest, setLkTeamRequest] = useState<StandupSession | null>(null)
+  const [lkAgentChat, setLkAgentChat] = useState<{ section: string; title: string } | null>(null)
+  const [lkTheme, setLkTheme] = useState<LkTheme>(() => loadThemePreference() === "light" ? "light" : "dark")
+  const { summary, state: summaryState } = useCompanySummary(lkShell)
+  const workingCompanyRefs = useMemo(() => new Set(summary?.agents.filter(({ status }) => status === "running").map(({ chatRef }) => chatRef)), [summary])
+  const companyChats = useMemo<CompanyChat[]>(() => {
+    if (!summary) return []
+    const listed = new Map(summary.chats.map((chat) => [chat.agentRef, chat]))
+    for (const agent of summary.agents) {
+      if (!listed.has(agent.chatRef)) listed.set(agent.chatRef, {
+        agentRef: agent.chatRef, agentName: agent.name, title: agent.name, updatedAt: agent.lastActiveAt, unread: false
+      })
+    }
+    return [...listed.values()]
+  }, [summary])
+  useEffect(() => {
+    if (!lkShell) return
+    const update = () => setLkTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark")
+    window.addEventListener(APP_PREFERENCES_CHANGED_EVENT, update)
+    return () => window.removeEventListener(APP_PREFERENCES_CHANGED_EVENT, update)
+  }, [lkShell])
   const [lkTeamError, setLkTeamError] = useState("")
   const [lkGroups, setLkGroups] = useState<LkChatGroup[]>([])
   const [lkPromptTitles, setLkPromptTitles] = useState(() => lkShell ? loadPromptTitles() : new Map<string, string>())
@@ -1416,6 +1445,7 @@ function NativeSessionsWorkspace({
       const runtime = runtimesRef.current.find(({ snapshot }) => snapshot?.machine.id === target.machineID)
       if (runtime) rememberLkMachine(runtime.machine.id)
       setLkTab("chats")
+      setLkAgentChat(null)
       setLkTeamRequest(null)
       setLkTeamError("")
       setLkMenu(false)
@@ -1427,15 +1457,25 @@ function NativeSessionsWorkspace({
     }
   }, [lkShell, onCloseSettings])
   const focusLkComposer = useCallback(() => setLkFocusComposer(true), [])
+  const openCompanyChat = useCallback((agentRef: string) => {
+    const companyChat = companyChats.find((chat) => chat.agentRef === agentRef)
+    if (!companyChat) return
+    onCloseSettings?.()
+    setLkTab("chats")
+    setMobileDetailOpen(false)
+    setLkTeamRequest(null)
+    setLkAgentChat({ section: `chats/${companyChat.agentRef}`, title: companyChat.agentName })
+  }, [companyChats, onCloseSettings])
   const lkList = useMemo<LkChatListOptions | undefined>(() => lkShell ? {
-    onSettings: onManageSettings,
+    onSettings: () => { setLkTab("home"); onManageSettings() },
     onRefresh: requestRefresh,
     onGroups: setLkGroups,
     onTeamError: setLkTeamError,
     teamRequest: lkTeamRequest,
     onCreated: focusLkComposer,
-    promptTitles: lkPromptTitles
-  } : undefined, [lkShell, lkTeamRequest, onManageSettings, requestRefresh, focusLkComposer, lkPromptTitles])
+    promptTitles: lkPromptTitles,
+    companyChats, workingCompanyRefs, onOpenCompanyChat: openCompanyChat
+  } : undefined, [lkShell, lkTeamRequest, onManageSettings, requestRefresh, focusLkComposer, lkPromptTitles, companyChats, workingCompanyRefs, openCompanyChat])
 
   const markSessionDeleting = useCallback((key: string) => {
     setDeletingSessionKeys((current) => {
@@ -1646,16 +1686,27 @@ function NativeSessionsWorkspace({
       onTabChange={(tab) => {
         onCloseSettings?.()
         setLkTab(tab)
-        if (tab === "team") setLkTeamPin(null)
+        setLkTeamFocus(null)
+        setLkAgentChat(null)
         if (tab === "chats") backToChats()
       }}
       chatOpen={chatOnScreen}
-      needsCount={lkGroups.filter((group) => !group.neverUsed && group.status === "needs").length}
-      teamPin={lkTeamPin}
-      onTeamOpenChat={(sessionId) => {
+      waiting={lkGroups.filter((group) => !group.neverUsed && group.status === "needs").map((group) => ({
+        key: group.key, title: group.title, open: () => group.open(group.title)
+      }))}
+      teamFocus={lkTeamFocus}
+      summary={summary}
+      summaryState={summaryState}
+      companyChat={lkAgentChat}
+      onOpenAgent={openCompanyChat}
+      onCloseAgent={() => setLkAgentChat(null)}
+      theme={lkTheme}
+      onOpenSettings={onManageSettings}
+      onTeamOpenChat={(session) => {
         backToChats()
+        setLkAgentChat(null)
         setLkTeamError("")
-        setLkTeamRequest({ sessionId })
+        setLkTeamRequest(session)
         setLkTab("chats")
       }}
       list={<>{lkTeamError ? <p className="lk-inline-error" role="alert">{lkTeamError}</p> : null}{sessionHome}</>}
@@ -1688,9 +1739,9 @@ function NativeSessionsWorkspace({
             <button type="button" onClick={() => { setLkMenu(false); setLkDetail("continue") }}>Continue on another machine</button>
             <button type="button" onClick={() => { setLkMenu(false); setLkDetail("lineage") }}>Handoff &amp; lineage details</button>
             <button type="button" onClick={() => { setLkMenu(false); setLkDetail("outcome") }}>Outcome</button>
-            {lkCanOpenInTeam(target.backend, target.sessionID) ? <button type="button" onClick={() => {
+            {standupAgent(target.backend) && standupSessionId(target.sessionID) ? <button type="button" onClick={() => {
               backToChats()
-              setLkTeamPin(target.sessionID)
+              if (standupAgent(target.backend)) setLkTeamFocus({ sessionId: target.sessionID, agent: target.backend })
               setLkTab("team")
             }}>Open in Team</button> : null}
             {alternates.map((alternate) => <button type="button" key={alternate.routeKey} onClick={() => alternate.open(target.title)}>Open via other account <small>{alternate.machine}</small></button>)}
@@ -1987,8 +2038,7 @@ export function StandaloneUniversalWorkspace({
         if (settingsOpen) { setSettingsOpen(false); return }
         const back = document.querySelector<HTMLButtonElement>("[data-lk-back]")
         if (back?.getClientRects().length) { back.click(); return }
-        const chats = document.querySelector<HTMLButtonElement>(".lk-shell:not([data-lk-tab='chats']) [data-lk-chats]")
-        if (chats) { chats.click(); return }
+        if (!window.dispatchEvent(new Event(LK_BACK_REQUEST, { cancelable: true }))) return
         void CapacitorApp.exitApp()
         return
       }
