@@ -15,6 +15,7 @@ import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
+import android.util.Log;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -35,20 +36,25 @@ import java.util.UUID;
     @Permission(alias = "mic", strings = { Manifest.permission.RECORD_AUDIO })
 })
 public final class LkVoicePlugin extends Plugin {
+    private static final String TAG = "LkVoice";
     private static final String OFFLINE_UNAVAILABLE = "OFFLINE_RECOGNITION_UNAVAILABLE";
+    private static final long DICTATION_LEASE_MS = 6_000;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private boolean foreground;
     private SpeechRecognizer recognition;
     private PluginCall dictation;
     private String recordingId;
-    private boolean ending;
-    private boolean handsFreeRecording;
+    private SpeechRecognizer offlineSetup;
+    private PluginCall offlinePreparation;
     private TextToSpeech speaker;
     private PluginCall pendingSpeech;
     private PluginCall activeSpeech;
     private String speechId;
     private String finalUtterance;
     private boolean speechReady;
-    private final Runnable dictationDeadline = () -> finish("", handsFreeRecording ? null : "No speech was recognized.");
+    private final Runnable dictationDeadline = () -> finishDictation(null, "Android did not finish listening. Restart Live voice to try again.", null, false);
+    private final Runnable dictationLease = () -> finishDictation(null, "Live voice stopped listening. Restart the call to try again.", null, false);
+    private final Runnable setupDeadline = () -> finishOfflineSetup(null, "The language download did not finish. Check Android speech settings.");
 
     @PluginMethod
     public void microphone(PluginCall call) {
@@ -65,150 +71,179 @@ public final class LkVoicePlugin extends Plugin {
     @PluginMethod
     public void prepareOfflineLanguage(PluginCall call) {
         main.post(() -> {
+            if (!foreground) { call.reject("Open LK Chats to prepare offline speech."); return; }
+            if (offlineSetup != null) { call.reject("An offline language is already being prepared."); return; }
             if (Build.VERSION.SDK_INT < 33 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(getContext())) {
                 call.reject("Download the offline speech language in Android settings."); return;
             }
-            final SpeechRecognizer setup = SpeechRecognizer.createOnDeviceSpeechRecognizer(getContext());
+            offlinePreparation = call;
             final String language = language(call);
             final Intent intent = recognitionIntent(language);
-            final Runnable timeout = () -> { setup.destroy(); call.reject("The language download did not finish. Check Android speech settings."); };
-            main.postDelayed(timeout, 60_000);
-            final java.util.function.Consumer<String> resolveSetup = (status) -> {
-                main.removeCallbacks(timeout);
-                setup.destroy();
-                call.resolve(new JSObject().put("status", status));
-            };
-            final java.util.function.IntConsumer failSetup = (error) -> {
-                main.removeCallbacks(timeout);
-                setup.destroy();
-                call.reject(error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
-                    ? "Android does not offer this language offline on this device."
-                    : "Android did not confirm the offline language download. Check Android speech settings.");
-            };
-            setup.checkRecognitionSupport(intent, getContext().getMainExecutor(), new RecognitionSupportCallback() {
-                @Override public void onSupportResult(RecognitionSupport support) {
-                    if (support.getInstalledOnDeviceLanguages().stream().anyMatch(language::equalsIgnoreCase)) {
-                        resolveSetup.accept("ready");
-                    } else {
-                        download();
+            try {
+                final SpeechRecognizer setup = SpeechRecognizer.createOnDeviceSpeechRecognizer(getContext());
+                offlineSetup = setup;
+                main.postDelayed(setupDeadline, 60_000);
+                setup.checkRecognitionSupport(intent, getContext().getMainExecutor(), new RecognitionSupportCallback() {
+                    @Override public void onSupportResult(RecognitionSupport support) {
+                        if (offlineSetup != setup) return;
+                        if (support.getInstalledOnDeviceLanguages().stream().anyMatch(language::equalsIgnoreCase)) {
+                            finishOfflineSetup("ready", null);
+                        } else download();
                     }
-                }
-                @Override public void onError(int error) {
-                    if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED) failSetup.accept(error);
-                    else download();
-                }
-                private void download() {
-                    if (Build.VERSION.SDK_INT >= 34) {
-                        setup.triggerModelDownload(intent, getContext().getMainExecutor(), new ModelDownloadListener() {
-                            @Override public void onSuccess() { resolveSetup.accept("ready"); }
-                            @Override public void onProgress(int percent) {}
-                            @Override public void onScheduled() { resolveSetup.accept("scheduled"); }
-                            @Override public void onError(int error) {
-                                if (error == SpeechRecognizer.ERROR_CANNOT_LISTEN_TO_DOWNLOAD_EVENTS) {
-                                    setup.triggerModelDownload(intent);
-                                    resolveSetup.accept("scheduled");
-                                } else failSetup.accept(error);
-                            }
-                        });
-                    } else {
+                    @Override public void onError(int error) {
+                        if (offlineSetup != setup) return;
+                        if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED) {
+                            finishOfflineSetup(null, "Android does not offer this language offline on this device.");
+                        } else download();
+                    }
+                    private void download() {
+                        if (Build.VERSION.SDK_INT >= 34) {
+                            setup.triggerModelDownload(intent, getContext().getMainExecutor(), new ModelDownloadListener() {
+                                @Override public void onSuccess() {
+                                    if (offlineSetup == setup) finishOfflineSetup("ready", null);
+                                }
+                                @Override public void onProgress(int percent) {}
+                                @Override public void onScheduled() {
+                                    if (offlineSetup == setup) finishOfflineSetup("scheduled", null);
+                                }
+                                @Override public void onError(int error) {
+                                    if (offlineSetup != setup) return;
+                                    if (error == SpeechRecognizer.ERROR_CANNOT_LISTEN_TO_DOWNLOAD_EVENTS) {
+                                        schedule();
+                                    } else finishOfflineSetup(null, error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
+                                        ? "Android does not offer this language offline on this device."
+                                        : "Android did not confirm the offline language download. Check Android speech settings.");
+                                }
+                            });
+                        } else schedule();
+                    }
+                    private void schedule() {
                         setup.triggerModelDownload(intent);
-                        resolveSetup.accept("scheduled");
+                        finishOfflineSetup("scheduled", null);
                     }
-                }
-            });
+                });
+            } catch (RuntimeException error) {
+                finishOfflineSetup(null, "Android could not prepare offline speech. Check Android speech settings.");
+            }
         });
+    }
+
+    private void finishOfflineSetup(String status, String error) {
+        main.removeCallbacks(setupDeadline);
+        final PluginCall call = offlinePreparation;
+        final SpeechRecognizer setup = offlineSetup;
+        offlinePreparation = null;
+        offlineSetup = null;
+        cancelAndDestroy(setup);
+        if (call == null) return;
+        if (error != null) call.reject(error);
+        else call.resolve(new JSObject().put("status", status));
     }
 
     @PluginMethod
     public void dictate(PluginCall call) {
         final String id = call.getString("id");
-        final boolean handsFree = Boolean.TRUE.equals(call.getBoolean("handsFree"));
         if (id == null || id.isEmpty()) { call.reject("Missing recording identifier."); return; }
         main.post(() -> {
+            if (!foreground) { call.reject("Open LK Chats to use Live voice."); return; }
             if (getPermissionState("mic") != PermissionState.GRANTED) { call.reject("Microphone permission is denied."); return; }
-            if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(getContext())) {
+            if (dictation != null) { call.reject("Another dictation is active."); return; }
+            if (!id.equals(recordingId)) releaseRecognizer();
+            if (recognition == null && (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(getContext()))) {
                 call.reject("On-device recognition is unavailable.", OFFLINE_UNAVAILABLE); return;
             }
-            if (dictation != null) { call.reject("Another dictation is active."); return; }
             dictation = call;
             recordingId = id;
-            handsFreeRecording = handsFree;
             try {
-                final SpeechRecognizer current = SpeechRecognizer.createOnDeviceSpeechRecognizer(getContext());
-                recognition = current;
-                current.setRecognitionListener(new RecognitionListener() {
-                    @Override public void onReadyForSpeech(Bundle params) {}
-                    @Override public void onBeginningOfSpeech() {}
-                    @Override public void onRmsChanged(float rmsdB) {}
-                    @Override public void onBufferReceived(byte[] buffer) {}
-                    @Override public void onEndOfSpeech() {}
-                    @Override public void onPartialResults(Bundle results) {}
-                    @Override public void onEvent(int eventType, Bundle params) {}
-                    @Override public void onError(int error) {
-                        if (recognition != current) return;
-                        if (handsFree && (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) {
-                            finish("", null);
-                            return;
-                        }
-                        if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
-                            finish(null, "This speech language is not available offline.", OFFLINE_UNAVAILABLE);
-                            return;
-                        }
-                        finish(null, error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ? "Microphone permission is denied."
-                            : error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-                                ? "No speech was recognized." : "Android could not recognize audio. Try again.");
-                    }
-                    @Override public void onResults(Bundle results) {
-                        if (recognition != current) return;
-                        final ArrayList<String> values = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                        final String text = values == null || values.isEmpty() ? "" : values.get(0);
-                        finish(text, null);
-                    }
-                });
-                final Intent intent = recognitionIntent(language(call));
-                intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-                if (handsFree) {
-                    intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L);
-                    intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L);
-                }
-                current.startListening(intent);
+                if (recognition == null) createRecognizer();
+                recognition.startListening(recognitionIntent(language(call))
+                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                    .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+                    .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L));
+                renewLease();
                 main.postDelayed(dictationDeadline, 65_000);
-            } catch (RuntimeException e) { finish(null, "Android could not start on-device dictation.", OFFLINE_UNAVAILABLE); }
+            } catch (RuntimeException error) {
+                finishDictation(null, "Android could not start on-device dictation.", OFFLINE_UNAVAILABLE, false);
+            }
+        });
+    }
+
+    private void createRecognizer() {
+        final SpeechRecognizer current = SpeechRecognizer.createOnDeviceSpeechRecognizer(getContext());
+        recognition = current;
+        current.setRecognitionListener(new RecognitionListener() {
+            @Override public void onReadyForSpeech(Bundle params) {}
+            @Override public void onBeginningOfSpeech() {}
+            @Override public void onRmsChanged(float rmsdB) {}
+            @Override public void onBufferReceived(byte[] buffer) {}
+            @Override public void onEndOfSpeech() {}
+            @Override public void onPartialResults(Bundle results) {}
+            @Override public void onEvent(int eventType, Bundle params) {}
+            @Override public void onError(int error) {
+                if (recognition != current || dictation == null) return;
+                if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                    finishDictation("", null, null, true);
+                } else if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
+                    finishDictation(null, "This speech language is not available offline.", OFFLINE_UNAVAILABLE, false);
+                } else {
+                    finishDictation(null, error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ? "Microphone permission is denied."
+                        : "Android could not recognize audio. Try again.", null, false);
+                }
+            }
+            @Override public void onResults(Bundle results) {
+                if (recognition != current || dictation == null) return;
+                final ArrayList<String> values = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                finishDictation(values == null || values.isEmpty() ? "" : values.get(0), null, null, true);
+            }
         });
     }
 
     @PluginMethod
     public void endDictation(PluginCall call) {
         main.post(() -> {
-            if (recognition != null && recordingId.equals(call.getString("id"))) {
-                if (Boolean.TRUE.equals(call.getBoolean("cancel"))) finish("", null);
-                else if (!ending) {
-                    ending = true;
-                    recognition.stopListening();
-                    main.removeCallbacks(dictationDeadline);
-                    main.postDelayed(dictationDeadline, 8_000);
-                }
-            }
+            if (recordingId != null && recordingId.equals(call.getString("id"))) finishDictation("", null, null, false);
             call.resolve();
         });
     }
 
-    private void finish(String text, String error) {
-        finish(text, error, null);
+    @PluginMethod
+    public void renewDictation(PluginCall call) {
+        main.post(() -> {
+            if (recordingId != null && recordingId.equals(call.getString("id"))) renewLease();
+            call.resolve();
+        });
     }
 
-    private void finish(String text, String error, String code) {
+    private void renewLease() {
+        main.removeCallbacks(dictationLease);
+        main.postDelayed(dictationLease, DICTATION_LEASE_MS);
+    }
+
+    private void finishDictation(String text, String error, String code, boolean reuseRecognizer) {
         main.removeCallbacks(dictationDeadline);
         final PluginCall call = dictation;
-        final SpeechRecognizer current = recognition;
-        recognition = null;
         dictation = null;
-        recordingId = null;
-        ending = false;
-        if (current != null) current.destroy();
+        // Android permits another start only after onResults/onError; all other exits cancel.
+        if (!reuseRecognizer) releaseRecognizer();
         if (call == null) return;
         if (error != null) call.reject(error, code);
         else call.resolve(new JSObject().put("text", text == null ? "" : text));
+    }
+
+    private void releaseRecognizer() {
+        main.removeCallbacks(dictationLease);
+        final SpeechRecognizer current = recognition;
+        recognition = null;
+        recordingId = null;
+        cancelAndDestroy(current);
+    }
+
+    private static void cancelAndDestroy(SpeechRecognizer recognizer) {
+        if (recognizer == null) return;
+        try { recognizer.cancel(); }
+        catch (RuntimeException error) { Log.w(TAG, "Could not cancel speech recognition", error); }
+        try { recognizer.destroy(); }
+        catch (RuntimeException error) { Log.w(TAG, "Could not destroy speech recognizer", error); }
     }
 
     private String language(PluginCall call) {
@@ -225,6 +260,7 @@ public final class LkVoicePlugin extends Plugin {
     @PluginMethod
     public void speak(PluginCall call) {
         main.post(() -> {
+            if (!foreground) { call.reject("Open LK Chats to read replies aloud."); return; }
             if (pendingSpeech != null) pendingSpeech.reject("Speech was replaced.");
             pendingSpeech = call;
             if (speechReady) speakPending();
@@ -307,17 +343,22 @@ public final class LkVoicePlugin extends Plugin {
         finishSpeech(null);
     }
 
-    @Override protected void handleOnPause() {
-        main.post(() -> { finish("", null); stopSpeech(); });
+    private void stopVoice() {
+        foreground = false;
+        finishDictation("", null, null, false);
+        finishOfflineSetup(null, "Reopen LK Chats to check the offline language.");
+        stopSpeech();
     }
 
+    // Capacitor dispatches these on the activity's main thread.
+    @Override protected void handleOnResume() { foreground = true; }
+    @Override protected void handleOnPause() { stopVoice(); }
+    @Override protected void handleOnStop() { stopVoice(); }
+
     @Override protected void handleOnDestroy() {
-        main.post(() -> {
-            finish("", null);
-            stopSpeech();
-            if (speaker != null) speaker.shutdown();
-            speaker = null;
-            speechReady = false;
-        });
+        stopVoice();
+        if (speaker != null) speaker.shutdown();
+        speaker = null;
+        speechReady = false;
     }
 }

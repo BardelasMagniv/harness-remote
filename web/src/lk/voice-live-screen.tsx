@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import { useDialogDismiss } from "../useDialogDismiss"
 import { VoiceIcon } from "./voice-controls"
 import { createLiveListener, speakReply, stopReplySpeech, stopWhenUserSpeaks, type VoiceLanguage } from "./voice-device"
@@ -29,19 +29,28 @@ export function LiveVoiceScreen({ title, close, language, send }: LkLiveOptions 
   const [captions, setCaptions] = useState<Caption[]>([])
   useDialogDismiss(dialog, close)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const call = new AbortController()
-    const listen = createLiveListener()
+    const listener = createLiveListener()
     let lastPlayback = ""
     function append(role: Caption["role"], text: string) {
       setCaptions((items) => [...items.slice(-19), { role, text }])
     }
     const level = (value: number) => wave.current?.style.setProperty("--lk-wave", String(value))
-    const closePage = () => { call.abort(); capture.current?.abort(); stopReplySpeech(); actions.current.close() }
+    const stopCall = () => {
+      if (call.signal.aborted) return
+      call.abort()
+      capture.current?.abort()
+      listener.close()
+      stopReplySpeech()
+      resume.current?.()
+    }
+    const closePage = () => { stopCall(); actions.current.close() }
     const closeHidden = () => { if (document.hidden) closePage() }
     document.addEventListener("visibilitychange", closeHidden)
     window.addEventListener("pagehide", closePage)
     stopReplySpeech()
+    closeHidden()
     async function run() {
       while (!call.signal.aborted) {
         setPhase("listening")
@@ -49,7 +58,7 @@ export function LiveVoiceScreen({ title, close, language, send }: LkLiveOptions 
           const { promise, resolve } = Promise.withResolvers<void>()
           resume.current = resolve
           await promise
-          resume.current = null
+          if (resume.current === resolve) resume.current = null
           if (call.signal.aborted) return
         }
         const hearing = new AbortController()
@@ -57,11 +66,11 @@ export function LiveVoiceScreen({ title, close, language, send }: LkLiveOptions 
         const signal = AbortSignal.any([call.signal, hearing.signal])
         let text = ""
         try {
-          text = (await listen(actions.current.language, signal, level)).trim()
+          text = (await listener.listen(actions.current.language, signal, level)).trim()
         } catch (reason) {
           if (!signal.aborted) throw reason
         } finally {
-          capture.current = null
+          if (capture.current === hearing) capture.current = null
           hearing.abort()
         }
         if (signal.aborted && call.signal.aborted) return
@@ -79,21 +88,25 @@ export function LiveVoiceScreen({ title, close, language, send }: LkLiveOptions 
         capture.current = monitor
         if (!mutedRef.current) void stopWhenUserSpeaks(AbortSignal.any([call.signal, monitor.signal]), level).catch(() => undefined)
         try { await speakReply(reply) }
-        finally { monitor.abort(); capture.current = null; level(0) }
+        finally {
+          monitor.abort()
+          if (capture.current === monitor) {
+            capture.current = null
+            level(0)
+          }
+        }
       }
     }
     void run().catch((reason: unknown) => {
       if (call.signal.aborted) return
+      stopCall()
       setError(reason instanceof Error ? reason.message : "Live voice could not continue.")
       setPhase("ended")
     })
     return () => {
       document.removeEventListener("visibilitychange", closeHidden)
       window.removeEventListener("pagehide", closePage)
-      call.abort()
-      capture.current?.abort()
-      stopReplySpeech()
-      resume.current?.()
+      stopCall()
     }
   }, [])
 

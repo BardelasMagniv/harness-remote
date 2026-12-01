@@ -64,6 +64,7 @@ test('Android draft and Live use the private Whisper route when intended', async
   let rms = 0
   let time = 0
   let tick
+  let keepAlive
   let mediaStarts = 0
   class Recorder {
     static isTypeSupported(type) { return type === audio.type }
@@ -89,11 +90,16 @@ test('Android draft and Live use the private Whisper route when intended', async
     async close() { tick = undefined }
   })
   replace(globalThis, 'performance', { now: () => time })
-  replace(globalThis, 'setInterval', (callback) => { tick = callback; return 0 })
+  replace(globalThis, 'setInterval', (callback, delay) => {
+    if (delay === 2_000) { keepAlive = callback; return 1 }
+    tick = callback
+    return 0
+  })
+  replace(globalThis, 'clearInterval', (id) => { if (id === 1) keepAlive = undefined })
   replace(globalThis, 'Capacitor', {
-    PluginHeaders: [{ name: 'LkVoice', methods: ['microphone', 'dictate', 'endDictation'].map((name) => ({ name, rtype: 'promise' })) }],
-    async nativePromise(_plugin, method) {
-      nativeCalls.push(method)
+    PluginHeaders: [{ name: 'LkVoice', methods: ['microphone', 'dictate', 'endDictation', 'renewDictation'].map((name) => ({ name, rtype: 'promise' })) }],
+    async nativePromise(_plugin, method, input) {
+      nativeCalls.push([method, input])
       return method === 'dictate' ? offline() : undefined
     }
   })
@@ -109,7 +115,7 @@ test('Android draft and Live use the private Whisper route when intended', async
   assert.equal(fetch.mock.callCount(), 0)
   dictation.finish(false)
   assert.equal(await dictation.text, 'Whisper text')
-  assert.deepEqual(nativeCalls, ['microphone'])
+  assert.deepEqual(nativeCalls.map(([method]) => method), ['microphone'])
   assert.equal(stopped, true)
   assert.equal(fetch.mock.callCount(), 1)
   const [url, request] = fetch.mock.calls[0].arguments
@@ -119,9 +125,38 @@ test('Android draft and Live use the private Whisper route when intended', async
   assert.equal(request.body.size, audio.size)
 
   const signal = new AbortController().signal
-  const listen = createLiveListener()
+  const { listen, close } = createLiveListener()
   assert.equal(await listen('en-US', signal), 'On-device voice')
+  const firstId = nativeCalls.find(([method]) => method === 'dictate')[1].id
+  keepAlive()
+  await new Promise(setImmediate)
+  assert.deepEqual(nativeCalls.at(-1), ['renewDictation', { id: firstId }])
+  assert.equal(await listen('en-US', signal), 'On-device voice')
+  assert.equal(nativeCalls.at(-1)[1].id, firstId, 'reuse the recognizer after a completed turn')
   assert.equal(mediaStarts, 1)
+
+  const interrupted = new AbortController()
+  const pending = Promise.withResolvers()
+  offline = () => pending.promise
+  const interruptedTurn = listen('en-US', interrupted.signal)
+  await new Promise(setImmediate)
+  interrupted.abort()
+  pending.resolve({ text: 'Late transcription must not be sent' })
+  await assert.rejects(interruptedTurn, { name: 'AbortError' })
+  assert.deepEqual(nativeCalls.at(-1), ['endDictation', { id: firstId }])
+  assert.equal(keepAlive, undefined, 'mute stops the native lease')
+
+  offline = () => ({ text: 'On-device voice' })
+  assert.equal(await listen('en-US', signal), 'On-device voice')
+  const secondId = nativeCalls.at(-1)[1].id
+  assert.notEqual(secondId, firstId, 'unmute does not reuse a canceled recognizer')
+  close()
+  close()
+  await new Promise(setImmediate)
+  assert.deepEqual(nativeCalls.at(-1), ['endDictation', { id: secondId }])
+  assert.equal(nativeCalls.filter(([method]) => method === 'endDictation').length, 2, 'closing an idle call releases its recognizer exactly once')
+  assert.equal(keepAlive, undefined)
+
   offline = () => { throw Object.assign(new Error("Language unavailable"), { code: 'OFFLINE_RECOGNITION_UNAVAILABLE' }) }
   function pulse(timestamp, volume) { time = timestamp; rms = volume; tick() }
   for (const [index, language] of ['en-US', 'he-IL'].entries()) {
@@ -135,7 +170,8 @@ test('Android draft and Live use the private Whisper route when intended', async
     assert.equal(await turn, 'Whisper text')
     assert.equal(fetch.mock.calls[index + 1].arguments[0], 'https://ax42.tail833b45.ts.net:8447/v1/stt?lang=auto')
   }
-  assert.equal(nativeCalls.filter((call) => call === 'dictate').length, 2, 'do not retry a missing pack between turns')
+  assert.equal(nativeCalls.filter(([method]) => method === 'dictate').length, 5, 'do not retry a missing pack between turns')
+  assert.equal(keepAlive, undefined, 'Whisper fallback does not keep the on-device recognizer alive')
   const muted = new AbortController()
   const mutedTurn = listen('en-US', muted.signal)
   await new Promise(setImmediate)
@@ -143,6 +179,6 @@ test('Android draft and Live use the private Whisper route when intended', async
   assert.equal(await mutedTurn, '')
   assert.equal(fetch.mock.callCount(), 3, 'muting must discard the recording')
   offline = () => { throw new Error('Microphone permission is denied.') }
-  await assert.rejects(createLiveListener()('en-US', signal), /permission is denied/)
+  await assert.rejects(createLiveListener().listen('en-US', signal), /permission is denied/)
   assert.equal(fetch.mock.callCount(), 3, 'do not fall back on a permission error')
 })

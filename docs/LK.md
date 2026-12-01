@@ -115,5 +115,9 @@ of the call if the Android recognizer or language pack is unavailable. Whisper L
 pauses and automatically recognizes Hebrew or English. It does not use Google's network
 recognizer. Both platforms use a device voice for read-aloud. Live sends recognized text through
 the open OMP chat’s existing bridge. It does not use a separate agent or require a Codex sign-in.
+Leaving the chat or backgrounding the app ends the Live call and releases its microphone.
+Android reuses one recognizer across completed utterances and closes it on activity pause or
+stop. The native plug-in also releases the recognizer if the Live screen stops checking in
+for six seconds.
 
 [actions]: https://github.com/BardelasMagniv/harness-remote/actions

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { App as CapacitorApp } from "@capacitor/app"
 import { api } from "../api"
@@ -1691,6 +1691,10 @@ function NativeSessionsWorkspace({
   ) : null
 
   const chatOnScreen = mobileDetailOpen && lkTab === "chats"
+  const liveOnScreen = chatOnScreen && !settings && !selectedReadOnly && selected?.key === lkLiveKey
+  useLayoutEffect(() => {
+    if (lkLiveKey !== null && !liveOnScreen) closeLkLive()
+  }, [closeLkLive, lkLiveKey, liveOnScreen])
   const sessionHome = (
     <NativeSessionHome
       sources={runtimes}
@@ -1728,7 +1732,7 @@ function NativeSessionsWorkspace({
         modelRequest: lkModelRequest,
         focusComposer: lkFocusComposer,
         autoRead: lkAutoRead,
-        live: chatOnScreen && !settings && !selectedReadOnly && selected.key === lkLiveKey ? { title: selected.title, close: closeLkLive } : undefined,
+        live: liveOnScreen ? { title: selected.title, close: closeLkLive } : undefined,
         linkedHistory: <>
           {linkedHistory}
           <dl className="lk-session-facts">
@@ -2133,8 +2137,12 @@ export function StandaloneUniversalWorkspace({
     let handle: { remove: () => Promise<void> } | undefined
     void CapacitorApp.addListener("backButton", () => {
       if (lkShell) {
+        const back = document.querySelector<HTMLButtonElement>("[data-lk-back]")
+        if (document.querySelector("[data-lk-live-dismiss]") && back?.getClientRects().length) {
+          back.click()
+          return
+        }
         const controls = [
-          "[data-lk-live-dismiss]",
           "[data-machine-pairing-dialog] .uw-manager-close",
           ".hr-rules-modal header button",
           ".hr-session-action-panel [data-dismiss='session-actions']",
@@ -2148,7 +2156,6 @@ export function StandaloneUniversalWorkspace({
           if (button?.getClientRects().length) { button.click(); return }
         }
         if (settingsOpen) { setSettingsOpen(false); return }
-        const back = document.querySelector<HTMLButtonElement>("[data-lk-back]")
         if (back?.getClientRects().length) { back.click(); return }
         if (!window.dispatchEvent(new Event(LK_BACK_REQUEST, { cancelable: true }))) return
         void CapacitorApp.exitApp()

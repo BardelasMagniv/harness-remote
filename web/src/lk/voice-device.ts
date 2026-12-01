@@ -8,8 +8,9 @@ export type VoiceLanguage = "en-US" | "he-IL"
 const nativeVoice = registerPlugin<{
   microphone(): Promise<void>
   prepareOfflineLanguage(input: { language: VoiceLanguage }): Promise<{ status: "ready" | "scheduled" }>
-  dictate(input: { id: string; language: VoiceLanguage; handsFree: boolean }): Promise<{ text: string }>
-  endDictation(input: { id: string; cancel: boolean }): Promise<void>
+  dictate(input: { id: string; language: VoiceLanguage }): Promise<{ text: string }>
+  endDictation(input: { id: string }): Promise<void>
+  renewDictation(input: { id: string }): Promise<void>
   speak(input: { chunks: string[]; language: VoiceLanguage }): Promise<void>
   stopSpeaking(): Promise<void>
 }>("LkVoice")
@@ -68,6 +69,7 @@ export function stopReplySpeech() {
 export type Dictation = { finish: (cancel: boolean) => void; text: Promise<string> }
 
 async function requestMicrophone(signal: AbortSignal) {
+  signal.throwIfAborted()
   if (android) {
     await nativeVoice.microphone()
     signal.throwIfAborted()
@@ -82,24 +84,43 @@ export async function startDictation(language: VoiceLanguage, signal: AbortSigna
 /** Remember an unavailable pack only for this call; the next call can try offline again. */
 export function createLiveListener() {
   let useWhisper = !android
-  return async (language: VoiceLanguage, signal: AbortSignal, onLevel?: (level: number) => void): Promise<string> => {
+  let id: string | undefined
+  let heartbeat: number | undefined
+  const close = () => {
+    if (id === undefined) return
+    window.clearInterval(heartbeat)
+    const closing = id
+    id = undefined
+    void nativeVoice.endDictation({ id: closing }).catch(() => undefined)
+  }
+  const listen = async (language: VoiceLanguage, signal: AbortSignal, onLevel?: (level: number) => void): Promise<string> => {
     await requestMicrophone(signal)
+    signal.throwIfAborted()
     if (!useWhisper) {
-      const id = crypto.randomUUID()
-      const cancel = () => { void nativeVoice.endDictation({ id, cancel: true }).catch(() => undefined) }
-      signal.addEventListener("abort", cancel, { once: true })
+      if (id === undefined) {
+        const current = id = crypto.randomUUID()
+        // Keep the native lease only while this Live call still owns the recognizer.
+        heartbeat = window.setInterval(() => {
+          void nativeVoice.renewDictation({ id: current }).catch(() => undefined)
+        }, 2_000)
+      }
+      signal.addEventListener("abort", close, { once: true })
       try {
-        return (await nativeVoice.dictate({ id, language, handsFree: true })).text
+        const { text } = await nativeVoice.dictate({ id, language })
+        signal.throwIfAborted()
+        return text
       } catch (error) {
+        close()
         signal.throwIfAborted()
         if (!error || typeof error !== "object" || !("code" in error) || error.code !== "OFFLINE_RECOGNITION_UNAVAILABLE") throw error
         useWhisper = true
       } finally {
-        signal.removeEventListener("abort", cancel)
+        signal.removeEventListener("abort", close)
       }
     }
     return (await recordWhisper("auto", signal, true, onLevel)).text
   }
+  return { listen, close }
 }
 
 async function recordWhisper(language: VoiceLanguage | "auto", signal: AbortSignal, handsFree: boolean, onLevel?: (level: number) => void): Promise<Dictation> {
