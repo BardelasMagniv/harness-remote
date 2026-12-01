@@ -704,7 +704,7 @@ export function TaskDeskConversation({
   const hintLabel = composerBusy ? null : <small id="uw-composer-hint">{hint}</small>
 
   return (
-    <div className="uw-conversation-core">
+    <div className="uw-conversation-core" data-lk-awaiting-answer={compactComposer && Boolean(beforeComposer) || undefined}>
       <ConversationTranscript
         messages={messages}
         agentLabel={agentLabel}
@@ -728,6 +728,8 @@ export function TaskDeskConversation({
       />
 
       {beforeComposer}
+      {compactComposer && beforeComposer && showStop ? <button type="button" className="lk-secondary lk-attention-stop"
+        disabled={stopping} onClick={() => void onStop?.()}>{stopping ? "Stopping…" : "Stop"}</button> : null}
       <div className={`uw-composer-shell${composerBusy ? " busy" : ""}`} aria-busy={composerBusy || undefined}>
         {queuedPrompts.length || scheduledPrompts ? (
           <div className="uw-queued-prompts" aria-label="Queued and scheduled prompts">

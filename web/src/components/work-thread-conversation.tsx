@@ -1680,10 +1680,10 @@ ${current}` : text) : current)
         commands={commands}
         attachments={attachments}
         attachmentsSupported={attachmentsSupported}
-        beforeComposer={lk && hasAttention ? <div className="lk-chat-attention">{attentionCards}</div> : undefined}
+        beforeComposer={lk && hasAttention ? attentionCards : undefined}
         focusComposer={lk?.focusComposer}
         compactComposer={Boolean(lk)}
-        dictation={voiceEnabled ? <DictationControl language={dictationLanguage} disabled={!interactionEnabled}
+        dictation={voiceEnabled && !hasAttention ? <DictationControl language={dictationLanguage} disabled={!interactionEnabled}
           onText={(text) => setDraft((draft) => appendDictation(draft, text))} /> : undefined}
         queueSend={queueSend}
         steerSend={canSteerNow}

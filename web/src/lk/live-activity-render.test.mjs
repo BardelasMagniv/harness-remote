@@ -4,6 +4,12 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { TaskDeskMessageContent } from '../components/taskdesk-message-content.tsx'
 import { LkToolOutput } from './tool-output.ts'
 import { taskDeskLiveEvent } from '../taskdesk-live-events.ts'
+import { readFileSync } from 'node:fs'
+
+const conversation = readFileSync(new URL('../components/taskdesk-conversation.tsx', import.meta.url), 'utf8')
+const styles = readFileSync(new URL('./lk-chats.css', import.meta.url), 'utf8')
+assert.match(conversation, /data-lk-awaiting-answer=\{compactComposer && Boolean\(beforeComposer\) \|\| undefined\}/)
+assert.match(styles, /\[data-lk-awaiting-answer\]\s*>\s*\.uw-composer-shell\s*\{\s*display:\s*none\s*!important/)
 
 const source = { sessionID: 'chat', messageID: 'reply', partID: 'tool' }
 const parts = [
