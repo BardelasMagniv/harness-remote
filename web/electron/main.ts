@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, Menu, Notification, nativeImage, powerSaveBlocker, screen, session, shell, Tray, ipcMain, type IpcMainInvokeEvent } from "electron"
-import { readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -24,6 +24,11 @@ import type { DesktopAttentionNotification, DesktopCompletionNotification, Deskt
 import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, restoredBounds as calculateRestoredBounds } from "./window-state.js"
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const isDevelopment = !app.isPackaged
+const desktopIdentity = app.isPackaged
+  ? (JSON.parse(readFileSync(join(app.getAppPath(), "package.json"), "utf8")) as {
+      lkDesktopIdentity?: { appId: string; productName: string }
+    }).lkDesktopIdentity
+  : undefined
 // The main process is the one place the three desktops genuinely differ: the taskbar overlay is
 // Windows-only, and the menu and quit-on-last-window conventions are macOS's own.
 const isWindows = process.platform === "win32"
@@ -553,8 +558,8 @@ function installIPC(): void {
 }
 
 async function start(): Promise<void> {
-  app.setAppUserModelId("com.harnessremote.desktop")
-  app.setName("Harness Remote")
+  app.setAppUserModelId(desktopIdentity?.appId ?? "com.harnessremote.desktop")
+  app.setName(desktopIdentity?.productName ?? "Harness Remote")
   registry = new ProfileRegistry(profileFile())
   await registry.load()
   projectRoots = new ProjectRootsStore(projectRootsFile())
@@ -614,6 +619,12 @@ async function start(): Promise<void> {
       notification.show()
     })
   }
+}
+
+if (desktopIdentity) {
+  const userData = join(app.getPath("appData"), desktopIdentity.productName)
+  mkdirSync(userData, { recursive: true })
+  app.setPath("userData", userData)
 }
 
 // Closing the window now only hides it in the tray, so launching the app again must reopen that
