@@ -1048,19 +1048,28 @@ export class AcpService {
     if (pending?.length === 1) this.#askCalls.delete(sessionID)
     else pending?.shift()
     const id = `acp-${randomUUID()}`
-    this.#questions.set(id, { id, sessionID, directory: session.cwd, rpcID, callID: ask?.callID, ...form })
-    this.#emit("question.asked", sessionID)
+    const question = { id, sessionID, directory: session.cwd, rpcID, callID: ask?.callID, ...form, announceTimer: undefined }
+    this.#questions.set(id, question)
+    if (ask) this.#emit("question.asked", sessionID)
+    else {
+      // Normally the raw tool call is the next message. Avoid showing a form that changes
+      // layout while the user is entering answers. A standalone elicitation still becomes visible.
+      question.announceTimer = setTimeout(() => {
+        question.announceTimer = undefined
+        this.#emit("question.asked", sessionID)
+      }, 250)
+    }
   }
 
   questions(directory) {
     return [...this.#questions.values()]
-      .filter((question) => !directory || !question.directory || sameDirectory(question.directory, directory))
+      .filter((question) => !question.announceTimer && (!directory || !question.directory || sameDirectory(question.directory, directory)))
       .map(({ id, sessionID, questions, form }) => ({ id, sessionID, questions, form }))
   }
 
   replyQuestion(id, answers, directory) {
     const question = this.#questions.get(id)
-    if (!question || (directory && question.directory && !sameDirectory(question.directory, directory))) return false
+    if (!question || question.announceTimer || (directory && question.directory && !sameDirectory(question.directory, directory))) return false
     const result = answers === null ? { action: "decline" } : answerAcpQuestion(question.fields, answers)
     this.#acp.replyQuestion(question.rpcID, result)
     this.#questions.delete(id)
@@ -1072,10 +1081,13 @@ export class AcpService {
     for (const question of this.#questions.values()) {
       if (question.sessionID !== sessionID || question.callID) continue
       question.callID = callID
+      const unpublished = question.announceTimer !== undefined
+      clearTimeout(question.announceTimer)
+      question.announceTimer = undefined
       if (typeof html === "string") {
         question.form = { ...question.form, html }
-        this.#emit("question.asked", sessionID)
       }
+      if (unpublished || typeof html === "string") this.#emit("question.asked", sessionID)
       return
     }
     const ask = { callID, html }
@@ -1096,6 +1108,7 @@ export class AcpService {
     }
     for (const [id, question] of this.#questions) {
       if (question.sessionID !== sessionID || (callID && question.callID !== callID)) continue
+      clearTimeout(question.announceTimer)
       this.#questions.delete(id)
       if (cancel) {
         try { this.#acp.replyQuestion(question.rpcID, { action: "cancel" }) } catch {}

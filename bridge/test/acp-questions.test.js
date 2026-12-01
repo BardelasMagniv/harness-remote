@@ -38,7 +38,7 @@ test("omits all unanswered keys, even required fields, and preserves typed value
   assert.throws(() => answer([{ values: ["unknown"] }]), /Invalid question answer/)
 })
 
-test("associates the raw form with the same card when OMP announces it after elicitation", async () => {
+test("first publishes the rich card when the ask announcement follows elicitation", async () => {
   const replies = []
   const adapter = Object.assign(new EventEmitter(), {
     async start() {},
@@ -53,12 +53,12 @@ test("associates the raw form with the same card when OMP announces it after eli
     sessionId: params.sessionId, update: { ...fixture.toolCall, toolCallId }
   } })
   adapter.emit("question-request", { id: 4, params })
-  const [{ id }] = service.questions("/ask-test")
-  assert.equal(service.questions("/ask-test")[0].form.html, undefined)
+  assert.deepEqual(service.questions("/ask-test"), [])
+  assert.deepEqual(eventTypes, [])
   toolCall("call-partial")
-  assert.equal(service.questions("/ask-test")[0].id, id)
-  assert.equal(service.questions("/ask-test")[0].form.html, html)
-  assert.equal(eventTypes.filter((type) => type === "question.asked").length, 2)
+  const [{ id, form }] = service.questions("/ask-test")
+  assert.equal(form.html, html)
+  assert.deepEqual(eventTypes, ["question.asked"])
   toolCall("call-decline")
   adapter.emit("question-request", { id: 5, params })
   const [, second] = service.questions("/ask-test")
@@ -67,4 +67,23 @@ test("associates the raw form with the same card when OMP announces it after eli
   assert.equal(service.replyQuestion(second.id, null, "/ask-test"), true)
   assert.deepEqual(replies, [[4, { action: "accept", content: { tags: ["y"] } }], [5, { action: "decline" }]])
   assert.deepEqual(service.questions("/ask-test"), [])
+})
+
+test("publishes an elicitation without a tool announcement and enriches it if HTML arrives late", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const adapter = Object.assign(new EventEmitter(), {
+    async start() {},
+    async request() { return { sessionId: params.sessionId } }
+  })
+  const service = new AcpService(adapter)
+  await service.createSession({ directory: "/ask-test" })
+  adapter.emit("question-request", { id: 4, params })
+  assert.deepEqual(service.questions("/ask-test"), [])
+  t.mock.timers.tick(250)
+  const [fallback] = service.questions("/ask-test")
+  assert.equal(fallback.form.html, undefined)
+  adapter.emit("notification", { method: "session/update", params: { sessionId: params.sessionId, update: fixture.toolCall } })
+  const [rich] = service.questions("/ask-test")
+  assert.equal(rich.id, fallback.id)
+  assert.equal(rich.form.html, html)
 })

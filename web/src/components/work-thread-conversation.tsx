@@ -240,8 +240,11 @@ function runtimeSignature(conversation: ConversationRuntime): string {
   ])
 }
 
-function sameRequests(left: Array<{ id: string }>, right: Array<{ id: string }>): boolean {
-  return left.length === right.length && left.every((item, index) => item.id === right[index]?.id)
+function sameRequests<T extends { id: string }>(left: T[], right: T[], sameDetail?: (before: T, after: T) => boolean): boolean {
+  return left.length === right.length && left.every((item, index) => {
+    const next = right[index]
+    return next && item.id === next.id && (!sameDetail || sameDetail(item, next))
+  })
 }
 
 function useElapsedSeconds(startedAt?: string): number {
@@ -912,7 +915,8 @@ export function WorkThreadConversation({
       ])
       const scopedQuestions = nextQuestions.filter((request) => request.sessionID === session)
       const scopedPermissions = nextPermissions.filter((request) => request.sessionID === session)
-      setQuestions((current) => sameRequests(current, scopedQuestions) ? current : scopedQuestions)
+      setQuestions((current) => sameRequests(current, scopedQuestions, (before, after) => before.form?.html === after.form?.html)
+        ? current : scopedQuestions)
       setPermissions((current) => sameRequests(current, scopedPermissions) ? current : scopedPermissions)
     } finally {
       if (attentionInFlightRef.current === attentionStartedAt) attentionInFlightRef.current = 0
