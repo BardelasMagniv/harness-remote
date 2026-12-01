@@ -63,7 +63,13 @@ export function createAgentModelServer({ innerServer, config, daemon, taskStore,
       }
       const agentID = decodeURIComponent(modelMatch[1])
       const refresh = url.searchParams.get("refresh") === "1"
-      const discovery = daemon.listModels(agentID, { allowStale: true, refresh })
+      const providerID = url.searchParams.get("providerID")
+      const modelID = url.searchParams.get("modelID")
+      const discovery = daemon.listModels(agentID, {
+        allowStale: true,
+        refresh,
+        ...(providerID && modelID ? { model: { providerID, modelID } } : {})
+      })
       const settled = await settleWithin(discovery, modelWaitMs(url))
       if (!settled.settled) {
         // The discovery remains owned by the daemon/catalog and continues after this response. A

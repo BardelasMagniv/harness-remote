@@ -376,10 +376,13 @@ export class AcpAgentModelCatalog extends CachedCatalog {
     this.hiddenSessionIDs = new Set()
     this.phase = "idle"
     this.variantProbe = { total: 0, completed: 0, incomplete: false, lastError: null }
+    this.variantModelsProbed = new Set()
+    this.catalogOperation = Promise.resolve()
     this.cleanupError = null
     this.onAgentExit = (error) => {
       this.lastError = error instanceof Error ? error.message : String(error ?? "adapter exited")
       this.sessionID = undefined
+      this.sessionOptions = undefined
       this.phase = "stopped"
       this.clear()
     }
@@ -436,7 +439,8 @@ export class AcpAgentModelCatalog extends CachedCatalog {
     this.sessionID = created.sessionId
     this.hiddenSessionIDs.add(created.sessionId)
     await this.#saveState()
-    return modelConfigOptionFromSessionResponse(created)
+    this.sessionOptions = modelConfigOptionFromSessionResponse(created)
+    return this.sessionOptions
   }
 
   async #refreshOptions(deadline) {
@@ -452,12 +456,32 @@ export class AcpAgentModelCatalog extends CachedCatalog {
     return this.#newCatalogSession(deadline)
   }
 
-  async #probeVariants(configOptions, catalogDeadline) {
-    const baseModels = modelsFromConfigOptions(configOptions, this.agentID, this.excludedModelValuePrefixes, {
-      inlineVariantValues: this.inlineModelVariantValues,
-      providerOrder: this.modelProviderOrder,
-      providerLabels: this.modelProviderLabels
-    })
+  #variantOptions(base, options) {
+    const option = this.variantConfigIDs
+      .map((id) => options.find((item) => item?.id === id))
+      .find((item) => item && Array.isArray(item.options))
+    return (option?.options ?? [])
+      .filter((candidate) => typeof candidate?.value === "string" && candidate.value && candidate.disabled !== true)
+      .map((candidate) => ({
+        ...base,
+        variant: candidate.value,
+        variantName: candidate.name || candidate.value,
+        variantConfigId: option.id,
+        isDefault: false
+      }))
+  }
+
+  #modelKey(model) { return JSON.stringify([model.providerID, model.modelID]) }
+
+  #setCatalogModel(value, timeout) {
+    return this.agent.request("session/set_config_option", {
+      sessionId: this.sessionID,
+      configId: "model",
+      value
+    }, timeout)
+  }
+
+  async #probeVariants(baseModels, configOptions, catalogDeadline) {
     const modelOption = configOptions?.find((item) => item?.id === "model")
     if (!baseModels.length || !this.variantConfigIDs.length || !this.sessionID || !modelOption || !Array.isArray(modelOption.options)) {
       this.variantProbe = { total: 0, completed: 0, incomplete: false, lastError: null }
@@ -471,11 +495,8 @@ export class AcpAgentModelCatalog extends CachedCatalog {
       this.modelProviderOrder
     ).filter((candidate) => !candidate.variant && modelFromConfigCandidate(candidate, modelOption, this.agentID, this.modelProviderLabels))
     const originalModel = modelOption.currentValue
-    const ordered = [...candidates].sort((left, right) => {
-      if (left?.value === originalModel) return -1
-      if (right?.value === originalModel) return 1
-      return 0
-    })
+    const ordered = candidates.sort((left, right) =>
+      Number(right.value === originalModel) - Number(left.value === originalModel))
     const probeDeadline = Math.min(catalogDeadline, Date.now() + ACP_VARIANT_PROBE_BUDGET_MS)
     const variants = []
     let currentModel = originalModel
@@ -492,13 +513,12 @@ export class AcpAgentModelCatalog extends CachedCatalog {
           break
         }
         try {
-          const changed = await this.agent.request("session/set_config_option", {
-            sessionId: this.sessionID,
-            configId: "model",
-            value: rawModel.value
-          }, Math.max(1, Math.min(ACP_VARIANT_REQUEST_TIMEOUT_MS, remaining)))
+          const changed = await this.#setCatalogModel(rawModel.value, Math.min(ACP_VARIANT_REQUEST_TIMEOUT_MS, remaining))
           currentModel = rawModel.value
-          if (Array.isArray(changed?.configOptions)) effectiveOptions = changed.configOptions
+          // A reply without the newly selected model's options is not evidence: never copy
+          // the original model's reasoning controls onto another model.
+          if (!Array.isArray(changed?.configOptions)) throw new Error("ACP model switch did not return config options")
+          effectiveOptions = changed.configOptions
         } catch (error) {
           this.variantProbe.incomplete = true
           this.variantProbe.lastError = error instanceof Error ? error.message : String(error)
@@ -506,21 +526,8 @@ export class AcpAgentModelCatalog extends CachedCatalog {
           continue
         }
       }
-      const variantOption = this.variantConfigIDs
-        .map((id) => effectiveOptions?.find((item) => item?.id === id))
-        .find((option) => option && Array.isArray(option.options))
-      if (variantOption) {
-        for (const candidate of variantOption.options) {
-          if (typeof candidate?.value !== "string" || !candidate.value || candidate.disabled === true) continue
-          variants.push({
-            ...base,
-            variant: candidate.value,
-            variantName: candidate.name || candidate.value,
-            variantConfigId: variantOption.id,
-            isDefault: false
-          })
-        }
-      }
+      variants.push(...this.#variantOptions(base, effectiveOptions))
+      this.variantModelsProbed.add(this.#modelKey(base))
       this.variantProbe.completed += 1
     }
 
@@ -532,14 +539,10 @@ export class AcpAgentModelCatalog extends CachedCatalog {
     // succeeded and the technical Session is closed afterwards.
     if (typeof originalModel === "string" && originalModel && currentModel !== originalModel) {
       try {
-        await this.agent.request("session/set_config_option", {
-          sessionId: this.sessionID,
-          configId: "model",
-          value: originalModel
-        }, ACP_VARIANT_REQUEST_TIMEOUT_MS)
-        currentModel = originalModel
+        await this.#setCatalogModel(originalModel, ACP_VARIANT_REQUEST_TIMEOUT_MS)
       } catch (error) {
         this.variantProbe.lastError = error instanceof Error ? error.message : String(error)
+        this.sessionOptions = undefined
       }
     }
     return dedupeModels([...baseModels, ...variants])
@@ -549,6 +552,7 @@ export class AcpAgentModelCatalog extends CachedCatalog {
     this.lastAttemptAt = new Date().toISOString()
     const deadline = Date.now() + this.timeoutMs
     this.variantProbe = { total: 0, completed: 0, incomplete: false, lastError: null }
+    this.variantModelsProbed.clear()
     try {
       const options = await this.#refreshOptions(deadline)
       const baseModels = modelsFromConfigOptions(options, this.agentID, this.excludedModelValuePrefixes, {
@@ -560,7 +564,7 @@ export class AcpAgentModelCatalog extends CachedCatalog {
       this.phase = "probing-variants"
       // Base membership is the required result. Variant enrichment is bounded and may stop early;
       // a slow optional reasoning control must never make an otherwise valid catalog unusable.
-      const models = await this.#probeVariants(options, deadline)
+      const models = await this.#probeVariants(baseModels, options, deadline)
       this.phase = "ready"
       // Save the successful catalog snapshot before best-effort deletion of this prompt-less
       // technical Session. Cleanup failures are diagnostics and must not discard the snapshot.
@@ -571,6 +575,57 @@ export class AcpAgentModelCatalog extends CachedCatalog {
     } finally {
       if (this.releaseAfterRefresh) await this.agent.close?.()
       await this.#cleanupTechnicalSession()
+    }
+  }
+
+  // All mutations of the hidden catalog Session (including explicit refresh) share one queue.
+  // Concurrent model picks cannot read each other's controls or leave the test Session switched.
+  #queueCatalogOperation(run) {
+    const result = this.catalogOperation.then(run)
+    this.catalogOperation = result.then(() => {}, () => {})
+    return result
+  }
+
+  async #discoverModelVariants(model) {
+    const matching = () => this.cache.filter((item) => item.providerID === model.providerID && item.modelID === model.modelID)
+    const models = matching()
+    const base = models.find((item) => !item.variant)
+    const key = this.#modelKey(model)
+    if (!base || !this.variantProbe.incomplete || this.variantModelsProbed.has(key)) return this.result(models)
+
+    const deadline = Date.now() + this.timeoutMs
+    const opened = !this.sessionID || !this.sessionOptions
+    try {
+      const originalOptions = opened ? await this.#refreshOptions(deadline) : this.sessionOptions
+      const option = originalOptions?.find((item) => item?.id === "model")
+      const value = modelValueForSelection(base, option, this.agentID)
+      if (!value) return this.result(models)
+      const original = option.currentValue
+      let variants
+      try {
+        const options = original === value
+          ? originalOptions
+          : (await this.#setCatalogModel(value, ACP_VARIANT_REQUEST_TIMEOUT_MS))?.configOptions
+        if (!Array.isArray(options)) throw new Error("ACP model switch did not return config options")
+        variants = this.#variantOptions(base, options)
+      } finally {
+        if (original && original !== value) {
+          try {
+            await this.#setCatalogModel(original, ACP_VARIANT_REQUEST_TIMEOUT_MS)
+          } catch (error) {
+            this.variantProbe.lastError = error instanceof Error ? error.message : String(error)
+            this.sessionOptions = undefined
+          }
+        }
+      }
+      this.cache = dedupeModels([...this.cache, ...variants])
+      this.variantModelsProbed.add(key)
+      return this.result(matching())
+    } finally {
+      if (opened) {
+        if (this.releaseAfterRefresh) await this.agent.close?.()
+        await this.#cleanupTechnicalSession()
+      }
     }
   }
 
@@ -592,12 +647,17 @@ export class AcpAgentModelCatalog extends CachedCatalog {
     }
   }
 
-  async list({ allowStale = true, refresh = false } = {}) {
+  async list({ allowStale = true, refresh = false, model } = {}) {
+    if (model) {
+      await this.list({ allowStale: false, refresh })
+      return this.#queueCatalogOperation(() => this.#discoverModelVariants(model))
+    }
+    const result = (catalog) => this.variantProbe.incomplete ? { ...catalog, variantsOnDemand: true } : catalog
     // One fresh technical Session per adapter lifetime avoids stale cross-restart configOptions and
     // unbounded Session creation on ordinary picker opens. Explicit diagnostics may request refresh.
-    if (!refresh && this.cache.length) return this.result(this.cache, false)
+    if (!refresh && this.cache.length) return result(this.result(this.cache, false))
     if (!this.inFlight) {
-      const operation = this.#refreshCatalog()
+      const operation = this.#queueCatalogOperation(() => this.#refreshCatalog())
       let wrapped
       wrapped = operation.finally(() => {
         if (this.inFlight === wrapped) this.inFlight = null
@@ -605,15 +665,21 @@ export class AcpAgentModelCatalog extends CachedCatalog {
       this.inFlight = wrapped
     }
     try {
-      return await this.inFlight
+      return result(await this.inFlight)
     } catch (error) {
-      if (allowStale) return this.stale(error)
+      if (allowStale) return result(this.stale(error))
       this.lastError = error instanceof Error ? error.message : String(error)
       throw error
     }
   }
 
-  async resolve(model) { return this.resolveResult(await this.list({ allowStale: false }), model) }
+  async resolve(model) {
+    const catalog = await this.list({ allowStale: false })
+    if (model?.variant && catalog.variantsOnDemand && !catalog.models.some((item) => sameModel(item, model))) {
+      return this.resolveResult(await this.list({ model }), model)
+    }
+    return this.resolveResult(catalog, model)
+  }
   async validate(model) { await this.resolve(model) }
   diagnostics() {
     return {

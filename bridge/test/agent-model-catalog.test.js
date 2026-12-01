@@ -326,6 +326,63 @@ test("ACP variants are emitted only from model-specific config options advertise
   }
 })
 
+test("ACP discovers and resolves reasoning for a model beyond the eager probe budget", async (t) => {
+  const stateDirectory = await mkdtemp(path.join(tmpdir(), "harness-model-on-demand-"))
+  const original = "anthropic/claude-opus-5-5"
+  const sol = "openai-codex/gpt-6.2-sol"
+  const plain = "openai/plain"
+  let now = Date.now()
+  t.mock.method(Date, "now", () => now)
+  let current = original
+  const selected = []
+  const levels = ["off", "auto", "low", "medium", "high", "xhigh", "max"]
+  const options = () => [{
+    id: "model",
+    currentValue: current,
+    options: [original, "other/slow", sol, plain].map((value) => ({ value }))
+  }, ...(current === plain ? [] : [{
+    id: "thinking",
+    currentValue: "high",
+    options: (current === sol ? levels : ["high"]).map((value) => ({ value, name: value.toUpperCase() }))
+  }])]
+  const agent = new EventEmitter()
+  agent.start = async () => {}
+  agent.request = async (method, params) => {
+    if (method === "session/new") return { sessionId: "hidden-catalog", configOptions: options() }
+    assert.equal(method, "session/set_config_option")
+    assert.equal(params.sessionId, "hidden-catalog")
+    assert.equal(params.configId, "model")
+    current = params.value
+    selected.push(current)
+    if (current === "other/slow") now += 10_001
+    return { configOptions: options() }
+  }
+  const catalog = new AcpAgentModelCatalog({ agent, agentID: "omp", directory: "/repo", stateDirectory, variantConfigIDs: ["thinking"] })
+  try {
+    const initial = await catalog.list()
+    assert.equal(initial.models.some((model) => model.providerID === "openai-codex" && model.variant), false)
+    assert.equal(catalog.diagnostics().variantProbe.incomplete, true)
+    assert.equal(initial.variantsOnDemand, true)
+    const solModel = { providerID: "openai-codex", modelID: "gpt-6.2-sol" }
+    const plainModel = { providerID: "openai", modelID: "plain" }
+    const [result, nonReasoning, resolved] = await Promise.all([
+      catalog.list({ model: solModel }),
+      catalog.list({ model: plainModel }),
+      catalog.resolve({ ...solModel, variant: "max" })
+    ])
+    assert.deepEqual(result.models.map((model) => model.variant), [undefined, ...levels])
+    assert.deepEqual(resolved, result.models.at(-1))
+    assert.equal(resolved.variantConfigId, "thinking")
+    assert.equal(resolved.variantName, "MAX")
+    assert.deepEqual(nonReasoning.models.map((model) => model.variant), [undefined])
+    await catalog.list({ model: plainModel })
+    assert.deepEqual(selected, ["other/slow", original, sol, original, plain, original])
+    assert.equal(current, original)
+  } finally {
+    await rm(stateDirectory, { recursive: true, force: true })
+  }
+})
+
 test("ACP catalog invalidates its in-memory models and creates a fresh technical session when the adapter exits", async () => {
   const stateDirectory = await mkdtemp(path.join(tmpdir(), "harness-model-catalog-exit-"))
   try {
