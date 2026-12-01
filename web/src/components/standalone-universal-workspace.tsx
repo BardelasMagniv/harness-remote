@@ -89,9 +89,10 @@ import "../machine-manager-health.css"
 import { AboutSection, SkinGalleryModal } from "./about-section"
 import { SKINS } from "../skins"
 import { LkBackIcon, LkChatShell, LkSheet, type LkDetail, type LkTab } from "../lk/chat-shell"
-import { LkStatus, rememberLkMachine, type LkChatGroup, type LkChatListOptions } from "../lk/chat-list-view"
+import { LkStatus, type LkChatGroup, type LkChatListOptions } from "../lk/chat-list-view"
 import { chatTitle, LK_CHAT_TITLES_CHANGED, loadPromptTitles, UNTITLED_CHAT } from "../lk/chat-list"
-import { chatPinKey, partitionPinned, readChatPins, readLastChat, togglePin, writeChatPins, writeLastChat } from "../lk/chat-pins"
+import { chatPinKey, partitionPinned, readChatPins, togglePin, writeChatPins } from "../lk/chat-pins"
+import type { HomeChat } from "../lk/home-data"
 import { LK_BACK_REQUEST, LK_TEXT_SIZE_STORAGE, loadLkTextSize, standupAgent, standupSessionId, type CompanyChat, type LkTextSize, type LkTheme, type StandupSession } from "../lk/unified"
 import { useCompanySummary } from "../lk/use-company-summary"
 import { autoReadReplies, loadDictationLanguage, saveAutoReadReplies, saveDictationLanguage } from "../lk/voice-preferences"
@@ -816,8 +817,8 @@ function MobileSettingsPage({ onClose, onOpenPlugins, lk }: {
                 <button type="button" className="lk-secondary" disabled={voiceDownload.busy} onClick={() => {
                   setVoiceDownload({ busy: true, text: "Checking offline speech…" })
                   void prepareOfflineLanguage(dictationLanguage).then(({ status }) => {
-                    setVoiceDownload({ busy: false, text: status === "ready" ? "Offline dictation is ready." : "Android scheduled the download. Try dictation after it finishes." })
-                  }).catch((reason: unknown) => setVoiceDownload({ busy: false, text: reason instanceof Error ? reason.message : "Android could not prepare offline dictation." }))
+                    setVoiceDownload({ busy: false, text: status === "ready" ? "Offline Live speech is ready." : "Android scheduled the download. Try Live after it finishes." })
+                  }).catch((reason: unknown) => setVoiceDownload({ busy: false, text: reason instanceof Error ? reason.message : "Android could not prepare offline Live speech." }))
                 }}>Download offline speech</button>
                 {voiceDownload.text ? <small role="status">{voiceDownload.text}</small> : null}
               </> : null}
@@ -1042,14 +1043,12 @@ function NativeSessionsWorkspace({
   const [lkTeamRequest, setLkTeamRequest] = useState<StandupSession | null>(null)
   const [lkAgentChat, setLkAgentChat] = useState<{ section: string; title: string; key: string } | null>(null)
   const [lkPins, setLkPins] = useState(() => lkShell ? readChatPins() : [])
-  const [lkLastChat, setLkLastChat] = useState(() => lkShell ? readLastChat() : "")
-  const [lkHomeRequest, setLkHomeRequest] = useState<LkChatListOptions["homeRequest"]>(null)
+  const [lkHomeComposerSlot, setLkHomeComposerSlot] = useState<HTMLDivElement | null>(null)
   const toggleLkPin = useCallback((key: string) => setLkPins((pins) => togglePin(pins, key)), [])
   useEffect(() => { if (lkShell) writeChatPins(lkPins) }, [lkShell, lkPins])
-  const rememberLkChat = useCallback((key: string) => { setLkLastChat(key); writeLastChat(key) }, [])
   const [lkTheme, setLkTheme] = useState<LkTheme>(() => loadThemePreference() === "light" ? "light" : "dark")
   const [lkTextSize, setLkTextSize] = useState<LkTextSize>(loadLkTextSize)
-  const { summary, state: summaryState } = useCompanySummary(lkShell)
+  const { summary, state: summaryState } = useCompanySummary(lkShell, lkTab === "home" && !settings)
   const workingCompanyRefs = useMemo(() => new Set(summary?.agents.filter(({ status }) => status === "running").map(({ chatRef }) => chatRef)), [summary])
   const companyChats = useMemo<CompanyChat[]>(() => {
     if (!summary) return []
@@ -1097,9 +1096,6 @@ function NativeSessionsWorkspace({
   const [selectedLinks, setSelectedLinks] = useState<NativeSessionLink[]>([])
   const [lineageError, setLineageError] = useState<string | null>(null)
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false)
-  const selectedLkGroupKey = lkShell && selected && mobileDetailOpen && lkTab === "chats" && !lkAgentChat
-    ? lkGroups.find((chat) => chat.accounts.some((route) => route.routeKey === selected.key))?.key : undefined
-  useEffect(() => { if (selectedLkGroupKey) rememberLkChat(selectedLkGroupKey) }, [selectedLkGroupKey, rememberLkChat])
   // A native metadata mutation happens outside the discovery cycle. Machine polling can legitimately
   // return an identical snapshot, so the Session list needs an explicit signal to re-read its
   // Sessions after a rename or delete instead of waiting up to 30s for its own refresh.
@@ -1494,8 +1490,6 @@ function NativeSessionsWorkspace({
       setLkAutoRead(autoReadReplies(target.key))
       setLkLiveKey(null)
       onCloseSettings?.()
-      const runtime = runtimesRef.current.find(({ snapshot }) => snapshot?.machine.id === target.machineID)
-      if (runtime) rememberLkMachine(runtime.machine.id)
       setLkTab("chats")
       setLkAgentChat(null)
       setLkTeamRequest(null)
@@ -1517,9 +1511,8 @@ function NativeSessionsWorkspace({
     setMobileDetailOpen(false)
     setLkTeamRequest(null)
     const key = chatPinKey(companyChat)
-    rememberLkChat(key)
     setLkAgentChat({ section: `chats/${companyChat.agentRef}`, title: companyChat.agentName, key })
-  }, [companyChats, onCloseSettings, rememberLkChat])
+  }, [companyChats, onCloseSettings])
   const lkList = useMemo<LkChatListOptions | undefined>(() => lkShell ? {
     onSettings: () => { setLkTab("home"); onManageSettings() },
     onRefresh: requestRefresh,
@@ -1529,8 +1522,8 @@ function NativeSessionsWorkspace({
     onCreated: focusLkComposer,
     promptTitles: lkPromptTitles,
     companyChats, workingCompanyRefs, onOpenCompanyChat: openCompanyChat,
-    pins: lkPins, onTogglePin: toggleLkPin, homeRequest: lkHomeRequest
-  } : undefined, [lkShell, lkTeamRequest, onManageSettings, requestRefresh, focusLkComposer, lkPromptTitles, companyChats, workingCompanyRefs, openCompanyChat, lkPins, toggleLkPin, lkHomeRequest])
+    pins: lkPins, onTogglePin: toggleLkPin, homeComposerSlot: lkHomeComposerSlot
+  } : undefined, [lkShell, lkTeamRequest, onManageSettings, requestRefresh, focusLkComposer, lkPromptTitles, companyChats, workingCompanyRefs, openCompanyChat, lkPins, toggleLkPin, lkHomeComposerSlot])
 
   const markSessionDeleting = useCallback((key: string) => {
     setDeletingSessionKeys((current) => {
@@ -1731,27 +1724,22 @@ function NativeSessionsWorkspace({
     const working = selectedState ? selectedState === "working" : account?.status === "working"
     const learnedTitle = selected ? lkPromptTitles.get(selected.key) ?? (group?.title === UNTITLED_CHAT ? undefined : group?.title) : undefined
     const target = selected ? { ...selected, title: chatTitle(selected.title, learnedTitle) } : null
-    const homeRows = [...lkGroups, ...companyChats]
     const waitingGroups = lkGroups.filter((chat) => !chat.neverUsed && chat.status === "needs")
-    const waitingRequests = waitingGroups.reduce((total, chat) => total + Math.max(1,
-      new Set(chat.accounts.flatMap((account) => account.attentionRequests ?? [])).size), 0)
-    const homeLink = (item: (typeof homeRows)[number]) => "agentRef" in item
-      ? { key: chatPinKey(item), title: item.title || item.agentName, subtitle: `Company · ${item.agentName}`, open: () => openCompanyChat(item.agentRef), disabled: summaryState === "offline" }
-      : { key: item.key, title: item.title, subtitle: `${item.project} · ${item.machine}`, disabled: item.disabled, open: () => item.open(item.title) }
-    const last = lkLastChat ? homeRows.find((item) => chatPinKey(item) === lkLastChat) : undefined
+    const homeLink = (item: LkChatGroup | CompanyChat): HomeChat => "agentRef" in item
+      ? { key: chatPinKey(item), title: item.title || item.agentName, subtitle: `Company · ${item.agentName}`, updatedAt: item.updatedAt, open: () => openCompanyChat(item.agentRef), disabled: summaryState === "offline" }
+      : {
+        key: item.key, title: item.title, subtitle: [item.project, item.machine].filter(Boolean).join(" · "), updatedAt: item.updatedAt,
+        disabled: item.disabled || runtimes.find(({ machine }) => machine.id === item.machineId)?.state !== "online",
+        target: item.target, working: item.status === "working", failed: item.status === "failed",
+        attention: item.accounts.flatMap((route) => route.attention ?? []), open: () => item.open(item.title)
+      }
+    const pinnedRows = partitionPinned([...lkGroups, ...companyChats], lkPins).pinned
     function backToChats() {
       closeLkLive()
       setMobileDetailOpen(false)
       setLkMenu(false)
       setLkDetail(null)
       setLkFocusComposer(false)
-    }
-    function homeChats(action: "working" | "create") {
-      backToChats()
-      onCloseSettings?.()
-      setLkAgentChat(null)
-      setLkTab("chats")
-      setLkHomeRequest({ action })
     }
     return <LkChatShell
       tab={lkTab}
@@ -1769,13 +1757,10 @@ function NativeSessionsWorkspace({
       onTogglePin={toggleLkPin}
       home={{
         loading: startupPhase !== "ready",
-        working: lkGroups.filter((item) => !item.neverUsed && item.status === "working").length,
-        needs: waitingRequests,
-        machines: runtimes.map(({ machine, state }) => ({ key: machine.id, name: machine.name, state })),
-        pinned: partitionPinned(homeRows, lkPins).pinned.map(homeLink),
-        last: last ? homeLink(last) : lkLastChat ? { key: lkLastChat, title: startupPhase !== "ready" ? "Loading last chat…" : "Last chat unavailable", subtitle: "", disabled: true, open: () => undefined } : undefined,
-        onWorking: () => homeChats("working"),
-        onCreate: () => homeChats("create")
+        machines: runtimes.map(({ machine, snapshot, state }) => ({ key: machine.id, name: snapshot?.machine.name || machine.name, config: machine.config, state })),
+        pinned: pinnedRows.map(homeLink),
+        chats: [...lkGroups.filter((item) => !item.neverUsed), ...companyChats].map(homeLink),
+        setComposerSlot: setLkHomeComposerSlot
       }}
       waiting={waitingGroups.map((group) => ({
         key: group.key, title: group.title, open: () => group.open(group.title)

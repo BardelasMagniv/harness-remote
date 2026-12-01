@@ -5,7 +5,7 @@ import { subscribeAndroidCompanyApprovalActivation } from "../native-session-att
 import { AgentIcon, ChatIcon, CloseIcon, PinIcon, PlusIcon, TaskListIcon } from "../Icons"
 import { useDialogDismiss } from "../useDialogDismiss"
 import type { LkLiveOptions } from "./voice-live-screen"
-import { LkHomeDashboard, type LkHomeData } from "./home-dashboard"
+import { LK_COMPANY_AREAS, LkHomeDashboard, type LkHomeData } from "./home-dashboard"
 import { frameMessage, lkPath, LK_BACK_REQUEST, PAPERCLIP_ORIGIN, TEAM_ORIGIN, type BoardInboxItem, type CompanySummary, type LkTextSize, type LkTheme, type StandupSession } from "./unified"
 
 export type LkTab = "chats" | "inbox" | "tasks" | "team" | "home"
@@ -84,9 +84,8 @@ type ShellProps = {
 export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, teamFocus, onTeamOpenChat, settings, onOpenSettings, summary, summaryState, companyChat, onOpenAgent, onCloseAgent, theme, textSize, home, pins, onTogglePin }: ShellProps) {
   const team = useRef<HTMLIFrameElement>(null)
   const paperclip = useRef<HTMLIFrameElement>(null)
-  const [teamView, setTeamView] = useState<"call" | "org">("call")
-  const [homePage, setHomePage] = useState<Page | null>(null)
-  const [homeSheet, setHomeSheet] = useState<"machines" | "agents" | null>(null)
+  const [teamView, setTeamView] = useState<"call" | "org" | "company">("call")
+  const [teamPage, setTeamPage] = useState<Page | null>(null)
   const [companyMenu, setCompanyMenu] = useState(false)
   const [inboxPage, setInboxPage] = useState<BoardInboxItem | null>(null)
   const [createTask, setCreateTask] = useState(false)
@@ -98,10 +97,9 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
   const pendingBack = useRef<{ frame: FrameKey; timer: number; fallback: () => void } | null>(null)
 
   const page = settings || chatOpen ? null : companyChat ?? (
-    tab === "inbox" ? inboxPage && { section: inboxPage.path, title: inboxPage.title }
+    tab === "inbox" || tab === "home" ? inboxPage && { section: inboxPage.path, title: inboxPage.title }
       : tab === "tasks" ? { section: createTask ? "issues?lk-new-task=1" : "issues", title: "Tasks" }
-        : tab === "team" && teamView === "org" ? { section: "org", title: "Org" }
-          : tab === "home" ? homePage : null
+        : tab === "team" ? teamView === "org" ? { section: "org", title: "Org" } : teamPage : null
   )
   const paperPath = page && summary ? (page.section.startsWith("/") ? page.section : `/${summary.company.prefix}/${page.section}`) : ""
   const showTeam = !settings && !chatOpen && !companyChat && tab === "team" && teamView === "call"
@@ -113,9 +111,8 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
   }, [])
 
   function pickTab(next: LkTab) {
-    setHomeSheet(null)
     setCompanyMenu(false)
-    setHomePage(null)
+    setTeamPage(null)
     setInboxPage(null)
     setCreateTask(false)
     setTeamView("call")
@@ -124,18 +121,18 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
 
   const openCompanyApprovals = useRef<() => void>(() => undefined)
   openCompanyApprovals.current = () => {
-    pickTab("home")
-    setHomePage({ section: "approvals", title: "Approvals" })
+    pickTab("team")
+    setTeamView("company")
+    setTeamPage({ section: "approvals", title: "Approvals" })
   }
   useEffect(() => subscribeAndroidCompanyApprovalActivation(() => openCompanyApprovals.current()), [])
 
   function appBack() {
-    if (homeSheet) setHomeSheet(null)
-    else if (companyMenu) setCompanyMenu(false)
+    if (companyMenu) setCompanyMenu(false)
     else if (companyChat) onCloseAgent()
-    else if (tab === "home" && homePage) setHomePage(null)
-    else if (tab === "inbox" && inboxPage) setInboxPage(null)
-    else if (tab === "team" && teamView === "org") setTeamView("call")
+    else if ((tab === "inbox" || tab === "home") && inboxPage) setInboxPage(null)
+    else if (tab === "team" && teamPage) setTeamPage(null)
+    else if (tab === "team" && teamView !== "call") setTeamView("call")
     else if (tab !== "chats") pickTab("chats")
     else if (Capacitor.getPlatform() === "android") void App.exitApp()
   }
@@ -219,8 +216,8 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
   }, [Boolean(page), ready.paperclip])
 
   const inboxCount = waiting.length + (summary?.inbox.count ?? 0)
-  const homeRoot = !settings && !companyChat && !chatOpen && tab === "home" && !homePage
-  const sectionHeader = page && (tab !== "team" || companyChat)
+  const homeRoot = !settings && !companyChat && !chatOpen && tab === "home" && !inboxPage
+  const sectionHeader = page && (tab !== "team" || companyChat || teamPage)
   const externalPath = framePath || paperPath
   return <div className="lk-shell" data-lk-tab={tab} data-chat-open={fullScreen || undefined} data-settings-open={Boolean(settings) || undefined}>
     <div className="lk-chats" hidden={tab !== "chats" || Boolean(settings) || Boolean(companyChat)}>
@@ -229,22 +226,21 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
     </div>
     {settings}
     {homeRoot ? <LkHomeDashboard home={home} summary={summary} state={summaryState} onSettings={onOpenSettings}
-      onNeeds={() => pickTab("inbox")} onMachines={() => setHomeSheet("machines")} onAgents={() => setHomeSheet("agents")}
-      onCompany={(section, title) => setHomePage({ section, title })} /> : null}
-    {homeRoot && homeSheet ? <LkSheet title={homeSheet === "machines" ? "Machines" : "Company agents working"} onClose={() => setHomeSheet(null)}>
-      <div className="lk-dashboard-list">{homeSheet === "machines" ? <>
-        {home.machines.length ? home.machines.map(({key, name, state}) => <div key={key}><strong>{name}</strong><span>{state === "online" ? "Online" : state === "offline" ? "Offline" : "Checking…"}</span></div>) : <p>{home.loading ? "Checking machines…" : "No machines paired"}</p>}
-        <button type="button" className="lk-secondary" onClick={() => { setHomeSheet(null); onOpenSettings() }}>Manage machines</button>
-      </> : summary ? (summary.agents.some(({status}) => status === "running")
-        ? summary.agents.filter(({status}) => status === "running").map(({id, chatRef, name, role}) => <button type="button" key={id} onClick={() => { setHomeSheet(null); onOpenAgent(chatRef) }}><strong>{name}</strong><span>{role}</span></button>)
-        : <p>No company agents working</p>) : <p>{summaryState === "loading" ? "Loading company…" : "Company offline"}</p>}</div>
-    </LkSheet> : null}
-    {!settings && !companyChat && !chatOpen && tab === "team" ? <header className="lk-section-header lk-team-header"><h1>Team</h1><div className="lk-segments" role="group" aria-label="Team view">
+      onTeam={() => { pickTab("team"); setTeamView("company") }} onApprovalDetails={setInboxPage} onOpenAgent={onOpenAgent} /> : null}
+    {!settings && !companyChat && !chatOpen && tab === "team" && !teamPage ? <header className="lk-section-header lk-team-header"><h1>Team</h1><div className="lk-segments" role="group" aria-label="Team view">
       <button type="button" aria-pressed={teamView === "call"} onClick={() => setTeamView("call")}>Call</button>
       <button type="button" aria-pressed={teamView === "org"} onClick={() => setTeamView("org")}>Org</button>
+      <button type="button" aria-pressed={teamView === "company"} onClick={() => setTeamView("company")}>Company</button>
     </div></header> : null}
+    {!settings && !companyChat && !chatOpen && tab === "team" && teamView === "company" && !teamPage ? <main className="lk-home" aria-label="Company">
+      <div className="lk-home-scroll lk-company-links">
+        {LK_COMPANY_AREAS.map(([title, section, description, Icon]) => <button key={section} type="button" onClick={() => setTeamPage({ section, title })}>
+          <Icon size={19} /><span><strong>{title}</strong><small>{description}</small></span><span aria-hidden="true">›</span>
+        </button>)}
+      </div>
+    </main> : null}
     {sectionHeader ? <header className="lk-section-header lk-frame-top">
-      {companyChat || homePage || inboxPage ? <button className="lk-icon" type="button" onClick={appBack} aria-label={companyChat ? "Back to chats" : inboxPage ? "Back to Inbox" : "Back to Home"}><LkBackIcon /></button> : null}
+      {companyChat || teamPage || inboxPage ? <button className="lk-icon" type="button" onClick={appBack} aria-label={companyChat ? "Back to chats" : teamPage ? "Back to Company" : tab === "home" ? "Back to Home" : "Back to Inbox"}><LkBackIcon /></button> : null}
       <h1>{page.title}</h1>
       {companyChat && pins.includes(companyChat.key) ? <span className="lk-row-pin" aria-label="Pinned"><PinIcon pinned size={15} /></span> : null}
       {companyChat ? <button type="button" className="lk-icon lk-more" aria-label="Chat actions" aria-haspopup="dialog" onClick={() => setCompanyMenu(true)}>⋯</button> : null}

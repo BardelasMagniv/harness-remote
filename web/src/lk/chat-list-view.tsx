@@ -4,6 +4,9 @@ import type { BackendKind, MachineAgentHost } from "../types"
 import { duplicateChatLabels, groupChats, withPromptTitle, type ChatStatus, type GroupedChat } from "./chat-list"
 import { LkSheet } from "./chat-shell"
 import { chatPinKey, splitChatSections } from "./chat-pins"
+import { LkRouteSheet, lkComposeRoutes } from "./home-composer"
+import type { HomeAttention } from "./home-data"
+import type { NativeSessionSurfaceTarget } from "../native-session-discovery"
 import type { CompanyChat, StandupSession } from "./unified"
 
 export type LkChatRow = {
@@ -18,7 +21,8 @@ export type LkChatRow = {
   title: string
   updatedAt: number
   status: ChatStatus
-  attentionRequests?: string[]
+  attention?: HomeAttention[]
+  target?: NativeSessionSurfaceTarget
   attached: boolean
   primary?: boolean
   neverUsed?: boolean
@@ -43,9 +47,9 @@ export type LkChatListOptions = {
   onOpenCompanyChat: (agentRef: string) => void
   pins: readonly string[]
   onTogglePin: (key: string) => void
-  homeRequest: { action: "working" | "create" } | null
+  homeComposerSlot: HTMLDivElement | null
 }
-export type LkPendingRow = Pick<LkChatRow, "routeKey" | "sessionId" | "backend" | "machineId" | "machine" | "project" | "agent" | "title" | "disabled" | "open" | "attentionRequests">
+export type LkPendingRow = Pick<LkChatRow, "routeKey" | "sessionId" | "backend" | "machineId" | "machine" | "project" | "agent" | "title" | "disabled" | "open" | "attention">
 
 type Props = LkChatListOptions & {
   rows: LkChatRow[]
@@ -63,7 +67,6 @@ type Props = LkChatListOptions & {
   onRetryOlder: () => void
 }
 
-const LAST_MACHINE = "lk-chats.last-machine.v1"
 const statusLabel: Record<ChatStatus, string> = { needs: "Needs you", working: "Working", unread: "Unread reply", idle: "Idle", failed: "Failed" }
 
 export function LkStatus({ status }: { status: ChatStatus }) {
@@ -78,18 +81,6 @@ function relativeTime(at: number, now: number): string {
   if (minutes < 1440) return `${Math.floor(minutes / 60)}h`
   if (minutes < 10080) return `${Math.floor(minutes / 1440)}d`
   return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(at)
-}
-
-function initialMachine(machines: LkMachineChoice[]): string {
-  try {
-    const saved = localStorage.getItem(LAST_MACHINE)
-    if (saved && machines.some((machine) => machine.id === saved)) return saved
-  } catch { /* Last-used preference is optional. */ }
-  return machines.find((machine) => machine.label.toLowerCase() === "server")?.id ?? machines[0]?.id ?? ""
-}
-
-export function rememberLkMachine(machineId: string) {
-  try { localStorage.setItem(LAST_MACHINE, machineId) } catch { /* Last-used preference is optional. */ }
 }
 
 export function LkChatList(props: Props) {
@@ -131,10 +122,6 @@ export function LkChatList(props: Props) {
     ...(machineLabels.length > 1 ? machineLabels.map((machine) => [`machine:${machine.id}`, machine.label]) : [])]
 
   useEffect(() => onGroups(groups), [groups, onGroups])
-  useEffect(() => {
-    if (props.homeRequest?.action === "working") { setFilter("working"); setQuery(null) }
-    else if (props.homeRequest?.action === "create") setCreating(true)
-  }, [props.homeRequest])
   function cancelPress() {
     if (!press.current) return
     window.clearTimeout(press.current.timer)
@@ -251,67 +238,12 @@ export function LkChatList(props: Props) {
       </div>
     </div>
     {machines.length ? <button className="lk-new" type="button" onClick={() => setCreating(true)}><PlusIcon size={18} /> New chat</button> : null}
-    {creating ? <NewChatSheet machines={machines} projectsFor={props.projectsFor} onCreate={props.onCreate} onClose={() => setCreating(false)} /> : null}
+    {creating ? <LkRouteSheet routes={lkComposeRoutes(props)} title="New chat" confirmLabel="Start chat"
+      onPick={({machineId, projectId, agentId}) => props.onCreate(machineId, projectId, agentId)} onClose={() => setCreating(false)} /> : null}
     {pinMenu ? <LkSheet title={pinMenu.title} kind="menu" onClose={() => { suppressClick.current = ""; setPinMenu(null) }}>
       <div className="lk-chat-actions"><button type="button" onClick={() => { props.onTogglePin(pinMenu.key); suppressClick.current = ""; setPinMenu(null) }}>
         {props.pins.includes(pinMenu.key) ? "Unpin" : "Pin"}
       </button></div>
     </LkSheet> : null}
   </>
-}
-
-function NewChatSheet({ machines, projectsFor, onCreate, onClose }: Pick<Props, "machines" | "projectsFor" | "onCreate"> & { onClose: () => void }) {
-  const [machineId, setMachineId] = useState("")
-  const [agentId, setAgentId] = useState("")
-  const [projectPath, setProjectPath] = useState("")
-  const [query, setQuery] = useState("")
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
-  const catalog = new Map<string, { project: LkProjectChoice; choices: Map<string, Map<string, LkProjectChoice>> }>()
-  const preferred = initialMachine(machines)
-  const ordered = [...machines].sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred))
-  for (const machine of ordered) for (const agent of machine.agents) for (const project of projectsFor(machine.id, agent.id)) {
-    let entry = catalog.get(project.path)
-    if (!entry) { entry = { project, choices: new Map() }; catalog.set(project.path, entry) }
-    let choice = entry.choices.get(machine.id)
-    if (!choice) { choice = new Map(); entry.choices.set(machine.id, choice) }
-    choice.set(agent.id, project)
-  }
-  const matching = [...catalog.values()].filter(({project}) => `${project.label} ${project.path}`.toLowerCase().includes(query.trim().toLowerCase()))
-  const choice = catalog.get(projectPath)
-  const eligibleMachines = choice ? ordered.filter(({id}) => choice.choices.has(id)) : []
-  const machine = eligibleMachines.find((item) => item.id === machineId) ?? eligibleMachines[0]
-  const projects = machine ? choice?.choices.get(machine.id) : undefined
-  const eligibleAgents = machine?.agents.filter(({id}) => projects?.has(id)) ?? []
-  const agent = eligibleAgents.find((item) => item.id === agentId) ?? eligibleAgents.find((item) => item.backend === "omp") ?? eligibleAgents[0]
-  const project = agent ? projects?.get(agent.id) : undefined
-
-  return <LkSheet title="New chat" onClose={onClose} busy={busy}>
-    <form className="lk-create" onSubmit={async (event) => {
-      event.preventDefault()
-      if (!machine || !agent || !project || busy) return
-      setBusy(true)
-      setError("")
-      try {
-        await onCreate(machine.id, project.id, agent.id)
-        onClose()
-      } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)) }
-      finally { setBusy(false) }
-    }}>
-      <label>Project<input type="search" value={query} disabled={busy} onChange={(event) => setQuery(event.target.value)} placeholder="Search projects…" aria-label="Search projects" /></label>
-      <div className="lk-projects" role="group" aria-label="Recent projects">
-        {matching.length ? matching.slice(0, 8).map(({project: item}) => <button type="button" key={item.path} aria-pressed={item.path === projectPath} disabled={busy} onClick={() => { setProjectPath(item.path); setMachineId(""); setAgentId("") }}><strong>{item.label}</strong><small>{item.path}</small></button>) : <span>{query ? "No matching projects" : "No projects available on connected machines"}</span>}
-      </div>
-      <label>Machine<select value={machine?.id ?? ""} disabled={busy || !choice} onChange={(event) => { setMachineId(event.target.value); setAgentId("") }}>
-        {!choice ? <option value="">Choose a project first</option> : null}
-        {eligibleMachines.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-      </select></label>
-      <label>Assistant<select value={agent?.id ?? ""} disabled={busy || !choice} onChange={(event) => setAgentId(event.target.value)}>
-        {!choice ? <option value="">Choose a project first</option> : null}
-        {eligibleAgents.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-      </select></label>
-      {error ? <p className="lk-inline-error" role="alert">{error}</p> : null}
-      <button className="lk-primary" type="submit" disabled={!project || !agent || busy}>{busy ? "Opening chat…" : "Start chat"}</button>
-    </form>
-  </LkSheet>
 }

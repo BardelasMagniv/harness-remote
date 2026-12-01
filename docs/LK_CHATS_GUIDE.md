@@ -13,7 +13,7 @@ Open **Chats** to see coding sessions and company agents together. Use the magni
 - The same OMP chat does not show twice just because both server accounts can open it. If different chats share a title, a short ID distinguishes them.
 - Empty OMP startup chats are hidden when browsing. **Search** can still find one by title or session ID. Once the first prompt of an **Untitled chat** is loaded, its short title appears in the header and the list.
 
-Tap **+ New chat** from Chats or Home. Pick a project first, then choose an available **Machine** and **Assistant** and tap **Start chat**. Oh My Pi (OMP) is the default when available. Type your first message and tap **Send**. Use **+** in the composer to attach an image when supported, or **Stop** to cancel a running turn.
+Tap **+ New chat** from Chats. Pick a project first, then choose an available **Machine** and **Assistant** and tap **Start chat**. Oh My Pi (OMP) is the default when available. Type your first message and tap **Send**. On Home, **Ask an agent…** lets you send the first message and open the new chat in one step. Use **+** inside the chat to attach an image when supported, or **Stop** to cancel a running turn.
 
 To keep a chat handy, open **⋮ → Pin** in the chat or hold its row in **Chats** and tap **Pin**. Use **Unpin** the same way. Pins are saved on this device and appear on Home and in Chats, below **Needs you** and above **Recent**. A pinned chat that needs input appears only in **Needs you**, marked with a pin.
 
@@ -37,15 +37,18 @@ Tap the title to rename a coding chat. Tap the model name below the message line
 
 - **Inbox** shows coding chats under **Waiting for you**, then board approvals, decisions, and assigned tasks under **Company**, newest first. Tap a row to open it in the app. To approve or reject a request, open its approval row.
 - **Tasks** opens your Paperclip issues. Tap **+ New task** to open the task form.
-- **Team → Call** opens the Everyone room: top-level coding sessions and company agents are together, without subagents. Tap someone to open their chat. Audio is off until you turn it on. **Team → Org** opens the Paperclip org view.
+- **Team → Call** opens the Everyone room: top-level coding sessions and company agents are together, without subagents. Tap someone to open their chat. Audio is off until you turn it on. **Team → Org** opens the Paperclip org view. **Team → Company** opens Overview, Goals, Projects, Routines, Approvals, Costs & budgets, Activity, Skills, Apps and Company settings.
 
 ## Home and app settings
 
-**Home** shows a **Needs you** banner counting pending chat requests and company approvals; tap it to open **Inbox**. The **Quick dashboard** opens working chats, Inbox, machine connection status, active company agents, approvals, and spending. **Quick actions** let you start a chat or reopen the last chat you opened on this device. Your pinned chats appear under **Pinned**.
+In **Home → Ask an agent…**, tap the project and machine chip to choose **Project**, **Machine** and **Assistant**. Type a message and tap **Send**. The app remembers your route on this device; it won’t send to a different machine if that route is unavailable.
 
-![LK Chats Home with the Needs you banner, dashboard, quick actions, and settings gear](lk-screenshots/home-grid.png)
+![LK Chats Home with its composer, pending items and working runs](lk-screenshots/home-grid.png)
 
-Under **Company**, each tile opens the matching Paperclip area: Overview, Goals, Projects, Routines, Approvals, Costs & budgets, Activity, Skills, Apps, or Company settings. Use the header arrow to return to Home, or **Open in browser** if an embedded page does not load.
+- **Needs you** is hidden when nothing is pending. Tap **Answer** to open a chat question. For a native permission, choose **Allow once** or **Deny**. For a pending Company approval, use **Details** or select and confirm **Approve** or **Reject**. If Company actions are unavailable on your connection, use **Open in Company**.
+- **Working now** shows active chats and Company runs. Tap one to open its chat. When the machine reports enough information to stop that specific run, tap **Stop** and confirm. The current step and elapsed time appear when available.
+- **Machines & limits** shows CPU, RAM, free disk space and reported Claude or Codex subscription limits. Offline machines are dimmed. The dashboard refreshes about every ten seconds while visible. A missing quota window is shown as unavailable, not as zero.
+- **Pinned** shows the chats you saved on this device. **Recent** shows the eight latest chats and their outcomes when known. Tap **Continue** beside a stopped chat to send `continue` and reopen it. The Company line at the bottom opens **Team → Company**.
 
 Tap the **App settings** gear in the Home header to open **Appearance**, **Machines**, **Notifications**, **Plugins**, and **About** on one page. **Theme** is dark by default; choose **Light** to change the app and its embedded views. In **Appearance → Text size**, choose **Small**, **Medium**, or **Large** for chat messages. To pair a phone, open **App settings → Machines** on the computer, tap the phone icon beside a machine, and scan the QR from **App settings → Machines** on the phone. **Add machine** accepts manual connection details.
 

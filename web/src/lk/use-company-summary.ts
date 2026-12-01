@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react"
+import { HOME_REFRESH_MS } from "./home-data"
 import { PAPERCLIP_ORIGIN, parseCompanySummary, type CompanySummary } from "./unified"
 
-export function useCompanySummary(enabled: boolean) {
+export function useCompanySummary(enabled: boolean, onHome = false) {
   const [summary, setSummary] = useState<CompanySummary | null>(null)
   const [state, setState] = useState<"loading" | "ready" | "offline">("loading")
   useEffect(() => {
@@ -24,13 +25,13 @@ export function useCompanySummary(enabled: boolean) {
       } finally { busy = false }
     }
     void load()
-    const timer = window.setInterval(load, 20_000)
+    const timer = window.setInterval(load, onHome ? HOME_REFRESH_MS : 20_000)
     document.addEventListener("visibilitychange", load)
     return () => {
       lifetime.abort()
       window.clearInterval(timer)
       document.removeEventListener("visibilitychange", load)
     }
-  }, [enabled])
+  }, [enabled, onHome])
   return { summary, state }
 }

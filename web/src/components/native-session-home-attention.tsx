@@ -17,8 +17,9 @@ import {
   type NativeSessionAttentionNotificationEvent,
   type NativeSessionAttentionNotificationState
 } from "../native-session-attention-notifications"
-import type { MachineAgentHost, ServerConfig } from "../types"
+import type { MachineAgentHost, PermissionRequest, ServerConfig } from "../types"
 import type { LkPendingRow } from "../lk/chat-list-view"
+import { HOME_REFRESH_MS } from "../lk/home-data"
 import { NativeSessionHome as NativeSessionHomeBase } from "./native-session-home-base"
 import "../native-session-attention-inbox.css"
 
@@ -71,8 +72,8 @@ function shortSessionID(value: string): string {
   return value.length <= 18 ? value : `${value.slice(0, 10)}…${value.slice(-5)}`
 }
 
-function permissionReason(item: NativeSessionAttentionIndexItem): string | undefined {
-  const metadata = item.permissions[0]?.metadata
+function permissionReason(permission: PermissionRequest | undefined): string | undefined {
+  const metadata = permission?.metadata
   if (!metadata) return undefined
   for (const key of ["reason", "description", "message"]) {
     const value = metadata[key]
@@ -84,7 +85,7 @@ function permissionReason(item: NativeSessionAttentionIndexItem): string | undef
 function entrySummary(item: NativeSessionAttentionIndexItem): string {
   const permission = item.permissions[0]
   if (permission) {
-    const reason = permissionReason(item)
+    const reason = permissionReason(permission)
     const scope = permission.patterns?.[0]
     return [permission.permission, reason, scope].filter(Boolean).join(" · ") || "Permission requested"
   }
@@ -446,6 +447,7 @@ export function NativeSessionHome(props: Props) {
     void openAttentionSession(target, activation.sessionID)
   }), [findSessionTarget, openAttentionSession])
 
+  const lkHomeVisible = Boolean(props.lk?.homeComposerSlot)
   useEffect(() => {
     const generation = ++generationRef.current
     const activeKeys = new Set(attentionTargets.map((target) => target.key))
@@ -464,7 +466,7 @@ export function NativeSessionHome(props: Props) {
     })
     const interval = window.setInterval(() => {
       if (document.visibilityState === "visible") refreshAll()
-    }, ATTENTION_FALLBACK_MS)
+    }, lkHomeVisible ? HOME_REFRESH_MS : ATTENTION_FALLBACK_MS)
     const onVisible = () => {
       if (document.visibilityState === "visible") refreshAll()
     }
@@ -478,7 +480,7 @@ export function NativeSessionHome(props: Props) {
       document.removeEventListener("visibilitychange", onVisible)
       window.removeEventListener("pageshow", onPageShow)
     }
-  }, [refreshAttentionTarget, targetSignature])
+  }, [refreshAttentionTarget, targetSignature, lkHomeVisible])
 
   const inbox = useMemo<InboxEntry[]>(() => Object.values(scopes)
     .flatMap((scope) => scope.index.items.map((item) => ({
@@ -555,14 +557,27 @@ export function NativeSessionHome(props: Props) {
       project: known?.directory.split(/[\\/]/).filter(Boolean).pop() || "",
       agent: target.agent.label,
       title: known?.title || "",
-      attentionRequests: [
-        ...item.questions.map(({ id }) => `question:${id}`),
-        ...item.permissions.map(({ id }) => `permission:${id}`)
+      attention: [
+        ...item.questions.map(({ id, questions }) => ({
+          key: `question:${id}`, kind: "question" as const,
+          title: questions[0]?.question || questions[0]?.header || "Question from the agent",
+          detail: questions.slice(1).map((question) => question.question || question.header).filter(Boolean).join(" · ")
+        })),
+        ...item.permissions.map((permission) => ({
+          key: `permission:${permission.id}`, kind: "permission" as const,
+          title: permissionReason(permission) || permission.permission,
+          detail: permission.patterns.join(" · "),
+          decide: async (reply: "once" | "reject") => {
+            const accepted = await api.replyPermission(nativeSessionConfig(target.baseConfig, target.agent), permission.id, reply, known?.directory)
+            if (!accepted) throw new Error("The machine did not confirm that permission decision.")
+            await refreshAttentionTarget(target, generationRef.current)
+          }
+        }))
       ],
       disabled: openingKey === routeKey,
       open: () => void openAttentionSession(target, item.sessionID)
     }
-  }) : undefined, [inbox, knownTargets, openingKey, openAttentionSession, props.lk, props.sources])
+  }) : undefined, [inbox, knownTargets, openingKey, openAttentionSession, Boolean(props.lk), props.sources, refreshAttentionTarget])
 
   return (
     <NativeSessionHomeBase

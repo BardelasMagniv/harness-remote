@@ -29,11 +29,12 @@ test("bridge rejects wrong versions, oversized payloads and cross-frame message 
 })
 
 test("native inbox orders board items and rejects non-company and malformed destinations", () => {
-  const item = { kind: "approval", id: "approval-1", title: "Approve launch", subtitle: "Pending", updatedAt: 99, path: "/LK/approvals/approval-1" }
-  const newer = { ...item, id: "LEA-2", kind: "issue", updatedAt: 100, path: "/lk/issues/LEA-2" }
-  const parsed = parseCompanySummary({ ...summary, inbox: { count: 4, items: [
+  const item = { kind: "approval", id: "approval-1", title: "Approve launch", subtitle: "Pending", updatedAt: 99, path: "/LK/approvals/approval-1", status: "pending" }
+  const newer = { kind: "issue", id: "LEA-2", title: item.title, subtitle: item.subtitle, updatedAt: 100, path: "/lk/issues/LEA-2" }
+  const parsed = parseCompanySummary({ ...summary, inbox: { count: 5, items: [
     item, newer, { ...item, id: "invalid", path: "/OTHER/approvals/approval-1" },
-    { ...item, id: "bad", path: "/LK/%2e%2e/approvals/approval-1" }
+    { ...item, id: "bad", path: "/LK/%2e%2e/approvals/approval-1" },
+    { ...item, id: "wrong", path: "/LK/approvals/approval-1" }
   ] } })
   assert.deepEqual(parsed?.inbox.items, [newer, item])
 })

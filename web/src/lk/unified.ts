@@ -15,7 +15,7 @@ export function loadLkTextSize(): LkTextSize {
 export type StandupAgent = "omp" | "claude" | "codex"
 export type StandupSession = { sessionId: string; agent: StandupAgent }
 export type CompanyChat = { agentRef: string; agentName: string; title: string; updatedAt: number; unread: boolean }
-export type BoardInboxItem = { kind: "approval" | "decision" | "issue"; id: string; title: string; subtitle: string; updatedAt: number; path: string }
+export type BoardInboxItem = { kind: "approval" | "decision" | "issue"; id: string; title: string; subtitle: string; updatedAt: number; path: string; status?: "pending" | "revision_requested" }
 export type CompanySummary = {
   company: { id: string; name: string; prefix: string }
   inbox: { count: number; items: BoardInboxItem[] | null }
@@ -66,7 +66,10 @@ export function parseCompanySummary(value: unknown): CompanySummary | null {
       || !ref(item.id) || !text(item.title, 512) || !text(item.subtitle, 512) || !lkPath(item.path)) return []
     const url = new URL(item.path, PAPERCLIP_ORIGIN)
     if (url.origin !== PAPERCLIP_ORIGIN || url.pathname.split("/")[1].toLowerCase() !== prefix) return []
-    return [{ kind: item.kind, id: item.id, title: item.title, subtitle: item.subtitle, updatedAt: timestamp(item.updatedAt), path: item.path }]
+    if (item.kind === "approval" && (url.pathname.split("/").slice(2).join("/") !== `approvals/${item.id}` || url.search || url.hash)) return []
+    return [{ kind: item.kind, id: item.id, title: item.title, subtitle: item.subtitle, updatedAt: timestamp(item.updatedAt), path: item.path,
+      ...(item.kind === "approval" && (item.status === "pending" || item.status === "revision_requested") ? { status: item.status } : {})
+    }]
   }).sort((a, b) => b.updatedAt - a.updatedAt) : null
   return {
     company: { id: company.id, prefix: company.prefix, name: company.name },

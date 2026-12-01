@@ -397,6 +397,14 @@ export const api = {
     return request<Record<string, SessionStatus>>(config, withDirectory("/session/status", directory))
   },
 
+  loadHomeStats(config: ServerConfig) {
+    return request<import("./lk/home-data").HomeStats>({ ...config, agentId: undefined }, "/v1/machine/stats", { readTimeout: 6_000 })
+  },
+
+  loadHomeUsage(config: ServerConfig) {
+    return request<import("./lk/home-data").HomeUsage>({ ...config, agentId: undefined }, "/v1/usage", { readTimeout: 8_000 })
+  },
+
   loadPath(config: ServerConfig, directory?: string) {
     return request<PathInfo>(config, withDirectory("/path", directory))
   },

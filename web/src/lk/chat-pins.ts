@@ -1,5 +1,4 @@
 const PINS = "lk-chats.pins.v1"
-const LAST = "lk-chats.last-open.v1"
 
 type PinRow = { key: string } | { agentRef: string }
 export function chatPinKey(row: PinRow): string {
@@ -47,12 +46,4 @@ export function readChatPins(): string[] {
 
 export function writeChatPins(pins: readonly string[]) {
   try { localStorage.setItem(PINS, JSON.stringify(pins)) } catch { /* Current tab still works. */ }
-}
-
-export function readLastChat(): string {
-  try { return localStorage.getItem(LAST) || "" } catch { return "" }
-}
-
-export function writeLastChat(key: string) {
-  try { localStorage.setItem(LAST, key) } catch { /* Current tab still works. */ }
 }

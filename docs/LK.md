@@ -83,6 +83,12 @@ levels advertised by the harness and applies the selected level with the next me
 daemon must be restarted after its code is updated. Wait for live turns and questions to settle
 first: restarting the daemon interrupts them. Existing saved chats are not migrated.
 
+Home machine health and subscription limits require an updated daemon on each machine. The
+daemon caches readings for ten seconds and returns only aggregate Claude and Codex quotas; no
+account names or credentials are returned. Free disk is measured on the Windows user volume or
+the Linux root filesystem. Company actions require the separate Company gate; on older gates
+the app opens the Company page instead.
+
 ## Voice service
 
 The LK builds allow microphone access only for their main app page. Android dictation and Live
