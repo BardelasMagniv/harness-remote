@@ -55,3 +55,50 @@ test('voice detection requires sustained speech and a full 1.2 seconds of silenc
   assert.equal(activity(0.004, 1799), null)
   assert.equal(activity(0.004, 1800), "ended")
 })
+
+test('Android draft dictation requests the mic and sends held audio to private Whisper', async (t) => {
+  const nativeCalls = []
+  const audio = new Blob(['sample'], { type: 'audio/webm;codecs=opus' })
+  let stopped = false
+  class Recorder {
+    static isTypeSupported(type) { return type === audio.type }
+    start() { this.state = 'recording' }
+    stop() {
+      this.state = 'inactive'
+      this.ondataavailable({ data: audio })
+      this.onstop()
+    }
+  }
+  const replace = (obj, key, value) => {
+    const previous = Object.getOwnPropertyDescriptor(obj, key)
+    Object.defineProperty(obj, key, { configurable: true, writable: true, value })
+    t.after(() => previous ? Object.defineProperty(obj, key, previous) : Reflect.deleteProperty(obj, key))
+  }
+  replace(globalThis, 'androidBridge', {})
+  replace(globalThis, 'window', globalThis)
+  replace(globalThis, 'MediaRecorder', Recorder)
+  replace(globalThis, 'Capacitor', {
+    PluginHeaders: [{ name: 'LkVoice', methods: ['microphone', 'dictate'].map((name) => ({ name, rtype: 'promise' })) }],
+    async nativePromise(_plugin, method) {
+      nativeCalls.push(method)
+      return method === 'dictate' ? { text: 'Wrong transport' } : undefined
+    }
+  })
+  replace(navigator, 'mediaDevices', {
+    async getUserMedia() { return { getTracks: () => [{ stop() { stopped = true } }] } }
+  })
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ text: 'Whisper text' }))
+  const { startDictation } = await import('./voice-device.ts')
+  const dictation = await startDictation('he-IL', new AbortController().signal)
+  assert.equal(fetch.mock.callCount(), 0)
+  dictation.finish(false)
+  assert.equal(await dictation.text, 'Whisper text')
+  assert.deepEqual(nativeCalls, ['microphone'])
+  assert.equal(stopped, true)
+  assert.equal(fetch.mock.callCount(), 1)
+  const [url, request] = fetch.mock.calls[0].arguments
+  assert.equal(url, 'https://ax42.tail833b45.ts.net:8447/v1/stt?lang=he')
+  assert.equal(request.method, 'POST')
+  assert.equal(request.headers['Content-Type'], audio.type)
+  assert.equal(request.body.size, audio.size)
+})

@@ -94,11 +94,11 @@ the app opens the Company page instead.
 
 ## Voice service
 
-The LK builds allow microphone access only for their main app page. Android dictation and Live
-listening use offline device recognition. Both platforms use a device voice for read-aloud.
-On Windows, dictation and Live send the recorded phrase as WebM/Opus to the private ax42
-transcription service over Tailscale (`https://ax42.tail833b45.ts.net:8447/v1/stt`). Live sends
-recognized text through the open OMP chat’s existing bridge. It does not use a separate agent
-or require a Codex sign-in.
+The LK builds allow microphone access only for their main app page. On Android and Windows,
+draft dictation sends the recorded phrase as WebM/Opus to the private ax42 transcription
+service over Tailscale (`https://ax42.tail833b45.ts.net:8447/v1/stt`). Windows Live uses the same
+service; Android Live uses offline device recognition. Both platforms use a device voice for
+read-aloud. Live sends recognized text through the open OMP chat’s existing bridge. It does not
+use a separate agent or require a Codex sign-in.
 
 [actions]: https://github.com/BardelasMagniv/harness-remote/actions

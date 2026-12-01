@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin } from "@capacitor/core"
-import { replySpeechLanguage, splitSpeechText } from "./voice-text"
-import { createVoiceActivity } from "./voice-activity"
+import { replySpeechLanguage, splitSpeechText } from "./voice-text.ts"
+import { createVoiceActivity } from "./voice-activity.ts"
 
 export const VOICE_ORIGIN = "https://ax42.tail833b45.ts.net:8447"
 export type VoiceLanguage = "en-US" | "he-IL"
@@ -71,6 +71,10 @@ export async function startDictation(language: VoiceLanguage, signal: AbortSigna
   if (android) {
     await nativeVoice.microphone()
     signal.throwIfAborted()
+  }
+  // Android's offline recognizer is for Live. A held draft uses the same
+  // private Whisper endpoint on phone and desktop, without a language pack.
+  if (android && handsFree) {
     const id = crypto.randomUUID()
     let ended = false
     const finish = (cancel: boolean) => {
