@@ -137,7 +137,7 @@ function assistantMessageHasSignal(message: WorkThreadMessage): boolean {
   // An error-only assistant envelope has no text/reasoning/tool part, but it is still meaningful
   // output and must remain visible. Only a truly empty neutral envelope is presentation noise while
   // the shared getting-started indicator owns the wait.
-  if (message.info.error) return true
+  if (message.info.error || message.taskdesk?.stop) return true
   return message.parts.some((part) => {
     if (part.type === "tool") return true
     if (part.type === "reasoning") return Boolean(part.text?.trim() || part.time?.start)
@@ -313,12 +313,16 @@ const WorkThreadBubble = memo(function WorkThreadBubble({
   activity,
   lk,
   latestPart,
+  onContinue,
+  continueDisabled,
   read
 }: {
   message: WorkThreadMessage
   activity?: string
   lk?: boolean
   latestPart?: string
+  onContinue?: () => void
+  continueDisabled?: boolean
   read?: (message: WorkThreadMessage) => void
 }) {
   const meta = message.taskdesk
@@ -345,7 +349,7 @@ const WorkThreadBubble = memo(function WorkThreadBubble({
           <strong className={activity ? "uw-message-working" : undefined} {...(activity ? { role: "status", "aria-live": "polite" as const } : {})}>{activity || label}</strong>
           <time>{message.info.time.created ? new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(message.info.time.created) : ""}</time>
         </header>
-        <TaskDeskMessageContent message={message} lk={lk} latestPart={latestPart} />
+        <TaskDeskMessageContent message={message} lk={lk} latestPart={latestPart} onContinue={onContinue} continueDisabled={continueDisabled} />
         {!isUser && read && message.parts.some((part) => part.type === "text" && part.text?.trim())
           ? <button type="button" className="lk-read-reply" aria-label="Read reply aloud" title="Read reply aloud" onClick={() => read(message)}><VoiceIcon kind="speaker" /></button>
           : null}
@@ -692,7 +696,7 @@ export function WorkThreadConversation({
   )
   const timeline = useMemo(
     () => {
-      const messages = buildConversationTimeline(conversation, conversationMessages, agentsByID)
+      const messages = buildConversationTimeline(conversation, conversationMessages, agentsByID, lkHistory)
       if (!lkHistory) return messages
       const session = conversationTurnSessionID(conversation.currentTurn)
       if (!session || !feeds[session]?.hasMore) return messages
@@ -1102,9 +1106,9 @@ export function WorkThreadConversation({
     }
   }
 
-  async function send() {
-    const text = draft.trim()
-    const promptAttachments = attachments
+  async function send(continueStoppedTurn = false) {
+    const text = continueStoppedTurn ? "continue" : draft.trim()
+    const promptAttachments = continueStoppedTurn ? [] : attachments
     const slashMatch = /^\/([^\s]+)(?:\s+([\s\S]*))?$/.exec(text)
     const matchedCommand = slashMatch
       ? commands.find((command) => command.name.toLowerCase() === slashMatch[1].toLowerCase())
@@ -1122,6 +1126,7 @@ export function WorkThreadConversation({
       || !interactionEnabled
       || modelBootstrapBlocked
       || hasAttention
+      || (continueStoppedTurn && (busySinceOpen || routeChanged))
     ) return
     if (busySinceOpen) {
       // Queueing or steering a cross-route handoff behind a running turn has no single owner for the
@@ -1134,7 +1139,7 @@ export function WorkThreadConversation({
     setSending(true)
     setSentInCurrentView(true)
     setError(null)
-    setDraft("")
+    if (!continueStoppedTurn) setDraft("")
     const priorTurnID = conversationRef.current.currentTurn?.id ?? null
     const optimisticPrompt: OptimisticPrompt = { text, priorTurnID, attachments: promptAttachments }
     // From idle a reply is certainly coming, so the prompt and its pending reply show at once. Mid-turn
@@ -1151,6 +1156,10 @@ export function WorkThreadConversation({
     setUncertainDelivery(null)
     try {
       const latest = await controller.refreshConversation(baseConfig, conversation.id)
+      if (continueStoppedTurn && (isActive(latest) || (latest.currentTurn?.id ?? null) !== priorTurnID)) {
+        onConversationUpdateRef.current(latest)
+        throw new Error("The chat changed. Check its latest turn before continuing.")
+      }
       if (isActive(latest) && !midTurn) {
         // Another client or an external writer is running a turn: the daemon will queue or steer this
         // prompt like any other mid-turn send.
@@ -1183,8 +1192,10 @@ export function WorkThreadConversation({
           agentId: targetAgentID,
           model: selectedModelValue
         })
-        localStorage.removeItem(draftStorageKey)
-        setAttachments([])
+        if (!continueStoppedTurn) {
+          localStorage.removeItem(draftStorageKey)
+          setAttachments([])
+        }
         modelSelectionTouchedRef.current = false
         // A new current turn means the prompt started (or joined the live turn as one of its own);
         // an unchanged one means the daemon queued it, and its row shows as the queued strip.
@@ -1217,7 +1228,7 @@ export function WorkThreadConversation({
       const transportFailure = isTransportFailure(reason)
       if (transportFailure) {
         onConnectionIssueRef.current?.()
-        setUncertainDelivery(optimisticPrompt)
+        if (!continueStoppedTurn) setUncertainDelivery(optimisticPrompt)
       } else {
         setUncertainDelivery(null)
       }
@@ -1226,9 +1237,11 @@ export function WorkThreadConversation({
       // clears this restored draft only after the exact native turn becomes authoritative. A mid-turn
       // send presented nothing, and the running turn's own pending state is not this send's to clear.
       if (!midTurn) presentOptimistically(false)
-      setDraft((current) => text ? (current ? `${text}
+      if (!continueStoppedTurn) {
+        setDraft((current) => text ? (current ? `${text}
 ${current}` : text) : current)
-      setAttachments(promptAttachments)
+        setAttachments(promptAttachments)
+      }
       setError(reason instanceof Error ? reason.message : String(reason))
     } finally {
       sendInFlightRef.current = false
@@ -1460,13 +1473,21 @@ ${current}` : text) : current)
    */
   const latestBlock = useMemo(() => lkHistory && working ? latestLkBlock(presentedTimeline, liveTurnID) : undefined,
     [lkHistory, working, presentedTimeline, liveTurnID])
+  const continueTurnId = conversation.currentTurn?.id
+  const continueDisabled = Boolean(working || replySettling || replyPending || hasAttention || routeChanged || sending || !interactionEnabled || modelBootstrapBlocked)
+  const resumeStoppedTurn = useRef<() => void>(() => undefined)
+  resumeStoppedTurn.current = () => { void send(true) }
+  const onContinueStoppedTurn = useCallback(() => resumeStoppedTurn.current(), [])
   const renderWorkThreadMessage = useCallback((row: MessageEnvelope) => {
     const message = row as WorkThreadMessage
     const activity = liveTurnID && message.info.role === "assistant" && message.taskdesk?.runId === liveTurnID ? waitingLabel : undefined
     return <WorkThreadBubble key={message.info.id} message={message} activity={activity} lk={lkHistory}
       latestPart={latestBlock?.message === message.info.id ? latestBlock.part : undefined}
+      onContinue={message.taskdesk?.stop && message.taskdesk.runId === continueTurnId ? onContinueStoppedTurn : undefined}
+      continueDisabled={message.taskdesk?.stop ? continueDisabled : undefined}
       read={voiceEnabled ? readVoiceReply : undefined} />
-  }, [liveTurnID, waitingLabel, lkHistory, latestBlock?.message, latestBlock?.part, voiceEnabled, readVoiceReply])
+  }, [liveTurnID, waitingLabel, lkHistory, latestBlock?.message, latestBlock?.part, voiceEnabled, readVoiceReply,
+    continueTurnId, continueDisabled, onContinueStoppedTurn])
 
   useEffect(() => {
     onAttentionChangeRef.current?.(hasAttention)
@@ -1627,7 +1648,7 @@ ${current}` : text) : current)
         commands={commands}
         attachments={attachments}
         attachmentsSupported={attachmentsSupported}
-        beforeComposer={lk ? attentionCards : undefined}
+        beforeComposer={lk && hasAttention ? <section className="lk-chat-attention" aria-label="Agent needs your input">{attentionCards}</section> : undefined}
         focusComposer={lk?.focusComposer}
         compactComposer={Boolean(lk)}
         dictation={voiceEnabled ? <DictationControl language={dictationLanguage} disabled={!interactionEnabled}

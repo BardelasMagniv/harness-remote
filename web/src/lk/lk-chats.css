@@ -274,6 +274,9 @@
 .lk-activity-block .hr-act-pre { margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-subtle); color: var(--text); font-size: .82rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lk-activity-block .hr-act-tool-row, .lk-activity-block .hr-act-thought-row { min-height: 38px; }
 .lk-activity-block .lk-tool-name { color: var(--muted-strong); font-size: .8rem; overflow-wrap: anywhere; }
+.lk-turn-stop { display: grid; justify-items: start; gap: 7px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-subtle); color: var(--text); overflow-wrap: anywhere; }
+.lk-turn-stop .lk-secondary { min-height: 40px; }
+.lk-chat-attention { flex: none; max-height: 38%; min-height: 0; overflow: auto; }
 .lk-sheet-backdrop {
   position: fixed; inset: 0; z-index: 250; display: grid; align-items: end; justify-items: center;
   background: var(--sheet-backdrop); padding: 12px 0 0;

@@ -7,6 +7,7 @@ import {
 } from "./conversation-runtime"
 import type { MachineTask, MachineTaskRun } from "./taskClient"
 import type { MessageEnvelope, MessagePart } from "./types"
+import { lkTurnStop, type LkTurnStop } from "./lk/live-activity"
 
 /** Synthetic role for Harness Remote's own timeline lines, distinct from every harness role. */
 export const CONVERSATION_EVENT_ROLE = "conversation-event"
@@ -18,6 +19,7 @@ export type WorkThreadMessageMeta = {
   agentBackend?: string
   runId?: string
   active?: boolean
+  stop?: LkTurnStop
 }
 
 export type WorkThreadMessage = MessageEnvelope & {
@@ -294,7 +296,8 @@ function assistantForTurn({
   session,
   agentID,
   agentLabel,
-  agentBackend
+  agentBackend,
+  lk
 }: {
   conversation: ConversationRuntime
   turn: ConversationTurn
@@ -304,14 +307,13 @@ function assistantForTurn({
   agentID: string
   agentLabel?: string
   agentBackend?: string
+  lk: boolean
 }): WorkThreadMessage | null {
   const assistants = (nativeTurn?.messages ?? []).filter((message) => message.info.role === "assistant")
   const outcome = typeof turn.outcome === "string" ? turn.outcome.trim() : ""
   const persistedError = turn.status === "failed" ? turnErrorText(conversation, turn) : ""
   const nativeError = terminalNativeAssistantError(assistants)
   const active = Boolean(turn.id && turn.id === conversation.currentTurn?.id && (conversation.status === "starting" || conversation.status === "running"))
-
-  if (!assistants.length && !outcome && !persistedError) return null
 
   const id = `work-thread:${conversation.id}:turn:${turn.id || index}:assistant`
   const parts = assistantParts(assistants, id)
@@ -321,6 +323,10 @@ function assistantForTurn({
 
   const created = Number(assistants[0]?.info?.time?.created) || turnStart(conversation, turn, index) + 1
   const error = nativeError || (persistedError ? { name: "TaskRunError", message: persistedError } : undefined)
+  const stop = lk && (!active || error)
+    ? lkTurnStop(turn.status, assistants, parts, Boolean(error), Boolean(turn.prompt?.trim() || nativeTurn?.user))
+    : undefined
+  if (!assistants.length && !outcome && !persistedError && !stop) return null
   const interrupted = assistants.some((message) => message.info.interrupted === true)
   return {
     info: {
@@ -338,7 +344,8 @@ function assistantForTurn({
       agentId: agentID,
       agentLabel,
       agentBackend,
-      active
+      active,
+      ...(stop ? { stop } : {})
     }
   }
 }
@@ -346,7 +353,8 @@ function assistantForTurn({
 export function buildConversationTimeline(
   conversation: ConversationRuntime,
   messagesBySession: Record<string, MessageEnvelope[]>,
-  agents: WorkThreadAgentMeta
+  agents: WorkThreadAgentMeta,
+  lk = false
 ): WorkThreadMessage[] {
   const turns = conversationTurns(conversation)
   if (turns.length === 0) {
@@ -425,7 +433,8 @@ export function buildConversationTimeline(
       session,
       agentID,
       agentLabel: agent?.label,
-      agentBackend: agent?.backend
+      agentBackend: agent?.backend,
+      lk
     })
     if (assistant) timeline.push(assistant)
   })

@@ -4,11 +4,11 @@ import { groupConversationParts, type ConversationPartGroup } from "../conversat
 import { PaperclipIcon } from "../Icons"
 import type { MessageEnvelope, MessagePart } from "../types"
 import { ActivitySection, LkActivityBlock, UnsupportedPart } from "./activity-timeline"
-import { splitLkActivity } from "../lk/live-activity"
+import { splitLkActivity, type LkTurnStop } from "../lk/live-activity"
 import { CopyButton, Markdown } from "./message-markdown"
 
 type ContentGroupValue = Extract<ConversationPartGroup, { kind: "content" }>
-type TaskDeskEnvelope = MessageEnvelope & { taskdesk?: { active?: boolean } }
+type TaskDeskEnvelope = MessageEnvelope & { taskdesk?: { active?: boolean; stop?: LkTurnStop } }
 
 /** Provider failures sometimes arrive twice: once as `message.info.error` and once as a normal text
  * part, with an HTTP status / `(type=...)` / `raw-http-request=...` suffix added by the transport.
@@ -183,8 +183,8 @@ function assistantTurnCompleted(message: MessageEnvelope): boolean {
  * state and final dialogue. A provider error can arrive one live-refresh frame before the owning
  * Conversation flips from running to failed; that terminal error wins over the stale active bit.
  */
-export function TaskDeskMessageContent({ message, lk = false, latestPart }: {
-  message: MessageEnvelope; lk?: boolean; latestPart?: string
+export function TaskDeskMessageContent({ message, lk = false, latestPart, onContinue, continueDisabled }: {
+  message: MessageEnvelope; lk?: boolean; latestPart?: string; onContinue?: () => void; continueDisabled?: boolean
 }) {
   const reportedError = messageErrorText(message)
   const hasFinalText = hasTerminalAssistantText(message.parts, reportedError)
@@ -192,6 +192,7 @@ export function TaskDeskMessageContent({ message, lk = false, latestPart }: {
   // When there is no final answer, however, the native error is already authoritative even if the
   // Conversation runtime still says running for one reconciliation frame.
   const liveTurnFailed = Boolean(reportedError) && !hasFinalText
+  const lkStop = lk ? (message as TaskDeskEnvelope).taskdesk?.stop : undefined
   const liveAssistant = message.info.role === "assistant"
     && Boolean((message as TaskDeskEnvelope).taskdesk?.active)
     && !liveTurnFailed
@@ -232,9 +233,15 @@ export function TaskDeskMessageContent({ message, lk = false, latestPart }: {
         if (group.kind === "content") return <ContentGroup group={group} key={key} />
         return <ActivitySection group={group} preferences={activityPreferences} lcCompact={lk} key={key} />
       })}
-      {turnError ? <div className="uw-message-turn-error" role="alert"><strong>Turn failed</strong><span>{turnError}</span></div> : null}
-      {interruptedWithoutFinal ? <div className="uw-message-turn-error" role="alert"><strong>Response interrupted</strong><span>The coding agent stopped before producing a final answer.</span></div> : null}
-      {stopped ? <div className="uw-message-turn-stopped" role="note">Interrupted</div> : null}
+      {lkStop ? <div className="uw-message-turn-stopped lk-turn-stop" role="note">
+        <strong>Stopped: {lkStop.reason}</strong>
+        {lkStop.reason === "error" && reportedError ? <span>{reportedError}</span> : null}
+        {onContinue ? <button className="lk-secondary" type="button" disabled={continueDisabled} onClick={onContinue}>Continue</button> : null}
+      </div> : <>
+        {turnError ? <div className="uw-message-turn-error" role="alert"><strong>Turn failed</strong><span>{turnError}</span></div> : null}
+        {interruptedWithoutFinal ? <div className="uw-message-turn-error" role="alert"><strong>Response interrupted</strong><span>The coding agent stopped before producing a final answer.</span></div> : null}
+        {stopped ? <div className="uw-message-turn-stopped" role="note">Interrupted</div> : null}
+      </>}
     </div>
   )
 }

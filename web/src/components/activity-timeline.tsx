@@ -134,10 +134,10 @@ function EditDiff({ before, after }: { before: string; after: string }) {
 }
 
 function useLkOpen(latest: boolean) {
-  const [choice, setChoice] = useState<boolean | undefined>()
-  useLayoutEffect(() => { setChoice(undefined) }, [latest])
-  const open = choice ?? latest
-  return { open, toggle: () => setChoice(!open) }
+  const [choice, setChoice] = useState<{ latest: boolean; open: boolean } | null>(null)
+  if (choice && latest !== choice.latest) setChoice(null)
+  const open = choice?.latest === latest ? choice.open : latest
+  return { open, toggle: () => setChoice({ latest, open: !open }) }
 }
 
 function ToolRow({ part, command, lk, latest = false }: { part: MessagePart; command: DetailCommand; lk?: boolean; latest?: boolean }) {
@@ -239,15 +239,13 @@ function ToolRow({ part, command, lk, latest = false }: { part: MessagePart; com
   )
 }
 
-function LkThoughtOrNote({ part, latest }: { part: MessagePart; latest: boolean }) {
+function LkThought({ part, latest }: { part: MessagePart; latest: boolean }) {
   const t = useTranslator()
   const { open, toggle } = useLkOpen(latest)
   const text = part.text
   if (!text?.trim()) return null
   const duration = formatSpan(spanMs([part]))
-  const thought = part.type === "reasoning"
-  const label = thought ? latest ? t("act.thinking") : duration ? t("act.thoughtFor", { duration }) : t("act.thought")
-    : "Progress update"
+  const label = latest ? t("act.thinking") : duration ? t("act.thoughtFor", { duration }) : t("act.thought")
   return (
     <div className={`hr-act-thought lk-activity-block${open ? " is-open" : ""}`}>
       <button type="button" className="hr-act-thought-row" aria-expanded={open} onClick={toggle}>
@@ -260,7 +258,7 @@ function LkThoughtOrNote({ part, latest }: { part: MessagePart; latest: boolean 
 }
 
 export const LkActivityBlock = memo(function LkActivityBlock({ part, latest }: { part: MessagePart; latest: boolean }) {
-  return part.type === "tool" ? <ToolRow part={part} command={null} lk latest={latest} /> : <LkThoughtOrNote part={part} latest={latest} />
+  return part.type === "tool" ? <ToolRow part={part} command={null} lk latest={latest} /> : <LkThought part={part} latest={latest} />
 })
 
 function StepList({ parts, command }: { parts: MessagePart[]; command: DetailCommand }) {

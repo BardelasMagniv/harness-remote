@@ -189,6 +189,7 @@ function transcriptPropsEqual(previous: TranscriptProps, next: TranscriptProps):
     && previous.emptyText === next.emptyText
     && previous.transcriptError === next.transcriptError
     && previous.compactComposer === next.compactComposer
+    && (!next.compactComposer || previous.renderMessage === next.renderMessage)
 }
 
 /**

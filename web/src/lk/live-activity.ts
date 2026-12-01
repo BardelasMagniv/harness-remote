@@ -1,6 +1,6 @@
-import type { MessagePart } from "../types"
+import type { MessageEnvelope, MessagePart } from "../types"
 
-type Block = { kind: "reasoning" | "tool" | "note" | "content"; parts: MessagePart[] }
+type Block = { kind: "reasoning" | "tool" | "content"; parts: MessagePart[] }
 type Row = { info: { id: string; role: string }; taskdesk?: { runId?: string }; parts: readonly MessagePart[] }
 
 export function latestLkBlock(rows: readonly Row[], turn: string | undefined) {
@@ -19,17 +19,48 @@ export function latestLkBlock(rows: readonly Row[], turn: string | undefined) {
 }
 
 export function splitLkActivity(parts: readonly MessagePart[]): Block[] {
-  let priorText = parts.length - 1
-  while (priorText >= 0 && parts[priorText].type !== "reasoning" && parts[priorText].type !== "tool") priorText--
   const blocks: Block[] = []
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i]
-    const kind = part.type === "tool" || part.type === "reasoning" ? part.type : part.type === "text" && i < priorText ? "note" : "content"
+  for (const part of parts) {
+    const kind = part.type === "tool" || part.type === "reasoning" ? part.type : "content"
     const previous = blocks[blocks.length - 1]
     if (kind === "content" && previous?.kind === kind) previous.parts.push(part)
     else blocks.push({ kind, parts: [part] })
   }
   return blocks
+}
+
+export type LkTurnStop = { reason: "cancelled" | "error" | "refusal" | "token limit" | "no final answer" }
+
+function explicitStop(value: string): LkTurnStop | undefined {
+  const normalized = value.toLowerCase().trim().replace(/[\s-]+/g, "_")
+  if (["aborted", "abort", "cancelled", "canceled", "interrupted"].includes(normalized)) return { reason: "cancelled" }
+  if (["max_tokens", "max_output_tokens", "length", "token_limit"].includes(normalized)) return { reason: "token limit" }
+  if (["refusal", "refused", "content_filter", "safety"].includes(normalized)) return { reason: "refusal" }
+  if (["error", "failed", "failure"].includes(normalized)) return { reason: "error" }
+  return undefined
+}
+
+export function lkTurnStop(status: string | undefined, assistants: readonly MessageEnvelope[], parts: readonly MessagePart[],
+  error: boolean, hasPrompt: boolean): LkTurnStop | undefined {
+  if (error) return { reason: "error" }
+  const statusStop = explicitStop(status ?? "")
+  if (statusStop) return statusStop
+  for (let index = assistants.length - 1; index >= 0; index--) {
+    const assistant = assistants[index]
+    const info = assistant.info as MessageEnvelope["info"] & { stopReason?: string; stop_reason?: string; finish?: string }
+    if (info.interrupted) return { reason: "cancelled" }
+    const reason = info.stopReason ?? info.stop_reason ?? info.finish
+    const stop = typeof reason === "string" ? explicitStop(reason) : undefined
+    if (stop) return stop
+    if (assistant.parts.some((part) => part.type === "text" && part.text?.trim())) break
+  }
+  if (!hasPrompt || !["completed", "success", "succeeded", "finished"].includes(status ?? "")) return undefined
+  for (let index = parts.length - 1; index >= 0; index--) {
+    const part = parts[index]
+    if (part.type === "text" && part.text?.trim()) return undefined
+    if (part.type === "tool" || part.type === "reasoning") break
+  }
+  return { reason: "no final answer" }
 }
 
 export function lkOutputPreview(output: string, live: boolean, truncated: boolean): string {
