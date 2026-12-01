@@ -3,6 +3,7 @@ import { ATTACHMENT_MAX_COUNT, fileToAttachment, type AttachmentPart } from "../
 import type { QueuedPromptEntry } from "../mid-turn-policy"
 import type { CommandInfo, MessageEnvelope } from "../types"
 import { AlertIcon, ChatIcon, CloseIcon, JumpToBottomIcon, JumpToTopIcon, LoadingIcon, PaperclipIcon, PlusIcon, StopCircleIcon } from "../Icons"
+import { hasNewLkActivity } from "../lk/live-activity"
 import "../taskdesk-conversation.css"
 import "../taskdesk-history-loader.css"
 import { TaskDeskMessageContent } from "./taskdesk-message-content"
@@ -239,12 +240,17 @@ const ConversationTranscript = memo(function ConversationTranscript({
   // ready transcript is painted, so the Session opens on its tail with all earlier turns still one
   // scroll away.
   const initialAnchorRef = useRef(false)
+  const previousLkTail = useRef<MessageEnvelope | undefined>()
+  const [newLkActivity, setNewLkActivity] = useState(false)
   const [jumpAffordances, setJumpAffordances] = useState<JumpAffordances>({ top: false, bottom: false })
   loadOlderRef.current = onLoadOlder
 
   function refreshJumpAffordances(element: HTMLElement) {
+    if (compactComposer) {
+      if (element.scrollHeight - element.scrollTop - element.clientHeight <= 2) setNewLkActivity(false)
+      return
+    }
     const next = jumpAffordancesFor(element)
-    if (compactComposer && !nearBottomRef.current && element.scrollHeight - element.scrollTop - element.clientHeight > 2) next.bottom = true
     setJumpAffordances((current) => current.top === next.top && current.bottom === next.bottom ? current : next)
   }
 
@@ -357,6 +363,15 @@ const ConversationTranscript = memo(function ConversationTranscript({
     })
   }, [messages, loading, ready, sending])
 
+  useEffect(() => {
+    if (!compactComposer || loading || !ready) return
+    const previous = previousLkTail.current
+    const tail = messages[messages.length - 1]
+    previousLkTail.current = tail
+    // Ignore history prepends and refreshed metadata when the newest row didn't change.
+    if (!nearBottomRef.current && !preservingOlderRef.current && hasNewLkActivity(previous, tail)) setNewLkActivity(true)
+  }, [compactComposer, loading, ready, messages])
+
   // Content can become scrollable without a scroll event (initial load, tool expansion, streaming).
   // Refresh on transcript-state changes so the buttons never wait for the user to move first.
   useEffect(() => {
@@ -414,6 +429,7 @@ const ConversationTranscript = memo(function ConversationTranscript({
     if (!current) return
     nearBottomRef.current = true
     current.scrollTo({ top: current.scrollHeight, behavior: compactComposer ? "instant" : "smooth" })
+    if (compactComposer) setNewLkActivity(false)
   }
 
   return (
@@ -487,7 +503,12 @@ const ConversationTranscript = memo(function ConversationTranscript({
         <div className="uw-transcript-reply-room" ref={spacerRef} aria-hidden="true" />
       </div>
 
-      {jumpAffordances.top || jumpAffordances.bottom ? (
+      {compactComposer && newLkActivity ? (
+        <button type="button" className="lk-new-activity" onClick={jumpToBottom}>
+          <JumpToBottomIcon size={14} />New activity
+        </button>
+      ) : null}
+      {!compactComposer && (jumpAffordances.top || jumpAffordances.bottom) ? (
         <div className="uw-transcript-jumps" aria-label="Conversation navigation">
           {jumpAffordances.top ? (
             <button type="button" className="uw-transcript-jump" onClick={jumpToTop} title="Jump to top" aria-label="Jump to top">
@@ -495,10 +516,8 @@ const ConversationTranscript = memo(function ConversationTranscript({
             </button>
           ) : null}
           {jumpAffordances.bottom ? (
-            <button type="button" className={`uw-transcript-jump${compactComposer && waiting ? " lk-new-activity" : ""}`} onClick={jumpToBottom}
-              title={compactComposer && waiting ? "New activity" : "Jump to bottom"} aria-label={compactComposer && waiting ? "New activity" : "Jump to bottom"}>
+            <button type="button" className="uw-transcript-jump" onClick={jumpToBottom} title="Jump to bottom" aria-label="Jump to bottom">
               <JumpToBottomIcon size={18} />
-              {compactComposer && waiting ? <span>New activity</span> : null}
             </button>
           ) : null}
         </div>

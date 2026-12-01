@@ -48,7 +48,6 @@ import { appendDictation } from "../lk/voice-text"
 import { useDictationLanguage } from "../lk/voice-preferences"
 import { nativeLiveReply, replyPlainText } from "../lk/voice-live-protocol"
 import { LiveVoiceScreen } from "../lk/voice-live-screen"
-import { latestLkBlock } from "../lk/live-activity"
 import { useScheduledPrompts, type ScheduledPrompt } from "../lk/scheduled-prompt"
 import { ScheduledPromptSheet } from "../lk/scheduled-prompt-sheet"
 import { scheduledCountdown } from "../lk/scheduled-prompt-time"
@@ -313,7 +312,6 @@ const WorkThreadBubble = memo(function WorkThreadBubble({
   message,
   activity,
   lk,
-  latestPart,
   onContinue,
   continueDisabled,
   read
@@ -321,7 +319,6 @@ const WorkThreadBubble = memo(function WorkThreadBubble({
   message: WorkThreadMessage
   activity?: string
   lk?: boolean
-  latestPart?: string
   onContinue?: () => void
   continueDisabled?: boolean
   read?: (message: WorkThreadMessage) => void
@@ -350,7 +347,7 @@ const WorkThreadBubble = memo(function WorkThreadBubble({
           <strong className={activity ? "uw-message-working" : undefined} {...(activity ? { role: "status", "aria-live": "polite" as const } : {})}>{activity || label}</strong>
           <time>{message.info.time.created ? new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(message.info.time.created) : ""}</time>
         </header>
-        <TaskDeskMessageContent message={message} lk={lk} latestPart={latestPart} onContinue={onContinue} continueDisabled={continueDisabled} />
+        <TaskDeskMessageContent message={message} lk={lk} onContinue={onContinue} continueDisabled={continueDisabled} />
         {!isUser && read && message.parts.some((part) => part.type === "text" && part.text?.trim())
           ? <button type="button" className="lk-read-reply" aria-label="Read reply aloud" title="Read reply aloud" onClick={() => read(message)}><VoiceIcon kind="speaker" /></button>
           : null}
@@ -1503,8 +1500,6 @@ ${current}` : text) : current)
    * of a turn belongs to the reply, so the role is part of the match - and `liveTurnID` is already
    * mutually exclusive with the pending bubble, which is the only other place this row can appear.
    */
-  const latestBlock = useMemo(() => lkHistory && working ? latestLkBlock(presentedTimeline, liveTurnID) : undefined,
-    [lkHistory, working, presentedTimeline, liveTurnID])
   const continueTurnId = conversation.currentTurn?.id
   const continueDisabled = Boolean(working || replySettling || replyPending || hasAttention || routeChanged || sending || !interactionEnabled || modelBootstrapBlocked)
   const resumeStoppedTurn = useRef<() => void>(() => undefined)
@@ -1514,11 +1509,10 @@ ${current}` : text) : current)
     const message = row as WorkThreadMessage
     const activity = liveTurnID && message.info.role === "assistant" && message.taskdesk?.runId === liveTurnID ? waitingLabel : undefined
     return <WorkThreadBubble key={message.info.id} message={message} activity={activity} lk={lkHistory}
-      latestPart={latestBlock?.message === message.info.id ? latestBlock.part : undefined}
       onContinue={message.taskdesk?.stop && message.taskdesk.runId === continueTurnId ? onContinueStoppedTurn : undefined}
       continueDisabled={message.taskdesk?.stop ? continueDisabled : undefined}
       read={voiceEnabled ? readVoiceReply : undefined} />
-  }, [liveTurnID, waitingLabel, lkHistory, latestBlock?.message, latestBlock?.part, voiceEnabled, readVoiceReply,
+  }, [liveTurnID, waitingLabel, lkHistory, voiceEnabled, readVoiceReply,
     continueTurnId, continueDisabled, onContinueStoppedTurn])
 
   useEffect(() => {

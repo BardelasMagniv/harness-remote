@@ -1,18 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { latestLkBlock, splitLkActivity, lkOutputPreview, lkExitCode, lkTurnStop } from './live-activity.ts'
+import { hasNewLkActivity, splitLkActivity, lkOutputPreview, lkExitCode, lkTurnStop } from './live-activity.ts'
 
 const p = (id, type, extra = {}) => ({ id, type, ...extra })
-const row = (id, runId, ...parts) => ({ info: { id, role: 'assistant' }, taskdesk: { runId }, parts })
+const row = (id, ...parts) => ({ info: { id, role: 'assistant' }, parts })
 
-test('only the newest visible block in the running turn is eligible to auto-open', () => {
+test('new activity follows changed tail contents, not identical refreshes or older pages', () => {
   const thought = p('t', 'reasoning', { text: 'Checking…' })
   const tool = p('c', 'tool', { state: { status: 'running' } })
   const final = p('a', 'text', { text: 'Done.' })
-  const marker = p('z', 'step-finish')
-  assert.deepEqual(latestLkBlock([row('earlier','r',thought),row('new','r',tool,marker),row('other','s',final)], 'r'), { message: 'new', part: 'c' })
-  assert.deepEqual(latestLkBlock([row('one','r',thought,tool,final)], 'r'), { message: 'one', part: 'a' })
-  assert.equal(latestLkBlock([row('one','r',thought)], undefined), undefined)
+  assert.ok(!hasNewLkActivity(row('one', thought, tool), row('one', { ...thought }, { ...tool })))
+  assert.ok(hasNewLkActivity(row('one', thought, tool), row('one', thought, p('c', 'tool', { state: { status: 'running', output: 'new' } }))))
+  assert.ok(hasNewLkActivity(row('one', thought, tool), row('one', thought, tool, final)))
+  assert.ok(hasNewLkActivity(row('one', thought), row('two', final)))
+  assert.ok(!hasNewLkActivity(row('one', thought), undefined))
 })
 
 test('reasoning and individual tools stay in order, and all prose remains content', () => {
@@ -22,12 +23,9 @@ test('reasoning and individual tools stay in order, and all prose remains conten
   ])
 })
 
-test('live output keeps 200 newest lines, but truncation keeps the first 1 KB and full-output link', () => {
-  const output = Array.from({length:250}, (_, n) => `line ${n+1}`).join('\n')+'\n'
-  assert.equal(lkOutputPreview(output, true, false).split('\n')[1], 'line 51')
-  assert.equal(lkOutputPreview(output, true, false).trimEnd().split('\n').at(-1), 'line 250')
-  assert.equal(lkOutputPreview('📞'.repeat(300), true, true), '📞'.repeat(256))
-  assert.equal(lkOutputPreview(output, false, false), output)
+test('a bridge-truncated output keeps the first 1 KB without cutting a multibyte character', () => {
+  assert.equal(lkOutputPreview('📞'.repeat(300)), '📞'.repeat(256))
+  assert.equal(lkOutputPreview('output'), 'output')
 })
 
 test('exit code uses evidence, not the tool completion status', () => {

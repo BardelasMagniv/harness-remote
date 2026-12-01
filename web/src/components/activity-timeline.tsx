@@ -133,14 +133,7 @@ function EditDiff({ before, after }: { before: string; after: string }) {
   )
 }
 
-function useLkOpen(latest: boolean) {
-  const [choice, setChoice] = useState<{ latest: boolean; open: boolean } | null>(null)
-  if (choice && latest !== choice.latest) setChoice(null)
-  const open = choice?.latest === latest ? choice.open : latest
-  return { open, toggle: () => setChoice({ latest, open: !open }) }
-}
-
-function ToolRow({ part, command, lk, latest = false }: { part: MessagePart; command: DetailCommand; lk?: boolean; latest?: boolean }) {
+function ToolRow({ part, command, lk }: { part: MessagePart; command: DetailCommand; lk?: boolean }) {
   const t = useTranslator()
   const load = useContext(LkToolOutput)
   const [full, setFull] = useState<MessagePart | null>(null)
@@ -153,24 +146,24 @@ function ToolRow({ part, command, lk, latest = false }: { part: MessagePart; com
   const state = showFull ? full.state : part.state
   const status = toolStatus(part)
   const description = describeTool(showFull ? full : part)
-  const [legacyOpen, setOpen] = useState(false)
-  const lkOpen = useLkOpen(latest)
-  const open = lk ? lkOpen.open : legacyOpen
+  const [open, setOpen] = useState(false)
   useDetailCommand(command, setOpen)
 
   const input = (state?.input && typeof state.input === "object" ? state.input : {}) as Record<string, unknown>
   const error = textValue(state?.error)
   const output = error || textValue(state?.output)
   const todos = description.kind === "todo" ? parseTodos(input.todos) : null
-  const showInput = !description.command && !description.edit && !todos
-    && (lk || ["tool", "task", "web", "search"].includes(description.kind)) && Object.keys(input).length > 0
+  const inputKeys = Object.keys(input)
+  const showInput = inputKeys.length > 0 && (lk
+    ? Boolean(truncated?.field === "state.input" || !description.command || inputKeys.length > 1)
+    : !description.command && !description.edit && !todos && ["tool", "task", "web", "search"].includes(description.kind))
   const hasBody = Boolean(lk || output || todos || description.command || description.edit || showInput || canLoad)
   const errorLine = !lk && status === "error" ? firstLine(output) : ""
   const elapsed = spanMs([part])
   const duration = lk && elapsed !== undefined && elapsed < 1000 ? `${(elapsed / 1000).toFixed(1)}s` : formatSpan(elapsed)
   const exit = lk && description.kind === "run" && status !== "running" ? lkExitCode(state?.metadata, output) : undefined
-  const preview = lk && !showFull ? lkOutputPreview(output, latest, truncated?.field === "state.output" || truncated?.field === "state.error") : output
-  const capOutput = !showFull && !(lk && (latest || truncated)) && preview.length > OUTPUT_LIMIT
+  const preview = lk && open && !showFull && (truncated?.field === "state.output" || truncated?.field === "state.error") ? lkOutputPreview(output) : output
+  const capOutput = !lk && !showFull && preview.length > OUTPUT_LIMIT
   const KindIcon = KIND_ICON[description.kind]
   const label = description.titleOnly
     ? description.name
@@ -185,7 +178,7 @@ function ToolRow({ part, command, lk, latest = false }: { part: MessagePart; com
         className="hr-act-tool-row"
         aria-expanded={hasBody ? open : undefined}
         disabled={!hasBody}
-        onClick={lk ? lkOpen.toggle : () => setOpen((value) => !value)}
+        onClick={() => setOpen((value) => !value)}
       >
         <span className="hr-act-kind" aria-hidden="true"><KindIcon size={13} /></span>
         <span className="hr-act-tool-label">
@@ -212,11 +205,11 @@ function ToolRow({ part, command, lk, latest = false }: { part: MessagePart; com
           {description.edit ? <EditDiff before={description.edit.before} after={description.edit.after} /> : null}
           {showInput ? <pre className="hr-act-pre hr-act-input">{showFull && truncated?.field === "state.input"
             ? JSON.stringify(input, null, 2) : lk && truncated?.field === "state.input"
-              ? lkOutputPreview(JSON.stringify(input, null, 2), false, true) : JSON.stringify(input, null, 2).slice(0, 2_000)}</pre> : null}
+              ? lkOutputPreview(JSON.stringify(input, null, 2)) : lk ? JSON.stringify(input, null, 2) : JSON.stringify(input, null, 2).slice(0, 2_000)}</pre> : null}
           {todos ? <TodoListView items={todos} /> : null}
           {/* The truncated body is what is on screen, but the copy carries the whole output: a stack
               trace clipped at 4000 characters is the half you cannot paste anywhere useful. */}
-          {output && !todos ? (
+          {output && (lk || !todos) ? (
             <div className="uw-code-block">
               <CopyButton text={canLoad && !showFull ? preview : output} label={canLoad && !showFull ? "Copy preview" : "Copy output"} />
               <pre className={`hr-act-pre hr-act-output${status === "error" ? " is-error" : ""}`}>
@@ -239,17 +232,18 @@ function ToolRow({ part, command, lk, latest = false }: { part: MessagePart; com
   )
 }
 
-function LkThought({ part, latest }: { part: MessagePart; latest: boolean }) {
+function LkThought({ part, live }: { part: MessagePart; live: boolean }) {
   const t = useTranslator()
-  const { open, toggle } = useLkOpen(latest)
+  const [open, setOpen] = useState(true)
   const text = part.text
   if (!text?.trim()) return null
   const duration = formatSpan(spanMs([part]))
-  const label = latest ? t("act.thinking") : duration ? t("act.thoughtFor", { duration }) : t("act.thought")
+  const running = live && !part.time?.end
+  const label = running ? t("act.thinking") : duration ? t("act.thoughtFor", { duration }) : t("act.thought")
   return (
     <div className={`hr-act-thought lk-activity-block${open ? " is-open" : ""}`}>
-      <button type="button" className="hr-act-thought-row" aria-expanded={open} onClick={toggle}>
-        <span className="hr-act-kind" aria-hidden="true">{latest ? <span className="hr-act-spinner" /> : <SparkIcon size={13} />}</span>
+      <button type="button" className="hr-act-thought-row" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        <span className="hr-act-kind" aria-hidden="true">{running ? <span className="hr-act-spinner" /> : <SparkIcon size={13} />}</span>
         <span className="hr-act-thought-label">{label}</span><span /><Chevron />
       </button>
       {open ? <div className="hr-act-thought-body"><Markdown text={text} /></div> : null}
@@ -257,8 +251,8 @@ function LkThought({ part, latest }: { part: MessagePart; latest: boolean }) {
   )
 }
 
-export const LkActivityBlock = memo(function LkActivityBlock({ part, latest }: { part: MessagePart; latest: boolean }) {
-  return part.type === "tool" ? <ToolRow part={part} command={null} lk latest={latest} /> : <LkThought part={part} latest={latest} />
+export const LkActivityBlock = memo(function LkActivityBlock({ part, live }: { part: MessagePart; live: boolean }) {
+  return part.type === "tool" ? <ToolRow part={part} command={null} lk /> : <LkThought part={part} live={live} />
 })
 
 function StepList({ parts, command }: { parts: MessagePart[]; command: DetailCommand }) {

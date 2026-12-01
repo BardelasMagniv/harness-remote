@@ -183,8 +183,8 @@ function assistantTurnCompleted(message: MessageEnvelope): boolean {
  * state and final dialogue. A provider error can arrive one live-refresh frame before the owning
  * Conversation flips from running to failed; that terminal error wins over the stale active bit.
  */
-export function TaskDeskMessageContent({ message, lk = false, latestPart, onContinue, continueDisabled }: {
-  message: MessageEnvelope; lk?: boolean; latestPart?: string; onContinue?: () => void; continueDisabled?: boolean
+export function TaskDeskMessageContent({ message, lk = false, onContinue, continueDisabled }: {
+  message: MessageEnvelope; lk?: boolean; onContinue?: () => void; continueDisabled?: boolean
 }) {
   const reportedError = messageErrorText(message)
   const hasFinalText = hasTerminalAssistantText(message.parts, reportedError)
@@ -227,7 +227,7 @@ export function TaskDeskMessageContent({ message, lk = false, latestPart, onCont
       {lkBlocks?.map((block) => {
         const part = block.parts[0]
         return block.kind === "content" ? <ContentGroup key={part.id} group={{ kind: "content", parts: block.parts }} />
-          : <LkActivityBlock key={part.id} part={part} latest={liveAssistant && latestPart === part.id} />
+          : <LkActivityBlock key={part.id} part={part} live={liveAssistant} />
       }) ?? groups?.map((group, groupIndex) => {
         const key = group.parts[0]?.id || `${message.info.id}:${groupIndex}`
         if (group.kind === "content") return <ContentGroup group={group} key={key} />
