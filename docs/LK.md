@@ -65,4 +65,13 @@ npm run package:win -- --config scripts/lk-desktop.cjs
 The unsigned NSIS installer is in `web/release/`. It does not replace an existing Harness Remote
 installation.
 
+## Voice service
+
+The LK builds allow microphone access only for their main app page. Android dictation and both
+platforms’ read-aloud use on-device speech services. Windows dictation and Live signaling require
+the ax42 voice broker over Tailscale at `https://ax42.tail833b45.ts.net:8447`. Live passes media
+directly between the device and the provider; delegated work is written through the open OMP
+chat’s existing bridge. The app never handles Codex credentials. On ax42, `/opt/lkvoice/live-contract.md`
+documents the broker contract and the Live health check.
+
 [actions]: https://github.com/BardelasMagniv/harness-remote/actions

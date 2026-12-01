@@ -363,7 +363,20 @@ function createWindow(): BrowserWindow {
     event.preventDefault()
     openExternalLink(event.url)
   })
-  contents.session.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
+  const lkAudioOrigin = (url: string) => {
+    try {
+      const parsed = new URL(url)
+      return parsed.protocol === `${lkScheme}:` && parsed.host === "app" && !parsed.username && !parsed.password
+    } catch { return false }
+  }
+  contents.session.setPermissionCheckHandler((requester, permission, origin, details) =>
+    Boolean(desktopIdentity && requester === contents && permission === "media" && details.isMainFrame
+      && details.mediaType === "audio" && lkAudioOrigin(origin)))
+  contents.session.setPermissionRequestHandler((requester, permission, callback, details) => callback(
+    Boolean(desktopIdentity && requester === contents && permission === "media" && details.isMainFrame
+      && lkAudioOrigin(details.requestingUrl) && "mediaTypes" in details
+      && details.mediaTypes?.length === 1 && details.mediaTypes[0] === "audio")
+  ))
   contents.session.on("will-download", (event) => event.preventDefault())
   contents.on("context-menu", (_event, params) => {
     // The renderer owns the language preference and mirrors it onto <html lang>, so the menu reads

@@ -17,6 +17,12 @@ Tap **+ New chat** to start a coding chat. Choose the machine, project, and agen
 
 Tap the title to rename a coding chat. Tap the model name below the message line to change model or effort. Tap a **Worked…** line to expand its steps; large tool results offer **Show full output**. If a long history stalls, tap **Retry**. Use **⋮** for **Model & mode**, **Continue on another machine**, **Handoff & lineage details**, **Outcome**, and **Open in Team** when available. **Open via other account** appears when a second account can open that chat. **Archive** and **Delete** ask for confirmation. Archiving may stop a running turn.
 
+## Speak or listen in an OMP chat
+
+- **Dictate a draft:** Hold the microphone beside **Send**, speak, then release. Review or edit the text before tapping **Send**; releasing the microphone does not send anything. The first use may ask for microphone access; allow access and then hold the button again. Choose **English** or **Hebrew** in **Home → App settings → Appearance → Dictation language**. Android uses offline speech recognition on the phone. Windows sends the recording to your private ax42 transcription service over Tailscale.
+- **Read a reply:** Tap the speaker below an agent’s reply. To hear new replies while that chat is open, turn on **⋮ → Auto-read replies**. It is off by default and saved per chat on this device. If the app reports a missing voice, install an offline English or Hebrew voice in your device’s text-to-speech settings.
+- **Start Live:** Tap the phone icon in the chat header. Speak when Live displays **Listening**. Captions appear during the call. When Live needs OMP to do work, it sends a turn to the chat you opened; you can review the prompt and result in that chat. Use **Mute** to disable your microphone or **Hang up** to return to chat. Hanging up stops audio, not work already accepted by OMP. Live uses your ax42 Codex sign-in and a Tailscale connection.
+
 ## Inbox, Tasks, and Team
 
 - **Inbox** shows coding chats under **Waiting for you**, then board approvals, decisions, and assigned tasks under **Company**, newest first. Tap a row to open it in the app. To approve or reject a request, open its approval row. The same total appears on the Inbox badge and on Home.

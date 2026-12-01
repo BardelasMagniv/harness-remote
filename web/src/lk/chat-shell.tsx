@@ -3,6 +3,7 @@ import { Capacitor } from "@capacitor/core"
 import { App } from "@capacitor/app"
 import { AgentIcon, ChatIcon, CloseIcon, PlusIcon, SettingsIcon, TaskListIcon } from "../Icons"
 import { useDialogDismiss } from "../useDialogDismiss"
+import type { LkLiveOptions } from "./voice-live-screen"
 import { frameMessage, lkPath, LK_BACK_REQUEST, PAPERCLIP_ORIGIN, TEAM_ORIGIN, type BoardInboxItem, type CompanySummary, type LkTextSize, type LkTheme, type StandupSession } from "./unified"
 
 export type LkTab = "chats" | "inbox" | "tasks" | "team" | "home"
@@ -13,6 +14,8 @@ export type LkConversationOptions = {
   linkedHistory: ReactNode
   modelRequest: number
   focusComposer: boolean
+  autoRead?: boolean
+  live?: LkLiveOptions
 }
 
 export function LkBackIcon() {

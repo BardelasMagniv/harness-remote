@@ -42,6 +42,7 @@ type Props = {
   beforeComposer?: ReactNode
   focusComposer?: boolean
   compactComposer?: boolean
+  dictation?: ReactNode
   loadOlderOnScroll?: boolean
   onAttachmentsChange?: (attachments: AttachmentPart[]) => void
   onAttachmentError?: (message: string) => void
@@ -519,6 +520,7 @@ export function TaskDeskConversation({
   beforeComposer,
   focusComposer = false,
   compactComposer = false,
+  dictation,
   loadOlderOnScroll = false,
   onAttachmentsChange,
   onAttachmentError,
@@ -780,7 +782,7 @@ export function TaskDeskConversation({
           </div>
         ) : null}
         {compactComposer ? <>
-          <div className="lk-composer-line">{attachmentControl}<div className="lk-composer-entry">{draftInput}{actions}</div></div>
+          <div className="lk-composer-line">{attachmentControl}<div className="lk-composer-entry">{draftInput}{dictation}{actions}</div></div>
           <div className="lk-composer-model">{composerAccessory}{hintLabel}</div>
         </> : <>
           {draftInput}

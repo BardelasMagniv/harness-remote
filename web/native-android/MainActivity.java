@@ -3,8 +3,10 @@ package ai.harness.remote;
 import android.util.Log;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
+import android.webkit.PermissionRequest;
 
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.WebViewListener;
 
 public class MainActivity extends BridgeActivity {
@@ -13,8 +15,22 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(BackgroundAttentionPlugin.class);
         registerPlugin(LiveEventsPlugin.class);
         registerPlugin(PairingScannerPlugin.class);
+        final boolean lk = "ai.harness.remote.lk".equals(getPackageName());
+        if (lk) registerPlugin(LkVoicePlugin.class);
         super.onCreate(savedInstanceState);
         if (bridge != null) {
+            if (lk) bridge.getWebView().setWebChromeClient(new BridgeWebChromeClient(bridge) {
+                @Override
+                public void onPermissionRequest(PermissionRequest request) {
+                    final String[] resources = request.getResources();
+                    final boolean local = "http://localhost".equals(request.getOrigin().toString())
+                        || "http://localhost/".equals(request.getOrigin().toString());
+                    if (local && resources.length == 1 && PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resources[0])
+                        && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        request.grant(resources);
+                    } else request.deny();
+                }
+            });
             bridge.addWebViewListener(new WebViewListener() {
                 /**
                  * Android may kill the WebView renderer while the app sits in the background. Left

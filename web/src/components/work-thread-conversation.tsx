@@ -41,6 +41,12 @@ import { SessionModeList, SessionModeMenu, useSessionModes } from "./session-mod
 import { harnessIconUrl } from "../harness-icons"
 import { useTranslator } from "../useTranslator"
 import { LkToolOutput } from "../lk/tool-output"
+import { DictationControl, VoiceIcon } from "../lk/voice-controls"
+import { speakReply, stopReplySpeech } from "../lk/voice-device"
+import { appendDictation } from "../lk/voice-text"
+import { useDictationLanguage } from "../lk/voice-preferences"
+import { nativeLiveReply, replyPlainText } from "../lk/voice-live-protocol"
+import { LiveVoiceScreen } from "../lk/voice-live-screen"
 import type { LkConversationOptions } from "../lk/chat-shell"
 
 const INITIAL_PAGE_SIZE = 200
@@ -118,7 +124,7 @@ type Props = {
   }
   /** Session-level context that shares the toolbar row instead of claiming a row of its own. */
   toolbarAccessory?: ReactNode
-  lk?: Pick<LkConversationOptions, "modelRequest" | "focusComposer">
+  lk?: Pick<LkConversationOptions, "modelRequest" | "focusComposer" | "autoRead" | "live">
   onHistoryPage?: (sessionId: string, page: MessagePage, before?: string) => void
 }
 
@@ -301,11 +307,13 @@ export function ConversationStatePill({
 const WorkThreadBubble = memo(function WorkThreadBubble({
   message,
   activity,
-  lk
+  lk,
+  read
 }: {
   message: WorkThreadMessage
   activity?: string
   lk?: boolean
+  read?: (message: WorkThreadMessage) => void
 }) {
   const meta = message.taskdesk
   if (message.info.role === CONVERSATION_EVENT_ROLE) {
@@ -332,6 +340,9 @@ const WorkThreadBubble = memo(function WorkThreadBubble({
           <time>{message.info.time.created ? new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(message.info.time.created) : ""}</time>
         </header>
         <TaskDeskMessageContent message={message} lk={lk} />
+        {!isUser && read && message.parts.some((part) => part.type === "text" && part.text?.trim())
+          ? <button type="button" className="lk-read-reply" aria-label="Read reply aloud" title="Read reply aloud" onClick={() => read(message)}><VoiceIcon kind="speaker" /></button>
+          : null}
       </div>
     </article>
   )
@@ -404,6 +415,7 @@ export function WorkThreadConversation({
   const [models, setModels] = useState<ModelOption[]>([])
   const [modelsLoading, setModelsLoading] = useState(false)
   const t = useTranslator()
+  const dictationLanguage = useDictationLanguage()
   const [targetModelKey, setTargetModelKey] = useState(initialModelKey)
   const [controlsOpen, setControlsOpen] = useState(false)
   const effortAnchorRef = useRef<HTMLDivElement>(null)
@@ -1284,6 +1296,93 @@ ${current}` : text) : current)
     )
   }, [visibleTimeline, preparingReply, replyTurnID])
 
+  const voiceEnabled = Boolean(lk && currentAgent?.backend === "omp")
+  const readVoiceReply = useCallback((message: WorkThreadMessage) => {
+    const text = replyPlainText(message)
+    if (text) void speakReply(text).catch((error: unknown) => setError(error instanceof Error ? error.message : "Read-aloud unavailable."))
+  }, [])
+  const voicedReply = useRef<{ id: string; hydrated: boolean }>({ id: "", hydrated: false })
+  useEffect(() => {
+    if (!voiceEnabled || loading || working || replySettling || hasAttention) return
+    let latest: WorkThreadMessage | undefined
+    for (let index = presentedTimeline.length - 1; index >= 0; index--) {
+      const entry = presentedTimeline[index]
+      if (entry.info.role === "assistant" && entry.parts.some((p) => p.type === "text" && p.text?.trim())) { latest = entry; break }
+    }
+    if (latest && voicedReply.current.hydrated && voicedReply.current.id !== latest.info.id && lk?.autoRead && !lk.live && !document.hidden) readVoiceReply(latest)
+    voicedReply.current = { id: latest?.info.id || "", hydrated: true }
+  }, [voiceEnabled, loading, working, replySettling, hasAttention, presentedTimeline, lk?.autoRead, lk?.live, readVoiceReply])
+  useEffect(() => {
+    if (!voiceEnabled) return
+    const hide = () => { if (document.hidden) stopReplySpeech() }
+    document.addEventListener("visibilitychange", hide)
+    return () => { document.removeEventListener("visibilitychange", hide); stopReplySpeech() }
+  }, [voiceEnabled])
+
+  const voiceTurn = useRef<{ id: string; resolve: (text: string) => void } | null>(null)
+  async function delegateLive(prompt: string, signal: AbortSignal): Promise<string> {
+    if (!voiceEnabled || !interactionEnabled || loading || modelBootstrapBlocked || routeChanged || hasAttention
+      || working || replySettling || replyPending || sendInFlightRef.current || voiceTurn.current) {
+      return "This OMP chat is not ready for a new turn. Open the chat to check its status or answer any pending question."
+    }
+    sendInFlightRef.current = true
+    setSending(true)
+    setError(null)
+    try {
+      const current = await controller.refreshConversation(baseConfig, conversation.id)
+      signal.throwIfAborted()
+      if (isActive(current)) return "This OMP chat is still working. Wait until it finishes before asking it to do more."
+      const next = await controller.continueConversation(baseConfig, conversation.id, {
+        prompt,
+        agentId: currentAgentID,
+        model: selectedModel ?? current.model
+      })
+      onConversationUpdateRef.current(next)
+      conversationRef.current = next
+      void refreshCurrentTail(next)
+      void refreshAttention(next)
+      const turn = next.currentTurn?.id
+      if (!turn || turn === current.currentTurn?.id) return "The prompt did not start a new turn. Open the chat to see whether it is queued."
+      if (signal.aborted) return ""
+      setAwaitingReplyTurnID(turn)
+      setSentInCurrentView(true)
+      const { promise, resolve } = Promise.withResolvers<string>()
+      voiceTurn.current = { id: turn, resolve }
+      const detach = () => resolve("")
+      signal.addEventListener("abort", detach, { once: true })
+      return promise.finally(() => {
+        signal.removeEventListener("abort", detach)
+        if (voiceTurn.current?.id === turn) voiceTurn.current = null
+      })
+    } catch (reason) {
+      if (signal.aborted) return ""
+      if (isTransportFailure(reason)) {
+        onConnectionIssueRef.current?.()
+        return "I couldn't confirm delivery. Check the chat before repeating this request."
+      }
+      return "This OMP chat could not start the voice request. Open the chat to try again."
+    } finally {
+      sendInFlightRef.current = false
+      setSending(false)
+    }
+  }
+  useEffect(() => {
+    const pending = voiceTurn.current
+    if (!pending) return
+    if (hasAttention && conversation.currentTurn?.id === pending.id) {
+      pending.resolve("The coding agent needs your input. Return to the chat to answer its request.")
+      return
+    }
+    const turn = conversationTurns(conversation).find(({ id }) => id === pending.id)
+    if (!turn || turn.status === "starting" || turn.status === "running") return
+    if (turn.status === "cancelled" || turn.status === "failed") {
+      pending.resolve("The coding turn did not finish. Open the chat for details.")
+      return
+    }
+    const text = nativeLiveReply(timeline, pending.id)
+    if (text) pending.resolve(text)
+  }, [conversation, hasAttention, timeline])
+
   const waitingLabel = hasAttention
     ? "Waiting for your input"
     : freshSend
@@ -1467,6 +1566,8 @@ ${current}` : text) : current)
         beforeComposer={lk ? attentionCards : undefined}
         focusComposer={lk?.focusComposer}
         compactComposer={Boolean(lk)}
+        dictation={voiceEnabled ? <DictationControl language={dictationLanguage} disabled={!interactionEnabled}
+          onText={(text) => setDraft((draft) => appendDictation(draft, text))} /> : undefined}
         loadOlderOnScroll={lkHistory}
         composerAccessory={(
           <div className="tdw-effort-anchor" ref={effortAnchorRef}>
@@ -1627,10 +1728,12 @@ ${current}` : text) : current)
               message={message as WorkThreadMessage}
               activity={activity}
               lk={Boolean(lk)}
+              read={voiceEnabled ? readVoiceReply : undefined}
             />
           )
         }}
       /></LkToolOutput.Provider>
+      {voiceEnabled && lk?.live ? <LiveVoiceScreen {...lk.live} delegate={delegateLive} /> : null}
     </div>
   )
 }

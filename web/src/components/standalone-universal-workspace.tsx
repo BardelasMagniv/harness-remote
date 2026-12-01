@@ -93,6 +93,8 @@ import { LkStatus, rememberLkMachine, type LkChatGroup, type LkChatListOptions }
 import { chatTitle, LK_CHAT_TITLES_CHANGED, loadPromptTitles, UNTITLED_CHAT } from "../lk/chat-list"
 import { LK_BACK_REQUEST, LK_TEXT_SIZE_STORAGE, loadLkTextSize, standupAgent, standupSessionId, type CompanyChat, type LkTextSize, type LkTheme, type StandupSession } from "../lk/unified"
 import { useCompanySummary } from "../lk/use-company-summary"
+import { autoReadReplies, loadDictationLanguage, saveAutoReadReplies, saveDictationLanguage } from "../lk/voice-preferences"
+import { VoiceIcon } from "../lk/voice-controls"
 
 /** The 2.x shell persisted its sidebar width and this one did not, so a large monitor got the same
  *  rail as a laptop. Its own key: the two shells have different rails and different defaults. */
@@ -643,6 +645,7 @@ function MobileSettingsPage({ onClose, onOpenPlugins, lk }: {
     return lk && preference === "system" ? "dark" : preference
   })
   const [textSize, setTextSize] = useState(loadLkTextSize)
+  const [dictationLanguage, setDictationLanguage] = useState(loadDictationLanguage)
   const [skin, setSkin] = useState<SkinPreference>(loadSkinPreference)
   const [recents, setRecents] = useState(loadRecentsEnabled)
   const [hideRules, setHideRules] = useState(loadHideRules)
@@ -799,6 +802,12 @@ function MobileSettingsPage({ onClose, onOpenPlugins, lk }: {
                 document.documentElement.dataset.lkTextSize = size
                 notifyPreferencesChanged()
               }} aria-label="Text size"><option value="s">Small</option><option value="m">Medium</option><option value="l">Large</option></select></label>
+              <label><strong>Dictation language</strong><select aria-label="Dictation language" value={dictationLanguage} onChange={(event) => {
+                const language = event.target.value
+                if (language !== "en-US" && language !== "he-IL") return
+                setDictationLanguage(language)
+                saveDictationLanguage(language)
+              }}><option value="en-US">English</option><option value="he-IL">Hebrew</option></select></label>
             </div>
             {lk.machines}
             <NotificationSettingsGroup t={t} />
@@ -1053,6 +1062,9 @@ function NativeSessionsWorkspace({
     return () => window.removeEventListener(LK_CHAT_TITLES_CHANGED, update)
   }, [lkShell])
   const [lkMenu, setLkMenu] = useState(false)
+  const [lkAutoRead, setLkAutoRead] = useState(false)
+  const [lkLiveKey, setLkLiveKey] = useState<string | null>(null)
+  const closeLkLive = useCallback(() => setLkLiveKey(null), [])
   const [lkDetail, setLkDetail] = useState<LkDetail | null>(null)
   const [lkDelete, setLkDelete] = useState(false)
   const [lkRenameRequest, setLkRenameRequest] = useState(0)
@@ -1457,6 +1469,8 @@ function NativeSessionsWorkspace({
     setSessionViewRevision((value) => value + 1)
     setMobileDetailOpen(true)
     if (lkShell) {
+      setLkAutoRead(autoReadReplies(target.key))
+      setLkLiveKey(null)
       onCloseSettings?.()
       const runtime = runtimesRef.current.find(({ snapshot }) => snapshot?.machine.id === target.machineID)
       if (runtime) rememberLkMachine(runtime.machine.id)
@@ -1665,6 +1679,8 @@ function NativeSessionsWorkspace({
         onCloseDetail: () => setLkDetail(null),
         modelRequest: lkModelRequest,
         focusComposer: lkFocusComposer,
+        autoRead: lkAutoRead,
+        live: chatOnScreen && !settings && selected.key === lkLiveKey ? { title: selected.title, close: closeLkLive } : undefined,
         linkedHistory: <>
           {linkedHistory}
           <dl className="lk-session-facts">
@@ -1691,6 +1707,7 @@ function NativeSessionsWorkspace({
     const learnedTitle = selected ? lkPromptTitles.get(selected.key) ?? (group?.title === UNTITLED_CHAT ? undefined : group?.title) : undefined
     const target = selected ? { ...selected, title: chatTitle(selected.title, learnedTitle) } : null
     function backToChats() {
+      closeLkLive()
       setMobileDetailOpen(false)
       setLkMenu(false)
       setLkDetail(null)
@@ -1700,6 +1717,7 @@ function NativeSessionsWorkspace({
       tab={lkTab}
       settings={settings}
       onTabChange={(tab) => {
+        closeLkLive()
         onCloseSettings?.()
         setLkTab(tab)
         setLkTeamFocus(null)
@@ -1735,6 +1753,8 @@ function NativeSessionsWorkspace({
             <small title={target.directory}>{[account?.project || selectedProject, account?.machine || selectedMachine?.name, target.backend === "omp" ? "" : target.agentLabel].filter(Boolean).join(" · ")}</small>
           </div>
           {working ? <LkStatus status="working" /> : null}
+          {target.backend === "omp" ? <button className="lk-icon" type="button" aria-label="Start Live voice" title="Start Live voice"
+            disabled={!selectedInteractionEnabled} onClick={() => setLkLiveKey(target.key)}><VoiceIcon kind="call" /></button> : null}
           <button className="lk-icon lk-more" type="button" aria-label="Chat actions" aria-haspopup="dialog" aria-expanded={lkMenu} onClick={() => setLkMenu(true)}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="12" cy="19" r="1.7" /></svg>
           </button>
@@ -1756,6 +1776,11 @@ function NativeSessionsWorkspace({
             <button type="button" onClick={() => { setLkMenu(false); setLkDetail("continue") }}>Continue on another machine</button>
             <button type="button" onClick={() => { setLkMenu(false); setLkDetail("lineage") }}>Handoff &amp; lineage details</button>
             <button type="button" onClick={() => { setLkMenu(false); setLkDetail("outcome") }}>Outcome</button>
+            {target.backend === "omp" ? <button type="button" aria-pressed={lkAutoRead} onClick={() => {
+              const enabled = !lkAutoRead
+              saveAutoReadReplies(target.key, enabled)
+              setLkAutoRead(enabled)
+            }}>Auto-read replies <small>{lkAutoRead ? "On" : "Off"}</small></button> : null}
             {standupAgent(target.backend) && standupSessionId(target.sessionID) ? <button type="button" onClick={() => {
               backToChats()
               if (standupAgent(target.backend)) setLkTeamFocus({ sessionId: target.sessionID, agent: target.backend })
@@ -2040,6 +2065,7 @@ export function StandaloneUniversalWorkspace({
     void CapacitorApp.addListener("backButton", () => {
       if (lkShell) {
         const controls = [
+          "[data-lk-live-dismiss]",
           "[data-machine-pairing-dialog] .uw-manager-close",
           ".hr-rules-modal header button",
           ".hr-session-action-panel [data-dismiss='session-actions']",

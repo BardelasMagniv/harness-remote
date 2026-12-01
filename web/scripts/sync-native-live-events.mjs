@@ -6,10 +6,12 @@ const source = resolve(root, "native-android")
 const target = resolve(root, "android/app/src/main/java/ai/harness/remote")
 const manifest = resolve(root, "android/app/src/main/AndroidManifest.xml")
 const appGradle = resolve(root, "android/app/build.gradle")
+const lkBuild = process.env.LK_APP_ID === "ai.harness.remote.lk"
 
 if (!existsSync(target)) throw new Error("Android project not found; run npx cap sync android first")
 const javaFiles = [
   "MainActivity.java",
+  "LkVoicePlugin.java",
   "LiveEventsPlugin.java",
   "PairingScannerPlugin.java",
   "BackgroundAttentionPlugin.java",
@@ -56,6 +58,27 @@ if (existsSync(resourceSource)) {
 if (!existsSync(manifest)) throw new Error("Android manifest not found after Capacitor sync")
 let manifestText = readFileSync(manifest, "utf8")
 let changed = false
+const microphone = '<uses-permission android:name="android.permission.RECORD_AUDIO" />'
+if (lkBuild && !manifestText.includes(microphone)) {
+  manifestText = manifestText.replace(/(<manifest\b[^>]*>)/, `$1\n    ${microphone}`)
+  changed = true
+} else if (!lkBuild && manifestText.includes(microphone)) {
+  manifestText = manifestText.replace(`\n    ${microphone}`, "")
+  changed = true
+}
+const speechQueries = `
+    <!-- LK Voice service visibility -->
+    <queries>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+    </queries>`
+if (lkBuild && !manifestText.includes(speechQueries)) {
+  manifestText = manifestText.replace(/(<manifest\b[^>]*>)/, `$1${speechQueries}`)
+  changed = true
+} else if (!lkBuild && manifestText.includes(speechQueries)) {
+  manifestText = manifestText.replace(speechQueries, "")
+  changed = true
+}
 
 // The background service is an explicit opt-in consequence of pairing: notification permission is
 // requested at runtime, and the battery exemption is the one system dialog Android requires for
