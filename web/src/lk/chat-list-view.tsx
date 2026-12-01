@@ -172,7 +172,9 @@ export function LkChatList(props: Props) {
   const request = props.teamRequest
   useEffect(() => {
     if (!request || request === consumedTeamRequest.current) return
-    const chat = groups.find((row) => row.backend === request.agent && row.sessionId === request.sessionId)
+    // Team's live stage and standup server evidence come from ax42, not the paired PC.
+    const chat = groups.find((row) => row.backend === request.agent && row.sessionId === request.sessionId
+      && /^(server|server-account2)$/i.test(row.machine.trim()))
     if (chat && !chat.disabled) {
       consumedTeamRequest.current = request
       chat.open(chat.title)
