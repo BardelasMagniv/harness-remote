@@ -16,8 +16,15 @@
     <string name="hr_outcome_channel_description">Ready and failed Sessions from your background agents.</string>
     <string name="hr_outcome_ready_title">Session ready</string>
     <string name="hr_outcome_failed_title">Session failed</string>
+    <string name="hr_outcome_stopped_title">Turn stopped</string>
     <string name="hr_outcome_ready_body">A turn finished. Open the Session to review the result.</string>
     <string name="hr_outcome_failed_body">The Session stopped with an error.</string>
+    <string name="hr_outcome_stopped_body">Open the Session to review or continue.</string>
+    <string name="lk_company_approval_title">Company approval pending</string>
+    <plurals name="lk_company_approval_body">
+        <item quantity="one">%d approval is waiting for you.</item>
+        <item quantity="other">%d approvals are waiting for you.</item>
+    </plurals>
     <string name="hr_attention_channel_name">Attention</string>
     <string name="hr_attention_channel_description">Permissions and questions that need your attention</string>
     <string name="hr_attention_permission_title">Authorization required</string>

@@ -77,4 +77,9 @@ final class AttentionRequest {
     String resolutionPrefix() {
         return machineID + "\u0000" + agentID + "\u0000" + sessionID + "\u0000" + family() + "\u0000";
     }
+
+    AttentionRequest resolved() {
+        return new AttentionRequest(Transition.RESOLVED, kind, machineID, machineName, agentID, agentLabel,
+            sessionID, directory, requestID, null, null, null, null, null, null, fallbackKey);
+    }
 }

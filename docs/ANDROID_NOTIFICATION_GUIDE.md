@@ -34,6 +34,35 @@ restrictions first; the other settings only help some vendors.
 After changing these, open Harness Remote once so it can reconcile the paired machines and restart
 the service.
 
+## LK Chats alerts
+
+Open LK Chats once after installing an update and keep its **Background connection** active. On
+Samsung, go to **Settings → Apps → LK Chats → Notifications → Allow notifications** if alerts
+are off. Keep **Attention** and **Session outcomes** enabled and set to **Alert**, not **Silent**.
+The connection's own quiet notification is expected; it is not an alert.
+
+With the phone locked or showing another app, send a test prompt from a paired server or PC:
+
+| What happens | Android notification |
+| --- | --- |
+| The agent asks a question | **Input required** |
+| The agent asks for permission | **Authorization required** |
+| A turn finishes | **Session ready** |
+| The agent stops without finishing | **Turn stopped** |
+| The turn ends with an error | **Session failed** |
+| A new company approval is pending | **Company approval pending** |
+
+Tap an agent notification to open its chat; tap the company notification to open **Home →
+Approvals**. Once an agent request is answered, its notification is removed. Opening the same chat
+suppresses completion alerts while you're already looking at it. **Needs attention** controls
+question, permission and company alerts. **Failed** includes stopped turns.
+
+Company alerts use your existing Tailnet connection to Paperclip. LK Chats checks for a new
+approval about every 30 seconds while the background service can run; Doze and an offline Tailnet
+can delay delivery. Pending approvals are checked again after reconnection. An older paired bridge
+that doesn't report why a turn ended can still report a finished turn, but cannot distinguish
+stopped from ready. No Google push setup is needed.
+
 ## Emulator functional matrix
 
 `.github/workflows/android-emulator.yml` runs the background attention instrumentation suite on

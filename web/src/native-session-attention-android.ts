@@ -46,6 +46,27 @@ export function parseAndroidAttentionActivation(url: string): AndroidAttentionAc
 export function subscribeAndroidAttentionActivation(
   onActivation: (activation: AndroidAttentionActivation) => void
 ): () => void {
+  return subscribeAndroidActivation(parseAndroidAttentionActivation, onActivation)
+}
+
+export function parseAndroidCompanyApprovalActivation(url: string): boolean | null {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === "harnessremote:" && attentionAuthority(parsed) === "company-approvals"
+      && !parsed.username && !parsed.password && !parsed.port && !parsed.hash
+      && (!parsed.pathname || parsed.pathname === "//company-approvals")
+      && parsed.searchParams.size === 1 && /^[0-9]{13}$/.test(parsed.searchParams.get("event") ?? "")
+      ? true : null
+  } catch {
+    return null
+  }
+}
+
+export function subscribeAndroidCompanyApprovalActivation(onActivation: () => void): () => void {
+  return subscribeAndroidActivation(parseAndroidCompanyApprovalActivation, onActivation)
+}
+
+function subscribeAndroidActivation<T>(parse: (url: string) => T | null, onActivation: (value: T) => void): () => void {
   if (Capacitor.getPlatform() !== "android") return () => undefined
 
   let closed = false
@@ -59,7 +80,7 @@ export function subscribeAndroidAttentionActivation(
   }
   const emit = (url: string | undefined) => {
     if (closed || !url || seen.has(url)) return
-    const activation = parseAndroidAttentionActivation(url)
+    const activation = parse(url)
     if (!activation) return
     remember(url)
     onActivation(activation)

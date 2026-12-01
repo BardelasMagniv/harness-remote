@@ -80,6 +80,7 @@ public final class BackgroundAttentionService extends Service {
     private ConnectivityManager.NetworkCallback networkCallback;
     private AttentionNotificationCenter attentionNotifications;
     private SessionOutcomeCenter sessionOutcomes;
+    private CompanyApprovalMonitor companyApprovals;
     private PowerManager.WakeLock wakeLock;
     private final PermissionReplyTracker permissionReplies = new PermissionReplyTracker();
     private volatile boolean shuttingDown;
@@ -114,6 +115,10 @@ public final class BackgroundAttentionService extends Service {
             thread.setDaemon(true);
             return thread;
         });
+        if ("ai.harness.remote.lk".equals(getPackageName())) {
+            companyApprovals = new CompanyApprovalMonitor(this, mainHandler, executor);
+            companyApprovals.start();
+        }
         registerNetworkCallback();
     }
 
@@ -313,6 +318,7 @@ public final class BackgroundAttentionService extends Service {
     private void shutdown() {
         if (shuttingDown) return;
         shuttingDown = true;
+        if (companyApprovals != null) companyApprovals.stop();
         BackgroundAttentionStatus.running = false;
         unregisterNetworkCallback();
         List<MachineRuntime> snapshot;
@@ -662,7 +668,13 @@ public final class BackgroundAttentionService extends Service {
                     if (removed != null) removed.stop();
                 }
                 for (AgentInfo agent : agents) {
-                    if (streams.containsKey(agent.id)) continue;
+                    AgentStream current = streams.get(agent.id);
+                    if (current != null && current.agent.questions == agent.questions
+                        && current.agent.permissions == agent.permissions) {
+                        current.refreshPending(false);
+                        continue;
+                    }
+                    if (current != null) current.stop();
                     AgentStream stream = new AgentStream(agent);
                     streams.put(agent.id, stream);
                     stream.start();
@@ -724,12 +736,17 @@ public final class BackgroundAttentionService extends Service {
             final Object pauseLock = new Object();
             final AtomicBoolean restartRequested = new AtomicBoolean(false);
             final Set<String> pendingOutcomePolls = new HashSet<>();
+            final Map<String, AttentionRequest> pendingRequests = new HashMap<>();
+            boolean pendingRefreshDirty;
+            boolean pendingRefreshRunning;
+            boolean usesPendingSnapshots;
             volatile Thread worker;
             volatile HttpURLConnection connection;
             volatile boolean connected;
 
             AgentStream(AgentInfo agent) {
                 this.agent = agent;
+                usesPendingSnapshots = !"opencode".equals(agent.backend);
             }
 
             void start() {
@@ -740,6 +757,10 @@ public final class BackgroundAttentionService extends Service {
 
             void stop() {
                 stopped.set(true);
+                synchronized (this) {
+                    for (AttentionRequest request : pendingRequests.values()) attentionNotifications.resolve(request.resolved());
+                    pendingRequests.clear();
+                }
                 HttpURLConnection active = connection;
                 if (active != null) active.disconnect();
                 synchronized (pauseLock) {
@@ -776,6 +797,7 @@ public final class BackgroundAttentionService extends Service {
                         }
                         backoff.reset();
                         setConnected(true);
+                        refreshPending(false);
                         try (BufferedReader reader = new BufferedReader(
                             new InputStreamReader(current.getInputStream(), StandardCharsets.UTF_8)
                         )) {
@@ -828,6 +850,14 @@ public final class BackgroundAttentionService extends Service {
 
             private void dispatchFrame(String data) {
                 if (data == null || data.isEmpty()) return;
+                JSONObject envelope;
+                try {
+                    envelope = new JSONObject(data);
+                } catch (org.json.JSONException ignored) {
+                    return;
+                }
+                JSONObject nested = envelope.optJSONObject("payload");
+                JSONObject payload = nested == null ? envelope : nested;
                 AttentionNotificationCenter center = attentionNotifications;
                 if (center != null) {
                     AttentionRequest request = AttentionEventParser.parse(
@@ -837,11 +867,15 @@ public final class BackgroundAttentionService extends Service {
                         agent.label,
                         agent.questions,
                         agent.permissions,
-                        data
+                        envelope,
+                        payload
                     );
                     if (request != null) {
                         if (request.transition == AttentionRequest.Transition.ASKED) center.show(request);
                         else center.resolve(request);
+                    } else if (payload.optJSONObject("properties") == null) {
+                        String type = payload.optString("type", "");
+                        if (type.startsWith("question.") || type.startsWith("permission.")) refreshPending(true);
                     }
                 }
                 SessionOutcomeCenter outcomes = sessionOutcomes;
@@ -851,13 +885,77 @@ public final class BackgroundAttentionService extends Service {
                     nativeMachineName,
                     agent.id,
                     agent.label,
-                    agent.backend,
-                    data
+                    payload
                 );
                 if (outcome != null) {
                     outcomes.onEvent(outcome);
                 } else {
-                    scheduleOutcomePoll(data);
+                    scheduleOutcomePoll(payload);
+                }
+            }
+
+            /** ACP frames invalidate the pending lists; they don't contain a request id or body. */
+            private synchronized void refreshPending(boolean fromEvent) {
+                if (fromEvent) usesPendingSnapshots = true;
+                if (!usesPendingSnapshots || (!agent.questions && !agent.permissions)
+                    || stopped.get() || shuttingDown || executor == null) return;
+                pendingRefreshDirty = true;
+                if (pendingRefreshRunning) return;
+                pendingRefreshRunning = true;
+                try {
+                    executor.execute(this::readPendingRequests);
+                } catch (java.util.concurrent.RejectedExecutionException ignored) {
+                    pendingRefreshRunning = false;
+                }
+            }
+
+            private void readPendingRequests() {
+                for (;;) {
+                    synchronized (this) {
+                        if (!pendingRefreshDirty || stopped.get() || shuttingDown) {
+                            pendingRefreshRunning = false;
+                            return;
+                        }
+                        pendingRefreshDirty = false;
+                    }
+                    if (agent.questions) reconcilePending(AttentionRequest.Kind.QUESTION, "question");
+                    if (agent.permissions) reconcilePending(AttentionRequest.Kind.PERMISSION, "permission");
+                }
+            }
+
+            private void reconcilePending(AttentionRequest.Kind kind, String path) {
+                HttpURLConnection poll = null;
+                try {
+                    poll = openJson(machine.baseUrl + "/v1/agents/" + encode(agent.id) + "/" + path);
+                    if (poll.getResponseCode() != HttpURLConnection.HTTP_OK) return;
+                    JSONArray rows = new JSONArray(readBody(poll.getInputStream(), 1_000_000));
+                    Map<String, AttentionRequest> current = new HashMap<>();
+                    for (int index = 0; index < rows.length(); index++) {
+                        AttentionRequest request = AttentionEventParser.pending(
+                            nativeMachineID, nativeMachineName, agent.id, agent.label, kind, rows.optJSONObject(index)
+                        );
+                        if (request == null) return; // An incomplete snapshot cannot clear a current request.
+                        current.put(request.notificationKey(), request);
+                    }
+                    synchronized (this) {
+                        if (stopped.get() || shuttingDown) return;
+                        java.util.Iterator<Map.Entry<String, AttentionRequest>> previous = pendingRequests.entrySet().iterator();
+                        while (previous.hasNext()) {
+                            Map.Entry<String, AttentionRequest> entry = previous.next();
+                            if (entry.getValue().kind != kind || current.containsKey(entry.getKey())) continue;
+                            attentionNotifications.resolve(entry.getValue().resolved());
+                            previous.remove();
+                        }
+                        for (Map.Entry<String, AttentionRequest> entry : current.entrySet()) {
+                            if (pendingRequests.put(entry.getKey(), entry.getValue()) == null) {
+                                attentionNotifications.show(entry.getValue());
+                            }
+                        }
+                    }
+                } catch (IOException | org.json.JSONException ignored) {
+                    // Keep the last good snapshot through reconnects and transient HTTP failures.
+                } finally {
+                    if (poll != null) poll.disconnect();
                 }
             }
 
@@ -866,15 +964,10 @@ public final class BackgroundAttentionService extends Service {
              * but not the OpenCode-style session.idle/session.status frames. Poll the authoritative
              * Session list (debounced per active Session) so a completed turn still produces Ready.
              */
-            private void scheduleOutcomePoll(String raw) {
-                if (raw == null || (!raw.contains("\"message.updated\"") && !raw.contains("\"session.updated\""))) return;
-                String sessionID;
-                try {
-                    JSONObject event = new JSONObject(raw);
-                    sessionID = cleanIdentifier(event.optString("sessionId", event.optString("sessionID", "")));
-                } catch (Exception ignored) {
-                    return;
-                }
+            private void scheduleOutcomePoll(JSONObject event) {
+                String type = event.optString("type", "");
+                if (!"message.updated".equals(type) && !"session.updated".equals(type)) return;
+                String sessionID = cleanIdentifier(event.optString("sessionId", event.optString("sessionID", "")));
                 if (sessionID == null) return;
                 keepAwakeForWork();
                 // Poll soon after the first frame so a short turn is still seen busy.
@@ -1003,7 +1096,7 @@ public final class BackgroundAttentionService extends Service {
         }
     }
 
-    private static String readBody(InputStream input, int maximum) throws IOException {
+    static String readBody(InputStream input, int maximum) throws IOException {
         StringBuilder body = new StringBuilder();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
             char[] buffer = new char[4096];

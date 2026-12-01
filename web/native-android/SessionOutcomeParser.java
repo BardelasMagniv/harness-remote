@@ -14,12 +14,9 @@ final class SessionOutcomeParser {
         String machineName,
         String agentID,
         String agentLabel,
-        String backend,
-        String raw
+        JSONObject payload
     ) {
-        if (!AttentionDeepLink.validID(machineID) || !AttentionDeepLink.validID(agentID) || raw == null || raw.isEmpty()) return null;
-        JSONObject payload = eventPayload(raw);
-        if (payload == null) return null;
+        if (!AttentionDeepLink.validID(machineID) || !AttentionDeepLink.validID(agentID)) return null;
         String type = payload.optString("type", "").trim();
         JSONObject properties = payload.optJSONObject("properties");
         String sessionID = sessionID(payload, properties);
@@ -45,6 +42,24 @@ final class SessionOutcomeParser {
             // DeepSeek/ACP “cannot reach …” failures completely silent on the phone.
             kind = SessionOutcomeEvent.Kind.FAILED;
             errorMessage = errorMessage(properties);
+            if (errorMessage == null) errorMessage = cleanError(payload.optString("message", ""));
+        } else if ("session.updated".equals(type)) {
+            JSONObject completion = payload.optJSONObject("turnCompletion");
+            if (completion == null) return null;
+            String reason = completion.optString("stopReason", "").trim().toLowerCase(java.util.Locale.US);
+            errorMessage = cleanError(completion.optString("errorMessage", ""));
+            if ("cancelled".equals(reason) || "canceled".equals(reason) || "aborted".equals(reason)
+                || "abort".equals(reason) || "interrupted".equals(reason)) {
+                kind = SessionOutcomeEvent.Kind.STOPPED;
+            } else if (errorMessage != null) {
+                kind = SessionOutcomeEvent.Kind.FAILED;
+            } else if ("end_turn".equals(reason)) {
+                kind = SessionOutcomeEvent.Kind.COMPLETED;
+            } else if (!reason.isEmpty()) {
+                kind = SessionOutcomeEvent.Kind.STOPPED;
+            } else {
+                return null;
+            }
         } else {
             return null;
         }
@@ -58,16 +73,6 @@ final class SessionOutcomeParser {
             sessionID,
             errorMessage
         );
-    }
-
-    private static JSONObject eventPayload(String raw) {
-        try {
-            JSONObject envelope = new JSONObject(raw);
-            JSONObject payload = envelope.optJSONObject("payload");
-            return payload != null ? payload : envelope;
-        } catch (Exception ignored) {
-            return null;
-        }
     }
 
     private static String sessionID(JSONObject payload, JSONObject properties) {

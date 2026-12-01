@@ -55,6 +55,7 @@ final class SessionOutcomeCenter {
             case WORKING:
                 state.working = true;
                 state.lastOutcome = null;
+                state.inferredReady = false;
                 cancel(state);
                 break;
             case IDLE:
@@ -63,6 +64,7 @@ final class SessionOutcomeCenter {
                 // The busy edge comes from the live stream or from the service's status polls.
                 if (!state.working) return;
                 state.working = false;
+                state.inferredReady = true;
                 if (BackgroundAttentionVisibility.isVisible(event.machineID, event.agentID, event.sessionID)) {
                     state.lastOutcome = "READY";
                     cancel(state);
@@ -75,8 +77,33 @@ final class SessionOutcomeCenter {
                 cancel(state);
                 post(event, "READY");
                 break;
+            case COMPLETED:
+                state.working = false;
+                // If the status poll won the race, this is proof of the same Ready, not another alert.
+                if (state.inferredReady) {
+                    state.inferredReady = false;
+                    if ("READY".equals(state.lastOutcome)) return;
+                }
+                cancel(state);
+                if (BackgroundAttentionVisibility.isVisible(event.machineID, event.agentID, event.sessionID)) {
+                    state.lastOutcome = "READY";
+                    return;
+                }
+                post(event, "READY");
+                break;
+            case STOPPED:
+                state.working = false;
+                state.inferredReady = false;
+                cancel(state);
+                if (BackgroundAttentionVisibility.isVisible(event.machineID, event.agentID, event.sessionID)) {
+                    state.lastOutcome = "STOPPED";
+                    return;
+                }
+                post(event, "STOPPED");
+                break;
             case FAILED:
                 state.working = false;
+                state.inferredReady = false;
                 if (BackgroundAttentionVisibility.isVisible(event.machineID, event.agentID, event.sessionID)) {
                     state.lastOutcome = "FAILED";
                     cancel(state);
@@ -130,10 +157,13 @@ final class SessionOutcomeCenter {
         PendingIntent contentIntent = PendingIntent.getActivity(context, notificationID, intent, pendingFlags);
 
         boolean ready = "READY".equals(outcome);
-        String title = context.getString(ready ? R.string.hr_outcome_ready_title : R.string.hr_outcome_failed_title);
+        boolean stopped = "STOPPED".equals(outcome);
+        String title = context.getString(ready ? R.string.hr_outcome_ready_title
+            : stopped ? R.string.hr_outcome_stopped_title : R.string.hr_outcome_failed_title);
         String body = compactBody(
             ready
                 ? context.getString(R.string.hr_outcome_ready_body)
+                : stopped ? context.getString(R.string.hr_outcome_stopped_body)
                 : event.errorMessage != null ? event.errorMessage : context.getString(R.string.hr_outcome_failed_body),
             event.machineName + " · " + event.agentLabel + " · " + shortSession(event.sessionID)
         );
@@ -209,6 +239,7 @@ final class SessionOutcomeCenter {
 
     private static final class SessionState {
         boolean working;
+        boolean inferredReady;
         String lastOutcome;
         int notificationID;
     }

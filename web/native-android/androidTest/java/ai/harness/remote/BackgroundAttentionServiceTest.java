@@ -260,6 +260,57 @@ public class BackgroundAttentionServiceTest {
     }
 
     @Test
+    public void reconcilesFlatAcpAttentionEventsAgainstPendingRequests() throws Exception {
+        startService();
+        waitFor("machine connected", () -> BackgroundAttentionStatus.isMachineConnected(FakeMachineServer.MACHINE_ID), 15_000);
+        String questionTitle = context.getString(R.string.hr_attention_question_title);
+        String permissionTitle = context.getString(R.string.hr_attention_permission_title);
+        server.questions = "[{\"id\":\"acp-question-1\",\"sessionID\":\"session-1\","
+            + "\"questions\":[{\"question\":\"Which branch?\"}]}]";
+        server.permissions = "[{\"id\":\"acp-permission-1\",\"sessionID\":\"session-1\","
+            + "\"permission\":\"Needs access\"}]";
+        server.sendEvent("{\"type\":\"question.asked\",\"sessionId\":\"session-1\"}");
+        waitFor("ACP question notification", () -> attentionNotification(questionTitle) != null, 5_000);
+        waitFor("ACP approval notification", () -> attentionNotification(permissionTitle) != null, 5_000);
+        assertTrue(notificationBody(attentionNotification(questionTitle)).contains("Which branch?"));
+        server.questions = "[]";
+        server.sendEvent("{\"type\":\"question.replied\",\"sessionId\":\"session-1\"}");
+        waitFor("answered question removed", () -> attentionNotification(questionTitle) == null, 5_000);
+        assertNotNull("the independent approval is still pending", attentionNotification(permissionTitle));
+        server.permissions = "[]";
+        server.sendEvent("{\"type\":\"permission.replied\",\"sessionId\":\"session-1\"}");
+        waitFor("answered approval removed", () -> attentionNotification(permissionTitle) == null, 5_000);
+    }
+
+    @Test
+    public void explicitAcpCompletionsDoNotRequireABusyPoll() throws Exception {
+        startService();
+        waitFor("machine connected", () -> BackgroundAttentionStatus.isMachineConnected(FakeMachineServer.MACHINE_ID), 15_000);
+        String readyTitle = context.getString(R.string.hr_outcome_ready_title);
+        String stoppedTitle = context.getString(R.string.hr_outcome_stopped_title);
+        server.sendEvent("{\"type\":\"session.updated\",\"sessionId\":\"fast-1\",\"turnCompletion\":{\"stopReason\":\"end_turn\"}}");
+        waitFor("fast completion notification", () -> attentionNotification(readyTitle) != null, 5_000);
+        server.sendEvent("{\"type\":\"session.updated\",\"sessionId\":\"fast-1\",\"turnCompletion\":{\"stopReason\":\"cancelled\"}}");
+        waitFor("stopped notification", () -> attentionNotification(stoppedTitle) != null, 5_000);
+        assertEquals("Stop replaces Ready for the same Session", 0, attentionNotificationCount(readyTitle));
+    }
+
+    @Test
+    public void companyApprovalSnapshotsDetectNewIdsAtTheSamePendingCount() throws Exception {
+        CompanyApprovalMonitor.Snapshot first = companyApprovalSnapshot("first");
+        CompanyApprovalMonitor.Snapshot second = companyApprovalSnapshot("second");
+        assertTrue(first.hasNewApproval(null));
+        assertTrue(second.hasNewApproval(first));
+        assertTrue(!second.hasNewApproval(second));
+        assertNull(CompanyApprovalMonitor.Snapshot.parse(new org.json.JSONObject("{\"approvals\":{\"pending\":-1}}")));
+    }
+
+    private static CompanyApprovalMonitor.Snapshot companyApprovalSnapshot(String id) throws Exception {
+        return CompanyApprovalMonitor.Snapshot.parse(new org.json.JSONObject("{\"approvals\":{\"pending\":1},"
+            + "\"inbox\":{\"items\":[{\"kind\":\"approval\",\"id\":\"" + id + "\"}]}}"));
+    }
+
+    @Test
     public void notifiesReadyAndFailedSessionOutcomesOnce() throws Exception {
         startService();
         waitFor("machine connected", () -> BackgroundAttentionStatus.isMachineConnected(FakeMachineServer.MACHINE_ID), 15_000);

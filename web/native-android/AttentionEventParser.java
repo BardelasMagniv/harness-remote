@@ -18,11 +18,10 @@ final class AttentionEventParser {
         String agentLabel,
         boolean questions,
         boolean permissions,
-        String raw
+        JSONObject envelope,
+        JSONObject payload
     ) {
-        if (!AttentionDeepLink.validID(machineID) || !AttentionDeepLink.validID(agentID) || raw == null || raw.isEmpty()) return null;
-        JSONObject payload = eventPayload(raw);
-        if (payload == null) return null;
+        if (!AttentionDeepLink.validID(machineID) || !AttentionDeepLink.validID(agentID)) return null;
         String type = payload.optString("type", "").trim();
         if (type.isEmpty()) return null;
         JSONObject properties = payload.optJSONObject("properties");
@@ -43,6 +42,21 @@ final class AttentionEventParser {
             ? AttentionRequest.Transition.ASKED
             : AttentionRequest.Transition.RESOLVED;
 
+        String directory = cleanText(envelope.optString("directory", ""), 1000);
+        if (directory == null) directory = cleanText(properties.optString("directory", ""), 1000);
+        return request(machineID, machineName, agentID, agentLabel, kind, transition, properties, directory);
+    }
+
+    static AttentionRequest pending(String machineID, String machineName, String agentID, String agentLabel,
+                                    AttentionRequest.Kind kind, JSONObject row) {
+        if (row == null || firstID(row, "id") == null) return null;
+        return request(machineID, machineName, agentID, agentLabel, kind, AttentionRequest.Transition.ASKED,
+            row, cleanText(row.optString("directory", ""), 1000));
+    }
+
+    private static AttentionRequest request(String machineID, String machineName, String agentID, String agentLabel,
+                                            AttentionRequest.Kind kind, AttentionRequest.Transition transition,
+                                            JSONObject properties, String directory) {
         String sessionID = firstID(properties, "sessionID", "sessionId");
         if (sessionID == null) {
             JSONObject session = properties.optJSONObject("session");
@@ -59,8 +73,6 @@ final class AttentionEventParser {
             JSONObject request = properties.optJSONObject("request");
             if (request != null) requestID = firstID(request, "id", "requestID");
         }
-        String directory = directory(raw, properties);
-
         String action = null;
         String explanation = null;
         String command = null;
@@ -86,7 +98,7 @@ final class AttentionEventParser {
             }
         }
 
-        String seed = sessionID + "\u0000" + type + "\u0000" + (action != null ? action : question);
+        String seed = sessionID + "\u0000" + kind + "\u0000" + (action != null ? action : question);
         String fallbackKey = Integer.toHexString(seed.hashCode());
         return new AttentionRequest(
             transition,
@@ -106,27 +118,6 @@ final class AttentionEventParser {
             question,
             fallbackKey
         );
-    }
-
-    private static JSONObject eventPayload(String raw) {
-        try {
-            JSONObject envelope = new JSONObject(raw);
-            JSONObject payload = envelope.optJSONObject("payload");
-            return payload != null ? payload : envelope;
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
-    private static String directory(String raw, JSONObject properties) {
-        try {
-            JSONObject envelope = new JSONObject(raw);
-            String value = cleanText(envelope.optString("directory", ""), 1000);
-            if (value != null) return value;
-        } catch (Exception ignored) {
-            // Fall through to the properties envelope.
-        }
-        return properties == null ? null : cleanText(properties.optString("directory", ""), 1000);
     }
 
     private static String firstID(JSONObject object, String... names) {

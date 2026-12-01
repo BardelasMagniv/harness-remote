@@ -5,6 +5,8 @@ final class SessionOutcomeEvent {
     enum Kind {
         WORKING,
         IDLE,
+        COMPLETED,
+        STOPPED,
         FAILED
     }
 

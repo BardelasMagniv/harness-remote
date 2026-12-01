@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { Capacitor } from "@capacitor/core"
 import { App } from "@capacitor/app"
+import { subscribeAndroidCompanyApprovalActivation } from "../native-session-attention-android"
 import { AgentIcon, ChatIcon, CloseIcon, PinIcon, PlusIcon, TaskListIcon } from "../Icons"
 import { useDialogDismiss } from "../useDialogDismiss"
 import type { LkLiveOptions } from "./voice-live-screen"
@@ -120,6 +121,13 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
     setTeamView("call")
     onTabChange(next)
   }
+
+  const openCompanyApprovals = useRef<() => void>(() => undefined)
+  openCompanyApprovals.current = () => {
+    pickTab("home")
+    setHomePage({ section: "approvals", title: "Approvals" })
+  }
+  useEffect(() => subscribeAndroidCompanyApprovalActivation(() => openCompanyApprovals.current()), [])
 
   function appBack() {
     if (homeSheet) setHomeSheet(null)
