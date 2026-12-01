@@ -31,6 +31,7 @@ export class AcpClient extends EventEmitter {
   #command
   #args
   #spawn
+  #permissionMode
   #preferredAuthMethod
   #authenticate
   #environment
@@ -51,11 +52,12 @@ export class AcpClient extends EventEmitter {
   #stderr = ""
   #stderrPartial = ""
 
-  constructor({ command = "omp", args = ["acp"], permissionMode: _permissionMode, preferredAuthMethod, authenticate = true, formElicitation = false, environment = {}, cwd, spawnProcess = spawn } = {}) {
+  constructor({ command = "omp", args = ["acp"], permissionMode = "prompt", preferredAuthMethod, authenticate = true, formElicitation = false, environment = {}, cwd, spawnProcess = spawn } = {}) {
     super()
     this.#formElicitation = formElicitation
     this.#command = command
     this.#args = args
+    this.#permissionMode = permissionMode
     this.#preferredAuthMethod = preferredAuthMethod
     this.#authenticate = authenticate !== false
     this.#environment = environment && typeof environment === "object" ? { ...environment } : {}
@@ -364,13 +366,10 @@ export class AcpClient extends EventEmitter {
     // Treat its timeout as an inactivity watchdog, not a wall-clock cap on legitimate long turns.
     if (typeof message.params?.sessionId === "string") this.#touchSessionActivity(message.params.sessionId, message.params.update)
 
-    // A JSON-RPC message carrying both an id and a method is an agent-initiated
-    // request. Permission requests stay pending until the user chooses explicitly.
+    // A JSON-RPC message carrying both an id and a method is an agent-initiated request.
     if (message.id !== undefined && message.method) {
       if (message.method === "session/request_permission") {
-        if (this.#holdPermissionRequest(message.id, message.params)) {
-          this.emit("permission-request", { id: message.id, params: message.params })
-        }
+        this.#requestPermission(message.id, message.params)
       } else if (this.#formElicitation && message.method === "elicitation/create") {
         this.#holdQuestion(message.id, message.params)
       } else {
@@ -403,20 +402,31 @@ export class AcpClient extends EventEmitter {
     }
   }
 
-  #holdPermissionRequest(id, params) {
-    if (!this.#child || !this.#child.stdin?.writable) return false
-    if ((typeof id !== "string" && typeof id !== "number") || this.#pendingPermissions.has(id)) {
+  #requestPermission(id, params) {
+    if (!this.#child?.stdin?.writable) return
+    if ((typeof id !== "string" && typeof id !== "number") || this.#pendingPermissions.has(id) || this.#pendingQuestions.has(id)) {
       this.emit("protocol-error", new Error("ACP adapter emitted an invalid or duplicate permission request id"))
-      return false
+      return
+    }
+    const options = Array.isArray(params?.options) ? params.options : []
+    if (this.#permissionMode === "allow") {
+      // Prefer a grant for this call over persisting a grant in the native harness.
+      const choice = (kind) => options.find((option) => option?.kind === kind
+        && (typeof option.optionId === "string" || typeof option.optionId === "number"))
+      const option = choice("allow_once") ?? choice("allow_always")
+      const outcome = option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" }
+      this.#child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, result: { outcome } })}\n`)
+      this.emit("permission", { optionId: option?.optionId })
+      return
     }
     this.#pendingPermissions.set(id, {
       child: this.#child,
       generation: this.#processGeneration,
       sessionID: params?.sessionId,
-      options: Array.isArray(params?.options) ? params.options : []
+      options
     })
     this.#setPermissionWaiting(params?.sessionId, id, true)
-    return true
+    this.emit("permission-request", { id, params })
   }
 
   #setPermissionWaiting(sessionID, id, waiting) {

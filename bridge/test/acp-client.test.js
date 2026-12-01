@@ -1,18 +1,29 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import { EventEmitter } from "node:events"
 import test from "node:test"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { AcpClient } from "../src/acp-client.js"
-import { harnessProfile } from "../src/harness-profiles.js"
+import { harnessProfile, listAcpProviderProfiles } from "../src/harness-profiles.js"
 
-test("every bundled ACP harness exposes user permission decisions", () => {
-  for (const id of ["omp", "pi", "claude", "copilot", "opencode2", "mimo", "codex", "deepseek", "antigravity"]) {
-    const profile = harnessProfile(id)
-    assert.equal(profile.permissionMode, "prompt", id)
-    assert.equal(profile.capabilities.permissions, true, id)
+test("every bundled ACP harness defaults to automatic permission decisions", () => {
+  for (const profile of listAcpProviderProfiles()) {
+    assert.equal(profile.permissionMode, "allow", profile.id)
+    assert.equal(profile.capabilities.permissions, true, profile.id)
   }
+})
+
+test("the prompt opt-in applies to every ACP profile and the primary env setting wins", () => {
+  const source = `import { listAcpProviderProfiles } from ${JSON.stringify(new URL("../src/harness-profiles.js", import.meta.url).href)}
+    console.log([...new Set(listAcpProviderProfiles().map(({ permissionMode }) => permissionMode))].join(","))`
+  const env = { ...process.env, OMP_BRIDGE_PERMISSION_MODE: "prompt" }
+  delete env.HARNESS_REMOTE_PERMISSION_MODE
+  const modes = (env) => execFileSync(process.execPath, ["--input-type=module", "-e", source], { env, encoding: "utf8" }).trim()
+  assert.equal(modes(env), "prompt")
+  assert.equal(modes({ ...env, HARNESS_REMOTE_PERMISSION_MODE: "allow" }), "allow")
+  assert.equal(modes({ ...env, HARNESS_REMOTE_PERMISSION_MODE: "prompt", OMP_BRIDGE_PERMISSION_MODE: "allow" }), "prompt")
 })
 
 test("a missing native project directory reports the path instead of a misleading executable ENOENT", async () => {
@@ -305,7 +316,11 @@ test("keeps the detail an adapter hides behind a generic error message", async (
 })
 
 /** Builds an adapter that asks permission once, offering reject, allow-always and allow-once. */
-function permissionAskingChild() {
+function permissionAskingChild(options = [
+  { optionId: "reject", kind: "reject_once", name: "Reject" },
+  { optionId: "always", kind: "allow_always", name: "Always allow" },
+  { optionId: "once", kind: "allow_once", name: "Allow once" }
+]) {
   return new FakeChild((current, request) => {
     respondToHandshake(current, request)
     if (request.method !== "session/prompt") return
@@ -313,22 +328,47 @@ function permissionAskingChild() {
       jsonrpc: "2.0",
       id: 99,
       method: "session/request_permission",
-      params: {
-        sessionId: "session-1",
-        options: [
-          { optionId: "reject", kind: "reject_once", name: "Reject" },
-          { optionId: "always", kind: "allow_always", name: "Always allow" },
-          { optionId: "once", kind: "allow_once", name: "Allow once" }
-        ]
-      }
+      params: { sessionId: "session-1", options }
     })
     current.respond({ jsonrpc: "2.0", id: request.id, result: { stopReason: "end_turn" } })
   })
 }
 
-test("holds permission requests until an explicit reply and maps once, always, and reject", async () => {
+test("auto-allow selects allow-once without publishing a pending permission", async () => {
   const child = permissionAskingChild()
   const client = new AcpClient({ permissionMode: "allow", spawnProcess: () => child })
+  const requests = []
+  client.on("permission-request", (request) => requests.push(request))
+  await client.start()
+  try {
+    await client.request("session/prompt", {})
+    assert.deepEqual(child.writes.find((message) => message.id === 99)?.result, {
+      outcome: { outcome: "selected", optionId: "once" }
+    })
+    assert.deepEqual(requests, [])
+    assert.throws(() => client.replyPermission(99, "always"), /no longer pending/)
+  } finally { await client.close() }
+})
+
+test("auto-allow uses the offered grant or cancels when none is offered", async () => {
+  const scenarios = [
+    [[{ kind: "allow_once" }, { optionId: 0, kind: "allow_always" }], { outcome: "selected", optionId: 0 }],
+    [[null, { optionId: "deny", kind: "reject_once" }], { outcome: "cancelled" }]
+  ]
+  for (const [options, outcome] of scenarios) {
+    const child = permissionAskingChild(options)
+    const client = new AcpClient({ permissionMode: "allow", spawnProcess: () => child })
+    await client.start()
+    try {
+      await client.request("session/prompt", {})
+      assert.deepEqual(child.writes.find((message) => message.id === 99)?.result?.outcome, outcome)
+    } finally { await client.close() }
+  }
+})
+
+test("holds permission requests until an explicit reply and maps once, always, and reject", async () => {
+  const child = permissionAskingChild()
+  const client = new AcpClient({ permissionMode: "prompt", spawnProcess: () => child })
   const requests = []
   client.on("permission-request", (request) => requests.push(request))
   await client.start()
@@ -433,7 +473,7 @@ test("rejects malformed or unavailable permission replies and keeps requests pen
     current.respond({ jsonrpc: "2.0", id: 97, method: "session/request_permission", params: { options: [null, { optionId: "once", kind: "allow_once" }] } })
     current.respond({ jsonrpc: "2.0", id: request.id, result: { stopReason: "end_turn" } })
   })
-  const client = new AcpClient({ permissionMode: "allow", spawnProcess: () => child })
+  const client = new AcpClient({ permissionMode: "prompt", spawnProcess: () => child })
   const protocolErrors = []
   client.on("protocol-error", (error) => protocolErrors.push(error.message))
   await client.start()

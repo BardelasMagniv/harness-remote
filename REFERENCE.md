@@ -606,11 +606,9 @@ because Codex only reports the available models as part of the load it is refusi
 visibility is not restricted by `--root`: the bridge enumerates every Codex
 session on the machine.
 
-**The bridge waits for your decision on tool permissions.** Codex can still ask
-for permission in its CLI mode; through ACP the request appears in Harness
-Remote until you allow or deny it. Nothing is granted automatically, and the
-same caveats as the Claude Code backend apply to what the agent can reach once
-you approve an action.
+**The LK bridge automatically grants ACP tool permission requests by default.**
+Codex's native CLI policy is unchanged. To wait for a decision in the app instead,
+run the bridge with [permission prompting enabled](#session-modes).
 
 ## Run Locally (Web)
 
@@ -682,10 +680,18 @@ changes, is in [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
 
 ### Session modes
 
-A tool permission request offers what the harness offers: Allow once, Always allow, or Deny.
-"Always allow" is scoped by the harness, usually to that kind of tool or command, so it does
-not stop the next, different request. To ask less often, switch the Session's **mode**: the
-harness's own setting for how much it does without asking.
+The LK bridge defaults to `HARNESS_REMOTE_PERMISSION_MODE=allow` for every ACP harness.
+It chooses **Allow once** when the harness offers it, otherwise **Always allow** if offered;
+it cancels a request with no allow option. The bridge does not show an approval card, and
+questions such as OMP's `ask` still require an answer. Only use automatic approval for a
+trusted machine and account: tools can act with the account's operating-system permissions.
+
+Set `HARNESS_REMOTE_PERMISSION_MODE=prompt` and restart the bridge to opt in to cards.
+When a request appears, open its Session and choose **Allow once**, **Always allow**, or
+**Deny**, as offered by the harness. **Always allow** is scoped by the harness, usually to
+that kind of tool or command. This bridge setting does not switch the Session's native
+**mode**, which controls how often the harness asks in the first place. The legacy
+`OMP_BRIDGE_PERMISSION_MODE` alias is used only if the `HARNESS_REMOTE_` setting is unset.
 
 The modes are never invented by Harness Remote. The bridge reads them from the harness over
 ACP (the `configOptions` entry with `category: "mode"`, or the older `modes` field) and shows

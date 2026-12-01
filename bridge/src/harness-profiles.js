@@ -26,6 +26,13 @@ const COMMON_ACP_LIFECYCLE_CONTRACT = {
   reconnect: "daemon-reconciliation"
 }
 
+const permissionMode = process.env.HARNESS_REMOTE_PERMISSION_MODE ?? process.env.OMP_BRIDGE_PERMISSION_MODE ?? "allow"
+if (permissionMode !== "allow" && permissionMode !== "prompt") {
+  throw new Error("HARNESS_REMOTE_PERMISSION_MODE must be allow or prompt")
+}
+const deepseekPackageFallback =
+  (process.env.HARNESS_REMOTE_DEEPSEEK_PACKAGE_FALLBACK ?? process.env.OMP_BRIDGE_DEEPSEEK_PACKAGE_FALLBACK) !== "0"
+
 const COMMON_CAPABILITIES = {
   sessions: true,
   prompt: true,
@@ -57,7 +64,7 @@ export const HARNESS_PROFILES = {
     detectCommands: ["omp"],
     launchPriority: 30,
     args: ["acp"],
-    permissionMode: "prompt",
+    permissionMode,
     historyLoader: createOmpHistoryLoader(),
     // OMP's journal is the only place a message has a stable identity. Its ACP stream mints a new
     // `messageId` for every live message and mints new ones again on every `session/load` replay,
@@ -115,7 +122,7 @@ export const HARNESS_PROFILES = {
     launchPriority: 40,
     args: ["--yes", "--package=@automatalabs/pi-acp@0.5.0", "pi-acp"],
     adapterCommand: "pi-acp",
-    permissionMode: "prompt",
+    permissionMode,
     historyLoader: createPiHistoryLoader(),
     preserveListedTimestamps: true,
     // PI journals are authoritative for transcript and title metadata. session/load is a live-session
@@ -178,7 +185,7 @@ export const HARNESS_PROFILES = {
     // The embedded Agent SDK cannot always find its optional native Claude binary. Point it at the
     // user's installed CLI, which is what the adapter is meant to drive.
     environment: claudeAdapterEnvironment(),
-    permissionMode: "prompt",
+    permissionMode,
     preserveListedTimestamps: true,
     reloadOnHistoryRefresh: false,
     // session/load replays the complete native transcript, split per Anthropic API message, while
@@ -244,7 +251,7 @@ export const HARNESS_PROFILES = {
     detectCommands: ["copilot"],
     launchPriority: 50,
     args: ["--acp", "--stdio", ...(process.env.HARNESS_REMOTE_COPILOT_MODEL ? ["--model", process.env.HARNESS_REMOTE_COPILOT_MODEL] : [])],
-    permissionMode: "prompt",
+    permissionMode,
     lifecycleContract: COMMON_ACP_LIFECYCLE_CONTRACT,
     modelVariantConfigIDs: [],
     sessionContract: {
@@ -289,7 +296,7 @@ export const HARNESS_PROFILES = {
     // removed project. ACP replay remains authoritative when loading writer configuration.
     replayAuthoritative: true,
     allowPackageFallback: true,
-    permissionMode: "prompt",
+    permissionMode,
     lifecycleContract: COMMON_ACP_LIFECYCLE_CONTRACT,
     modelVariantConfigIDs: ["effort"],
     modelVariantDefaultValues: ["default"],
@@ -320,7 +327,7 @@ export const HARNESS_PROFILES = {
     detectCommands: ["mimo"],
     launchPriority: 70,
     args: ["acp"],
-    permissionMode: "prompt",
+    permissionMode,
     // Current MiMo ACP advertises `opencode-login` but its authenticate RPC throws
     // "Authentication not implemented". It relies on credentials configured in the CLI itself.
     authenticate: false,
@@ -386,7 +393,7 @@ export const HARNESS_PROFILES = {
     // explicitly and invoke its published binary instead of relying on npx package-spec inference.
     args: ["--yes", "--package=@agentclientprotocol/codex-acp@1.13.1", "codex-acp"],
     adapterCommand: "codex-acp",
-    permissionMode: "prompt",
+    permissionMode,
     // The adapter checks the existing account before each operation. Calling authenticate
     // during discovery forces token refresh and can open a browser login on app startup.
     // Reuse the native account; a missing login should surface as an auth error instead.
@@ -448,11 +455,11 @@ export const HARNESS_PROFILES = {
     launchPriority: 80,
     args: ["--yes", "--package=@openma/deepseek-harness-acp@0.4.40", "dsh-acp"],
     adapterCommand: "dsh-acp",
-    allowPackageFallback: true,
+    allowPackageFallback: deepseekPackageFallback,
     // On the first npx launch the adapter also unpacks its bundled runtime. Give that cold start
     // time to finish before the ACP handshake is treated as failed.
     packageStartupTimeoutMs: 240_000,
-    permissionMode: "prompt",
+    permissionMode,
     historyLoader: createDeepseekHistoryLoader(),
     // The DSH journal is the authoritative transcript even when a `dsh web` process owns the
     // Session. Reading it avoids session/load's single-writer rejection while the app is watching.
@@ -509,8 +516,7 @@ export const HARNESS_PROFILES = {
     // The CLI reads the user's cached sign-in. Calling authenticate during discovery could open
     // an OAuth browser without a user action; `agy` or `agy acp --login` handles initial sign-in.
     authenticate: false,
-    // ACP permission requests remain pending until the user answers in the app.
-    permissionMode: "prompt",
+    permissionMode,
     lifecycleContract: COMMON_ACP_LIFECYCLE_CONTRACT,
     // The CLI documents native list/load/resume/close. How a second writer's changes are observed
     // is not specified. agy 1.5.18 advertises its Thinking picker as the `thought_level` config

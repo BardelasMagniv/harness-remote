@@ -143,6 +143,8 @@ DeepSeek Harness is available as a native Session through its ACP adapter. Harne
 
 The adapter needs Node.js 22.15 or newer and DeepSeek credentials on the machine running it. See [DeepSeek setup and integration details](docs/DEPENDENCIES.md#deepseek-harness-dsh--acp-over-stdio-via-a-third-party-adapter).
 
+Set `HARNESS_REMOTE_DEEPSEEK_PACKAGE_FALLBACK=0` on the bridge host to keep DeepSeek out of automatic discovery unless `dsh` or `dsh-acp` is installed. Explicit backend selection still works.
+
 ## Plugin Center and Token Harness
 
 Open **Settings → Plugins** to see the integrations available on a machine. Plugins run with that machine's local runtime and can add a dashboard and settings to Harness Remote. The first built-in plugin is [Token Harness](https://github.com/giuliastro/token-harness), one of the most promising open-source projects for making Claude Code and Codex's five-hour and seven-day allowances go further through measured token savings and model routing. Its dashboard brings together:

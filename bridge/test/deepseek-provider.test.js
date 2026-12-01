@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import test from "node:test"
 import { acpHarnessCapabilityContract } from "../src/harness-capability-contract.js"
 import { harnessProfile, resolveAcpLaunch } from "../src/harness-profiles.js"
@@ -15,7 +16,6 @@ test("DeepSeek Harness uses the pinned ACP adapter and the native ACP surface", 
   assert.deepEqual(provider.detectCommands, ["dsh", "dsh-acp"])
   assert.equal(provider.launchPriority, 80)
   assert.equal(provider.environment.NO_BROWSER, "1")
-  assert.equal(provider.permissionMode, "prompt")
 
   assert.equal(provider.replayAuthoritative, true)
   assert.equal(provider.replayUserChunksAreMessages, true)
@@ -39,6 +39,25 @@ test("DeepSeek Harness uses the pinned ACP adapter and the native ACP surface", 
   assert.equal(provider.capabilities.midTurnPrompt, "steer")
   assert.equal(provider.capabilities.sessionRename, true)
   assert.equal(provider.capabilities.sessionDelete, true)
+})
+
+test("DeepSeek package fallback can be disabled without hiding an installed adapter", () => {
+  const source = `
+    import path from "node:path";
+    import { detectBackends } from ${JSON.stringify(new URL("../src/launcher.js", import.meta.url).href)};
+    function detected(names) {
+      return detectBackends({
+        pathValue: path.resolve("fake-tools"), platform: "linux",
+        exists: file => names.includes(path.basename(file)), access: () => {}
+      }).includes("deepseek");
+    }
+    console.log(JSON.stringify([detected(["npx"]), detected(["npx", "dsh-acp"])]));
+  `
+  const discover = (fallback) => JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", source], {
+    env: { ...process.env, HARNESS_REMOTE_DEEPSEEK_PACKAGE_FALLBACK: fallback }, encoding: "utf8"
+  }))
+  assert.deepEqual(discover("1"), [true, true])
+  assert.deepEqual(discover("0"), [false, true])
 })
 
 test("an installed dsh-acp is preferred over the npx package fallback", () => {
