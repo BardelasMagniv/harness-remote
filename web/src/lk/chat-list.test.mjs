@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { chatTitle, duplicateChatLabels, firstPromptTitle, groupChats } from "./chat-list.ts"
+import { chatTitle, duplicateChatLabels, firstPromptTitle, groupChats, isNeverUsedOmpChat, withPromptTitle } from "./chat-list.ts"
 
 const row = (sessionId, machine, options = {}) => ({
   sessionId, machine, machineId: machine, store: "ax42", backend: "omp", title: "Untitled chat",
@@ -64,4 +64,30 @@ test("only takes a short title from a known first page and does not title queued
   const messages = [message("assistant", "system context"), message("user", "Not yet sent", true), message("user", `First\n${"a".repeat(75)}`), message("user", "Later")]
   assert.equal(firstPromptTitle({ messages, hasMore: true }), undefined)
   assert.equal(firstPromptTitle({ messages, hasMore: false }), `First ${"a".repeat(53)}…`)
+})
+
+test("only flags idle, untitled OMP startup records with matching positive timestamps", () => {
+  const candidate = { backend: "omp", directory: "/home/kfir/code/", title: "Session 0123abcd", status: "idle", time: { created: 15, updated: 15 } }
+  assert.equal(isNeverUsedOmpChat(candidate), true)
+  assert.equal(isNeverUsedOmpChat({ ...candidate, time: { created: 0, updated: 0 } }), false)
+  assert.equal(isNeverUsedOmpChat({ ...candidate, time: { created: 15, updated: 16 } }), false)
+  assert.equal(isNeverUsedOmpChat({ ...candidate, directory: "/home/kfir/code/BIZnite" }), false)
+  assert.equal(isNeverUsedOmpChat({ ...candidate, title: "A real title" }), false)
+  assert.equal(isNeverUsedOmpChat({ ...candidate, status: "needs" }), false)
+  assert.equal(isNeverUsedOmpChat({ ...candidate, backend: "codex" }), false)
+})
+
+test("a shared chat is never unused when any account has evidence of use", () => {
+  const rows = [row("one", "server", { neverUsed: true }), row("one", "server-account2", { neverUsed: false })]
+  assert.equal(groupChats(rows)[0].neverUsed, false)
+  assert.equal(groupChats(rows, "server")[0].neverUsed, false)
+  assert.equal(groupChats(rows.slice(0, 1))[0].neverUsed, true)
+})
+
+test("learned titles reclassify startup-shaped chats and never replace a custom title", () => {
+  const title = "Call the railway MCP tool"
+  const [chat] = groupChats([row("one", "server", { routeKey: "route", neverUsed: true })])
+  const titles = new Map([["route", title]])
+  assert.deepEqual(withPromptTitle(chat, titles), { ...chat, title, neverUsed: false })
+  assert.equal(withPromptTitle({ ...chat, title: "Renamed" }, titles).title, "Renamed")
 })

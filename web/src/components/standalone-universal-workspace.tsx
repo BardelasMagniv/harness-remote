@@ -88,7 +88,7 @@ import { AboutSection, SkinGalleryModal } from "./about-section"
 import { SKINS } from "../skins"
 import { LkBackIcon, LkChatShell, LkSheet, lkCanOpenInTeam, type LkDetail, type LkTab } from "../lk/chat-shell"
 import { LkStatus, rememberLkMachine, type LkChatGroup, type LkChatListOptions } from "../lk/chat-list-view"
-import { chatTitle } from "../lk/chat-list"
+import { chatTitle, LK_CHAT_TITLES_CHANGED, loadPromptTitles, UNTITLED_CHAT } from "../lk/chat-list"
 
 /** The 2.x shell persisted its sidebar width and this one did not, so a large monitor got the same
  *  rail as a laptop. Its own key: the two shells have different rails and different defaults. */
@@ -1000,6 +1000,13 @@ function NativeSessionsWorkspace({
   const [lkTeamRequest, setLkTeamRequest] = useState<{ sessionId: string } | null>(null)
   const [lkTeamError, setLkTeamError] = useState("")
   const [lkGroups, setLkGroups] = useState<LkChatGroup[]>([])
+  const [lkPromptTitles, setLkPromptTitles] = useState(() => lkShell ? loadPromptTitles() : new Map<string, string>())
+  useEffect(() => {
+    if (!lkShell) return
+    const update = () => setLkPromptTitles(loadPromptTitles())
+    window.addEventListener(LK_CHAT_TITLES_CHANGED, update)
+    return () => window.removeEventListener(LK_CHAT_TITLES_CHANGED, update)
+  }, [lkShell])
   const [lkMenu, setLkMenu] = useState(false)
   const [lkDetail, setLkDetail] = useState<LkDetail | null>(null)
   const [lkDelete, setLkDelete] = useState(false)
@@ -1426,8 +1433,9 @@ function NativeSessionsWorkspace({
     onGroups: setLkGroups,
     onTeamError: setLkTeamError,
     teamRequest: lkTeamRequest,
-    onCreated: focusLkComposer
-  } : undefined, [lkShell, lkTeamRequest, onManageSettings, requestRefresh, focusLkComposer])
+    onCreated: focusLkComposer,
+    promptTitles: lkPromptTitles
+  } : undefined, [lkShell, lkTeamRequest, onManageSettings, requestRefresh, focusLkComposer, lkPromptTitles])
 
   const markSessionDeleting = useCallback((key: string) => {
     setDeletingSessionKeys((current) => {
@@ -1624,7 +1632,8 @@ function NativeSessionsWorkspace({
     const alternates = group?.accounts.filter((item) => item.routeKey !== selected?.key && !item.disabled) ?? []
     const canArchiveAlternates = alternates.some((alternate) => alternate.archive)
     const working = selectedState ? selectedState === "working" : account?.status === "working"
-    const target = selected ? { ...selected, title: chatTitle(selected.title) } : null
+    const learnedTitle = selected ? lkPromptTitles.get(selected.key) ?? (group?.title === UNTITLED_CHAT ? undefined : group?.title) : undefined
+    const target = selected ? { ...selected, title: chatTitle(selected.title, learnedTitle) } : null
     function backToChats() {
       setMobileDetailOpen(false)
       setLkMenu(false)
@@ -1641,7 +1650,7 @@ function NativeSessionsWorkspace({
         if (tab === "chats") backToChats()
       }}
       chatOpen={chatOnScreen}
-      needsCount={lkGroups.filter((group) => group.status === "needs").length}
+      needsCount={lkGroups.filter((group) => !group.neverUsed && group.status === "needs").length}
       teamPin={lkTeamPin}
       onTeamOpenChat={(sessionId) => {
         backToChats()

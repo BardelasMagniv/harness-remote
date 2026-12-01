@@ -13,6 +13,7 @@ type ChatIdentity = {
   status: ChatStatus
   attached: boolean
   primary?: boolean
+  neverUsed?: boolean
 }
 
 export const UNTITLED_CHAT = "Untitled chat"
@@ -23,6 +24,20 @@ export function chatTitle(title?: string, firstPrompt?: string): string {
   const flat = title?.replace(/\s+/g, " ").trim()
   if (flat && !/^(?:untitled (?:session|chat)|session [0-9a-f]{6,}(?:-[0-9a-f]+)*)$/i.test(flat)) return flat
   return firstPrompt?.replace(/\s+/g, " ").trim().slice(0, 160) || UNTITLED_CHAT
+}
+
+export function isNeverUsedOmpChat({ backend, directory, title, status, time }: {
+  backend: string
+  directory: string
+  title?: string
+  status: string
+  time?: { created: number; updated: number }
+}): boolean {
+  // On ax42 the OMP index often reports equal timestamps even for real chats. Limit this
+  // heuristic to the bridge's startup directory, and keep rows with any evidence of use.
+  return backend === "omp" && directory.replace(/\/+$/, "") === "/home/kfir/code"
+    && status === "idle" && chatTitle(title) === UNTITLED_CHAT
+    && Boolean(time && time.created > 0 && time.created === time.updated)
 }
 
 export function firstPromptTitle({ messages, hasMore }: Pick<MessageFeed, "messages" | "hasMore">): string | undefined {
@@ -92,7 +107,7 @@ function rank(account: ChatIdentity): number {
   return (account.primary ?? account.machine.toLowerCase() === "server") ? 1 : 0
 }
 
-export type GroupedChat<T> = T & { key: string; accounts: T[] }
+export type GroupedChat<T> = T & { key: string; accounts: T[]; neverUsed: boolean }
 
 export function groupChats<T extends ChatIdentity>(rows: readonly T[], machineId?: string): GroupedChat<T>[] {
   const byKey = new Map<string, T[]>()
@@ -118,6 +133,15 @@ export function groupChats<T extends ChatIdentity>(rows: readonly T[], machineId
       : preferred.status
     let updatedAt = preferred.updatedAt
     for (const account of accounts) updatedAt = Math.max(updatedAt, account.updatedAt)
-    return [{ ...preferred, key, title, status, updatedAt, accounts }]
+    return [{ ...preferred, key, title, status, updatedAt, accounts, neverUsed: accounts.every((account) => account.neverUsed) }]
   }).sort((a, b) => Number(b.status === "needs") - Number(a.status === "needs") || b.updatedAt - a.updatedAt || a.key.localeCompare(b.key))
+}
+
+export function withPromptTitle<T extends ChatIdentity & { routeKey: string }>(chat: GroupedChat<T>, titles: ReadonlyMap<string, string>): GroupedChat<T> {
+  if (chat.title !== UNTITLED_CHAT) return chat
+  for (const { routeKey } of chat.accounts) {
+    const title = titles.get(routeKey)
+    if (title) return { ...chat, title, neverUsed: false }
+  }
+  return chat
 }

@@ -37,7 +37,7 @@ import "../native-session-home-ux.css"
 import { harnessIconUrl } from "../harness-icons"
 import { discoveryPassLands } from "../machine-live-refresh"
 import { LkChatList, type LkChatListOptions, type LkChatRow, type LkPendingRow } from "../lk/chat-list-view"
-import { chatTitle } from "../lk/chat-list"
+import { chatTitle, isNeverUsedOmpChat } from "../lk/chat-list"
 import { activeSkin, APP_PREFERENCES_CHANGED_EVENT, loadHideRules, loadRecentsEnabled, titleMatchesHideRules } from "../appPreferences"
 import {
   isGeneratedWorkspace, loadProjectPins, projectPinKey, saveProjectPins, secondarySessionReason,
@@ -1074,13 +1074,18 @@ export function NativeSessionHome({
         : nativeFailed && live !== "working" ? "failed" : bucket === "failed" ? "failed"
           : bucket === "attention" ? "needs" : bucket === "active" ? "working"
             : finishedKeys.has(key) ? "unread" : "idle"
+      const title = chatTitle(nativeSessionDisplayTitle(record.session.title))
       return [{
         routeKey: key, machineId: machine.id, ...account(machine.id, record.backend),
         sessionId: record.session.id, backend: record.backend, agent: record.agentLabel,
         project: item.project?.name || fallbackProjectName(record),
         updatedAt: sessionActivityTime(record.session), status,
         attached: record.writerOwned === true || (record.transport === "acp" && record.session.external !== true),
-        title: chatTitle(nativeSessionDisplayTitle(record.session.title)),
+        title,
+        neverUsed: status === "idle" && isNeverUsedOmpChat({
+          backend: record.backend, directory: record.session.directory || "", title,
+          status: record.status?.type || "", time: record.session.time
+        }),
         disabled: deletingKeys?.has(key),
         archive: record.transport === "acp" && record.deleteSupported && sourceById.get(machine.id)?.snapshot?.agents.some((agent) => agent.id === record.agentId)
           ? () => api.deleteSession({ ...machine.config, backend: record.backend, agentId: record.agentId }, record.session.id, record.session.directory)
