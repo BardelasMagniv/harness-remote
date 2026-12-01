@@ -78,8 +78,9 @@
   :root[data-lk-app][data-lk-text-size="l"] { --lk-message-size: 18px; }
 }
 :root[data-lk-app] .lk-chat-conversation .tdw-work-thread-conversation .uw-markdown {
-  font-size: var(--lk-message-size);
-  line-height: 1.55;
+  /* The shared observer has important mobile font sizes; LK owns this preference. */
+  font-size: var(--lk-message-size) !important;
+  line-height: 1.55 !important;
 }
 
 :root[data-lk-app][data-theme="dark"] {
