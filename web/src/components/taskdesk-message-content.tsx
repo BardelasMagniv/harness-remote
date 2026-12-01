@@ -3,7 +3,8 @@ import { useActivityPreferences } from "../activity-preferences"
 import { groupConversationParts, type ConversationPartGroup } from "../conversation-parts"
 import { PaperclipIcon } from "../Icons"
 import type { MessageEnvelope, MessagePart } from "../types"
-import { ActivitySection, UnsupportedPart } from "./activity-timeline"
+import { ActivitySection, LkActivityBlock, UnsupportedPart } from "./activity-timeline"
+import { splitLkActivity } from "../lk/live-activity"
 import { CopyButton, Markdown } from "./message-markdown"
 
 type ContentGroupValue = Extract<ConversationPartGroup, { kind: "content" }>
@@ -182,7 +183,9 @@ function assistantTurnCompleted(message: MessageEnvelope): boolean {
  * state and final dialogue. A provider error can arrive one live-refresh frame before the owning
  * Conversation flips from running to failed; that terminal error wins over the stale active bit.
  */
-export function TaskDeskMessageContent({ message, lk = false }: { message: MessageEnvelope; lk?: boolean }) {
+export function TaskDeskMessageContent({ message, lk = false, latestPart }: {
+  message: MessageEnvelope; lk?: boolean; latestPart?: string
+}) {
   const reportedError = messageErrorText(message)
   const hasFinalText = hasTerminalAssistantText(message.parts, reportedError)
   // Preserve recovery semantics: an old/intermediate error must not replace a later real answer.
@@ -199,7 +202,8 @@ export function TaskDeskMessageContent({ message, lk = false }: { message: Messa
     return !(reportedError && part.type === "text" && textMirrorsReportedError(part.text, reportedError))
   })
   const activityPreferences = useActivityPreferences()
-  const groups = groupConversationParts(visibleParts, {
+  const lkBlocks = lk && message.info.role === "assistant" ? splitLkActivity(visibleParts) : undefined
+  const groups = lkBlocks ? undefined : groupConversationParts(visibleParts, {
     forceActivity: liveAssistant && !lk,
     forceRunning: liveAssistant
   })
@@ -219,7 +223,11 @@ export function TaskDeskMessageContent({ message, lk = false }: { message: Messa
 
   return (
     <div className="uw-message-parts">
-      {groups.map((group, groupIndex) => {
+      {lkBlocks?.map((block) => {
+        const part = block.parts[0]
+        return block.kind === "content" ? <ContentGroup key={part.id} group={{ kind: "content", parts: block.parts }} />
+          : <LkActivityBlock key={part.id} part={part} latest={liveAssistant && latestPart === part.id} />
+      }) ?? groups?.map((group, groupIndex) => {
         const key = group.parts[0]?.id || `${message.info.id}:${groupIndex}`
         if (group.kind === "content") return <ContentGroup group={group} key={key} />
         return <ActivitySection group={group} preferences={activityPreferences} lcCompact={lk} key={key} />

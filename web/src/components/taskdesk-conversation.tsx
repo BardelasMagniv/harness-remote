@@ -86,7 +86,7 @@ type Props = {
 type TranscriptProps = Pick<Props,
   "messages" | "agentLabel" | "agentBackend" | "loading" | "waiting" | "ready" | "hasMore" |
   "loadingOlder" | "onLoadOlder" | "loadOlderOnScroll" | "sending" | "workingLabel" | "showWaitingIndicator" | "emptyText" |
-  "transcriptError" | "renderMessage" | "slowHistory" | "onRetryHistory"
+  "transcriptError" | "renderMessage" | "slowHistory" | "onRetryHistory" | "compactComposer"
 >
 
 type JumpAffordances = { top: boolean; bottom: boolean }
@@ -188,6 +188,7 @@ function transcriptPropsEqual(previous: TranscriptProps, next: TranscriptProps):
     && previous.showWaitingIndicator === next.showWaitingIndicator
     && previous.emptyText === next.emptyText
     && previous.transcriptError === next.transcriptError
+    && previous.compactComposer === next.compactComposer
 }
 
 /**
@@ -215,6 +216,7 @@ const ConversationTranscript = memo(function ConversationTranscript({
   showWaitingIndicator = true,
   emptyText = "This conversation has no messages yet.",
   transcriptError,
+  compactComposer = false,
   renderMessage
 }: TranscriptProps) {
   const transcriptRef = useRef<HTMLDivElement>(null)
@@ -241,10 +243,12 @@ const ConversationTranscript = memo(function ConversationTranscript({
 
   function refreshJumpAffordances(element: HTMLElement) {
     const next = jumpAffordancesFor(element)
+    if (compactComposer && !nearBottomRef.current && element.scrollHeight - element.scrollTop - element.clientHeight > 2) next.bottom = true
     setJumpAffordances((current) => current.top === next.top && current.bottom === next.bottom ? current : next)
   }
 
   function openLiveRoom(current: HTMLElement) {
+    if (compactComposer) return
     liveRoomRef.current = true
     if (spacerRef.current) sizeLiveRoom(current, spacerRef.current)
   }
@@ -271,7 +275,7 @@ const ConversationTranscript = memo(function ConversationTranscript({
         if (preservingOlderRef.current) return
         if (liveRoomRef.current && spacerRef.current) sizeLiveRoom(transcript, spacerRef.current)
         if (nearBottomRef.current && liveRef.current) transcript.scrollTop = transcript.scrollHeight
-        else if (!liveRoomRef.current) return
+        else if (!liveRoomRef.current && !compactComposer) return
         refreshJumpAffordances(transcript)
       })
     }
@@ -284,7 +288,7 @@ const ConversationTranscript = memo(function ConversationTranscript({
       mutations?.disconnect()
       if (frame !== undefined) window.cancelAnimationFrame(frame)
     }
-  }, [])
+  }, [compactComposer])
 
   // Anchor the first ready transcript before the browser paints it. The effect is a layout effect
   // rather than the rAF follow below on purpose: waiting for an animation frame lets the browser
@@ -325,7 +329,7 @@ const ConversationTranscript = memo(function ConversationTranscript({
 
     // A deliberate send re-enters follow mode. After that, the user's scroll position wins. Status
     // changes such as Working -> Needs attention never move the transcript by themselves.
-    if (startedSend) nearBottomRef.current = true
+    if (startedSend && !compactComposer) nearBottomRef.current = true
     if (!nearBottomRef.current || followFrameRef.current !== undefined) return
 
     const followTail = () => {
@@ -360,7 +364,7 @@ const ConversationTranscript = memo(function ConversationTranscript({
       if (current) refreshJumpAffordances(current)
     })
     return () => window.cancelAnimationFrame(frame)
-  }, [messages, loading, ready, sending, waiting])
+  }, [messages, loading, ready, sending, waiting, compactComposer])
 
   async function loadOlder() {
     const requestOlder = loadOlderRef.current
@@ -408,7 +412,7 @@ const ConversationTranscript = memo(function ConversationTranscript({
     const current = transcriptRef.current
     if (!current) return
     nearBottomRef.current = true
-    current.scrollTo({ top: current.scrollHeight, behavior: "smooth" })
+    current.scrollTo({ top: current.scrollHeight, behavior: compactComposer ? "instant" : "smooth" })
   }
 
   return (
@@ -423,12 +427,14 @@ const ConversationTranscript = memo(function ConversationTranscript({
         }}
         onScroll={(event) => {
           const element = event.currentTarget
+          if (compactComposer && element.scrollHeight - element.scrollTop - element.clientHeight > 2
+            && element.scrollTop < previousScrollTop.current) nearBottomRef.current = false
           if (scrollFrameRef.current !== undefined) return
           scrollFrameRef.current = window.requestAnimationFrame(() => {
             scrollFrameRef.current = undefined
             const previous = previousScrollTop.current
             previousScrollTop.current = element.scrollTop
-            nearBottomRef.current = element.scrollHeight - element.scrollTop - element.clientHeight <= NEAR_BOTTOM_PX
+            nearBottomRef.current = element.scrollHeight - element.scrollTop - element.clientHeight <= (compactComposer ? 2 : NEAR_BOTTOM_PX)
             refreshJumpAffordances(element)
             if (loadOlderOnScroll && element.scrollTop <= 12 && element.scrollTop < previous) void loadOlder()
           })
@@ -488,8 +494,10 @@ const ConversationTranscript = memo(function ConversationTranscript({
             </button>
           ) : null}
           {jumpAffordances.bottom ? (
-            <button type="button" className="uw-transcript-jump" onClick={jumpToBottom} title="Jump to bottom" aria-label="Jump to bottom">
+            <button type="button" className={`uw-transcript-jump${compactComposer && waiting ? " lk-new-activity" : ""}`} onClick={jumpToBottom}
+              title={compactComposer && waiting ? "New activity" : "Jump to bottom"} aria-label={compactComposer && waiting ? "New activity" : "Jump to bottom"}>
               <JumpToBottomIcon size={18} />
+              {compactComposer && waiting ? <span>New activity</span> : null}
             </button>
           ) : null}
         </div>
@@ -714,6 +722,7 @@ export function TaskDeskConversation({
         showWaitingIndicator={showWaitingIndicator}
         emptyText={emptyText}
         transcriptError={transcriptError}
+        compactComposer={compactComposer}
         renderMessage={renderMessage}
       />
 

@@ -19,7 +19,9 @@ While an agent is working, **Queue** means the message waits for the current tur
 
 On a machine with timed messages, enter your message and tap the chevron beside **Send**. Pick **Send in…** for an OMP chat or **Steer in…** for a steering-capable chat. Choose **5**, **10**, **15**, or **30 min**, or **Custom**. The server keeps the schedule even when the app closes. Tap the countdown row to **Edit schedule**, **Send now**, or **Cancel schedule**. If the agent has finished by the scheduled time, the message starts a normal turn.
 
-Tap the title to rename a coding chat. Tap the model name below the message line to change model or effort. Anthropic models appear first, then OpenAI, then other providers. Tap a **Worked…** line to expand its steps; large tool results offer **Show full output**. If a long history stalls, tap **Retry**. Use **⋮** for **Model & mode**, **Continue on another machine**, **Handoff & lineage details**, **Outcome**, and **Open in Team** when available. **Open via other account** appears when a second account can open that chat. **Archive** and **Delete** ask for confirmation. Archiving may stop a running turn.
+While an agent works, its latest thinking or tool call opens in the chat and shows the text or output as it arrives. The previous block folds into one line when the next starts. Tap a summary to reopen it; large tool results offer **Show full output**. Finished chats open with those blocks folded and the final answer visible. Scroll up to stop following; tap **↓ New activity** to return to the latest updates.
+
+Tap the title to rename a coding chat. Tap the model name below the message line to change model or effort. Anthropic models appear first, then OpenAI, then other providers. If a long history stalls, tap **Retry**. Use **⋮** for **Model & mode**, **Continue on another machine**, **Handoff & lineage details**, **Outcome**, and **Open in Team** when available. **Open via other account** appears when a second account can open that chat. **Archive** and **Delete** ask for confirmation. Archiving may stop a running turn.
 
 ## Speak or listen in an OMP chat
 

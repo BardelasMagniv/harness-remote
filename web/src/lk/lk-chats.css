@@ -268,6 +268,12 @@
 .lk-chat-conversation .tdw-effort-card-modes { overflow: auto; }
 .lk-chat-conversation .uw-transcript-jumps { inset-inline-end: max(12px, calc((100% - 760px) / 2)); }
 .lk-chat-conversation .uw-transcript-jump[aria-label='Jump to top'] { display: none; }
+.lk-chat-conversation .lk-new-activity { display: inline-flex; gap: 6px; width: auto; padding-inline: 11px; white-space: nowrap; }
+.lk-activity-block { min-width: 0; }
+.lk-activity-block .hr-act-tool-body { margin-inline: 12px 4px; }
+.lk-activity-block .hr-act-pre { margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-subtle); color: var(--text); font-size: .82rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lk-activity-block .hr-act-tool-row, .lk-activity-block .hr-act-thought-row { min-height: 38px; }
+.lk-activity-block .lk-tool-name { color: var(--muted-strong); font-size: .8rem; overflow-wrap: anywhere; }
 .lk-sheet-backdrop {
   position: fixed; inset: 0; z-index: 250; display: grid; align-items: end; justify-items: center;
   background: var(--sheet-backdrop); padding: 12px 0 0;

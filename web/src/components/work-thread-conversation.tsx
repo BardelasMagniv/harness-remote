@@ -47,6 +47,7 @@ import { appendDictation } from "../lk/voice-text"
 import { useDictationLanguage } from "../lk/voice-preferences"
 import { nativeLiveReply, replyPlainText } from "../lk/voice-live-protocol"
 import { LiveVoiceScreen } from "../lk/voice-live-screen"
+import { latestLkBlock } from "../lk/live-activity"
 import { useScheduledPrompts, type ScheduledPrompt } from "../lk/scheduled-prompt"
 import { ScheduledPromptSheet } from "../lk/scheduled-prompt-sheet"
 import { scheduledCountdown } from "../lk/scheduled-prompt-time"
@@ -311,11 +312,13 @@ const WorkThreadBubble = memo(function WorkThreadBubble({
   message,
   activity,
   lk,
+  latestPart,
   read
 }: {
   message: WorkThreadMessage
   activity?: string
   lk?: boolean
+  latestPart?: string
   read?: (message: WorkThreadMessage) => void
 }) {
   const meta = message.taskdesk
@@ -342,7 +345,7 @@ const WorkThreadBubble = memo(function WorkThreadBubble({
           <strong className={activity ? "uw-message-working" : undefined} {...(activity ? { role: "status", "aria-live": "polite" as const } : {})}>{activity || label}</strong>
           <time>{message.info.time.created ? new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(message.info.time.created) : ""}</time>
         </header>
-        <TaskDeskMessageContent message={message} lk={lk} />
+        <TaskDeskMessageContent message={message} lk={lk} latestPart={latestPart} />
         {!isUser && read && message.parts.some((part) => part.type === "text" && part.text?.trim())
           ? <button type="button" className="lk-read-reply" aria-label="Read reply aloud" title="Read reply aloud" onClick={() => read(message)}><VoiceIcon kind="speaker" /></button>
           : null}
@@ -970,6 +973,7 @@ export function WorkThreadConversation({
       onMessage: () => void refreshCurrentTail(),
       onIndex: () => void reconcile(),
       onDetail: () => void refreshAttention(),
+      minMessageDelay: lkHistory ? 100 : undefined,
       initialFetchOwnsRefresh: lkHistory
     })
     return () => subscription.close()
@@ -1454,10 +1458,15 @@ ${current}` : text) : current)
    * of a turn belongs to the reply, so the role is part of the match - and `liveTurnID` is already
    * mutually exclusive with the pending bubble, which is the only other place this row can appear.
    */
-  const activityForMessage = (message: WorkThreadMessage): string | undefined =>
-    liveTurnID && message.info.role === "assistant" && message.taskdesk?.runId === liveTurnID
-      ? waitingLabel
-      : undefined
+  const latestBlock = useMemo(() => lkHistory && working ? latestLkBlock(presentedTimeline, liveTurnID) : undefined,
+    [lkHistory, working, presentedTimeline, liveTurnID])
+  const renderWorkThreadMessage = useCallback((row: MessageEnvelope) => {
+    const message = row as WorkThreadMessage
+    const activity = liveTurnID && message.info.role === "assistant" && message.taskdesk?.runId === liveTurnID ? waitingLabel : undefined
+    return <WorkThreadBubble key={message.info.id} message={message} activity={activity} lk={lkHistory}
+      latestPart={latestBlock?.message === message.info.id ? latestBlock.part : undefined}
+      read={voiceEnabled ? readVoiceReply : undefined} />
+  }, [liveTurnID, waitingLabel, lkHistory, latestBlock?.message, latestBlock?.part, voiceEnabled, readVoiceReply])
 
   useEffect(() => {
     onAttentionChangeRef.current?.(hasAttention)
@@ -1792,18 +1801,7 @@ ${current}` : text) : current)
                   ? "New messages are delivered live into the running task"
                   : "Waiting for the completed reply to become available…"
                 : undefined}
-        renderMessage={(message) => {
-          const activity = activityForMessage(message as WorkThreadMessage)
-          return (
-            <WorkThreadBubble
-              key={message.info.id}
-              message={message as WorkThreadMessage}
-              activity={activity}
-              lk={Boolean(lk)}
-              read={voiceEnabled ? readVoiceReply : undefined}
-            />
-          )
-        }}
+        renderMessage={renderWorkThreadMessage}
       /></LkToolOutput.Provider>
       {deliveryMenu && scheduled.delivery ? <LkSheet title="Message delivery" kind="menu" onClose={() => setDeliveryMenu(false)}>
         <div className="lk-chat-actions">

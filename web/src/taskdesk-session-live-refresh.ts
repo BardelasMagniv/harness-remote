@@ -47,7 +47,8 @@ export function startTaskDeskSessionLiveRefresh({
   onMessage,
   onIndex,
   onDetail,
-  initialFetchOwnsRefresh = false
+  initialFetchOwnsRefresh = false,
+  minMessageDelay = 0
 }: {
   targets: SessionLiveTarget[]
   getSelected: () => SelectedLiveSession | null
@@ -55,6 +56,7 @@ export function startTaskDeskSessionLiveRefresh({
   onIndex: () => void
   onDetail: () => void
   initialFetchOwnsRefresh?: boolean
+  minMessageDelay?: number
 }): { close(): void } {
   let closed = false
   let messageTimer: Timer | undefined
@@ -74,7 +76,7 @@ export function startTaskDeskSessionLiveRefresh({
       else if (kind === "index") indexTimer = undefined
       else detailTimer = undefined
       if (!closed) callback()
-    }, delay)
+    }, kind === "message" ? Math.max(delay, minMessageDelay) : delay)
     if (kind === "message") messageTimer = timer
     else if (kind === "index") indexTimer = timer
     else detailTimer = timer
