@@ -20,6 +20,7 @@ import type {
   MachineAgentHost,
   MessageEnvelope,
   MessagePart,
+  NativeTurnCompletion,
   ModelOption,
   ModelSelection,
   PermissionRequest,
@@ -420,6 +421,8 @@ export function WorkThreadConversation({
   const [modelError, setModelError] = useState<string | null>(null)
   const [questions, setQuestions] = useState<QuestionRequest[]>([])
   const [permissions, setPermissions] = useState<PermissionRequest[]>([])
+  const [turnCompletions, setTurnCompletions] = useState<ReadonlyMap<string, NativeTurnCompletion>>()
+  const earlyCompletion = useRef<{ priorId?: string; sessionID: string; value: NativeTurnCompletion; time: number } | null>(null)
   const [targetAgentID, setTargetAgentID] = useState(initialAgentID)
   const [targetMachineID, setTargetMachineID] = useState(routing?.currentMachineID || "")
   const [models, setModels] = useState<ModelOption[]>([])
@@ -696,14 +699,14 @@ export function WorkThreadConversation({
   )
   const timeline = useMemo(
     () => {
-      const messages = buildConversationTimeline(conversation, conversationMessages, agentsByID, lkHistory)
+      const messages = buildConversationTimeline(conversation, conversationMessages, agentsByID, lkHistory, turnCompletions)
       if (!lkHistory) return messages
       const session = conversationTurnSessionID(conversation.currentTurn)
       if (!session || !feeds[session]?.hasMore) return messages
       const partial = leadingAssistantMessage(conversationMessages[session], agentsByID[conversation.agentId])
       return partial ? [partial, ...messages] : messages
     },
-    [conversationSignature, conversationMessages, agentsByID, feeds, lkHistory]
+    [conversationSignature, conversationMessages, agentsByID, feeds, lkHistory, turnCompletions]
   )
 
   /**
@@ -963,6 +966,25 @@ export function WorkThreadConversation({
     }
   }, [interactionEnabled, reconcile])
 
+  const rememberTurnCompletion = useCallback((id: string, value: NativeTurnCompletion) => {
+    setTurnCompletions((previous) => {
+      const existing = previous?.get(id)
+      if (existing?.stopReason === value.stopReason && existing?.errorMessage === value.errorMessage) return previous
+      const next = new Map(previous)
+      next.set(id, value)
+      if (next.size > 64) next.delete(next.keys().next().value!)
+      return next
+    })
+  }, [])
+
+  useEffect(() => {
+    const early = earlyCompletion.current
+    const id = conversation.currentTurn?.id
+    if (!early || !id || early.priorId === id) return
+    earlyCompletion.current = null
+    if (early.sessionID === currentSessionID && Date.now() - early.time < 30_000) rememberTurnCompletion(id, early.value)
+  }, [conversation.currentTurn?.id, currentSessionID, rememberTurnCompletion])
+
   useEffect(() => {
     if (!currentTarget) return
     const currentAgents = agentsRef.current
@@ -977,13 +999,23 @@ export function WorkThreadConversation({
       onMessage: () => void refreshCurrentTail(),
       onIndex: () => void reconcile(),
       onDetail: () => void refreshAttention(),
+      onTurnCompletion: lkHistory ? (value) => {
+        const current = conversationRef.current
+        if (conversationTurnSessionID(current.currentTurn) !== currentTarget.sessionID) return
+        const priorId = current.currentTurn?.id
+        // A fast turn can settle before the POST receipt exposes its turn id. Do not assign its
+        // completion to the preceding idle turn; attach it when the new id becomes visible.
+        if (sendInFlightRef.current && !isActive(current)) {
+          earlyCompletion.current = { priorId, sessionID: currentTarget.sessionID, value, time: Date.now() }
+        } else if (priorId) rememberTurnCompletion(priorId, value)
+      } : undefined,
       minMessageDelay: lkHistory ? 100 : undefined,
       initialFetchOwnsRefresh: lkHistory
     })
     return () => subscription.close()
     // These scalar values identify the native stream. Do not depend on the changing conversation object or
     // callback identities: doing so reopened the OpenCode stream on every reconcile tick.
-  }, [conversation.id, currentTarget?.sessionID, currentTarget?.agentID, currentTarget?.directory, refreshCurrentTail, reconcile, refreshAttention, lkHistory])
+  }, [conversation.id, currentTarget?.sessionID, currentTarget?.agentID, currentTarget?.directory, refreshCurrentTail, reconcile, refreshAttention, lkHistory, rememberTurnCompletion])
 
   useEffect(() => {
     const current = ++modelGeneration.current
@@ -1648,7 +1680,7 @@ ${current}` : text) : current)
         commands={commands}
         attachments={attachments}
         attachmentsSupported={attachmentsSupported}
-        beforeComposer={lk && hasAttention ? <section className="lk-chat-attention" aria-label="Agent needs your input">{attentionCards}</section> : undefined}
+        beforeComposer={lk && hasAttention ? <div className="lk-chat-attention">{attentionCards}</div> : undefined}
         focusComposer={lk?.focusComposer}
         compactComposer={Boolean(lk)}
         dictation={voiceEnabled ? <DictationControl language={dictationLanguage} disabled={!interactionEnabled}

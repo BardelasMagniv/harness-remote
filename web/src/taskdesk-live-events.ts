@@ -12,7 +12,7 @@ import {
 import { noteSessionIndexLiveEvent, noteSessionIndexStreamConnected } from "./session-index-live-state"
 import { machineBaseUrl } from "./serverConfig"
 import { createSharedBrowserEventSubscriptions } from "./shared-browser-event-stream"
-import type { ServerConfig } from "./types"
+import type { NativeTurnCompletion, ServerConfig } from "./types"
 
 export type TaskDeskLiveEvent = {
   type: string
@@ -24,6 +24,7 @@ export type TaskDeskLiveEvent = {
   statusBackground?: number
   statusQuietSince?: number
   errorMessage?: string
+  turnCompletion?: NativeTurnCompletion
 }
 
 type Subscription = { close(): void }
@@ -86,6 +87,9 @@ export function taskDeskLiveEvent(name: string | undefined, data: unknown): Task
   const statusBackground = finiteNumber(status?.background)
   const statusQuietSince = finiteNumber(status?.quietSince)
   const errorMessage = type === "session.error" ? lifecycleErrorMessage(properties?.error) : undefined
+  const completion = type === "session.updated" ? object(properties?.turnCompletion ?? payload.turnCompletion) : undefined
+  const stopReason = text(completion?.stopReason)
+  const completionError = text(completion?.errorMessage)
   return {
     type,
     ...(sessionID ? { sessionID } : {}),
@@ -95,7 +99,10 @@ export function taskDeskLiveEvent(name: string | undefined, data: unknown): Task
     ...(statusNext !== undefined ? { statusNext } : {}),
     ...(statusBackground !== undefined ? { statusBackground } : {}),
     ...(statusQuietSince !== undefined ? { statusQuietSince } : {}),
-    ...(errorMessage ? { errorMessage } : {})
+    ...(errorMessage ? { errorMessage } : {}),
+    ...(stopReason || completionError ? { turnCompletion: {
+      ...(stopReason ? { stopReason } : {}), ...(completionError ? { errorMessage: completionError } : {})
+    } } : {})
   }
 }
 

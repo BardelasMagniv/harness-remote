@@ -2,7 +2,7 @@ import { App as CapacitorApp } from "@capacitor/app"
 import { Capacitor, type PluginListenerHandle } from "@capacitor/core"
 import type { SavedServerProfile } from "./serverProfiles"
 import { subscribeTaskDeskLiveEvents } from "./taskdesk-live-events"
-import type { ServerConfig } from "./types"
+import type { NativeTurnCompletion, ServerConfig } from "./types"
 
 export type SessionLiveTarget = {
   key: string
@@ -47,6 +47,7 @@ export function startTaskDeskSessionLiveRefresh({
   onMessage,
   onIndex,
   onDetail,
+  onTurnCompletion,
   initialFetchOwnsRefresh = false,
   minMessageDelay = 0
 }: {
@@ -55,6 +56,7 @@ export function startTaskDeskSessionLiveRefresh({
   onMessage: () => void
   onIndex: () => void
   onDetail: () => void
+  onTurnCompletion?: (completion: NativeTurnCompletion) => void
   initialFetchOwnsRefresh?: boolean
   minMessageDelay?: number
 }): { close(): void } {
@@ -197,6 +199,7 @@ export function startTaskDeskSessionLiveRefresh({
       if (event.type === "session.updated") {
         throttle("index", 450, onIndex)
         if (selectedEvent) {
+          if (event.turnCompletion) onTurnCompletion?.(event.turnCompletion)
           // ACP adapters use session.updated for both edges of a turn. The final edge can arrive
           // after the last streamed chunk, or be the only event Android receives after a brief SSE
           // gap. Re-read the selected transcript as well as its detail so a completed reply cannot

@@ -1,4 +1,4 @@
-import type { MessageEnvelope, MessagePart } from "../types"
+import type { MessageEnvelope, MessagePart, NativeTurnCompletion } from "../types"
 
 type Block = { kind: "reasoning" | "tool" | "content"; parts: MessagePart[] }
 type Row = { info: { id: string; role: string }; taskdesk?: { runId?: string }; parts: readonly MessagePart[] }
@@ -29,19 +29,27 @@ export function splitLkActivity(parts: readonly MessagePart[]): Block[] {
   return blocks
 }
 
-export type LkTurnStop = { reason: "cancelled" | "error" | "refusal" | "token limit" | "no final answer" }
+export type LkTurnStop = { reason: string; error?: string; normalEnd?: boolean }
 
 function explicitStop(value: string): LkTurnStop | undefined {
   const normalized = value.toLowerCase().trim().replace(/[\s-]+/g, "_")
   if (["aborted", "abort", "cancelled", "canceled", "interrupted"].includes(normalized)) return { reason: "cancelled" }
-  if (["max_tokens", "max_output_tokens", "length", "token_limit"].includes(normalized)) return { reason: "token limit" }
-  if (["refusal", "refused", "content_filter", "safety"].includes(normalized)) return { reason: "refusal" }
+  if (["max_tokens", "max_output_tokens", "length", "token_limit"].includes(normalized)) return { reason: "output limit reached" }
+  if (["refusal", "refused", "content_filter", "safety"].includes(normalized)) return { reason: "model refused" }
   if (["error", "failed", "failure"].includes(normalized)) return { reason: "error" }
   return undefined
 }
 
 export function lkTurnStop(status: string | undefined, assistants: readonly MessageEnvelope[], parts: readonly MessagePart[],
-  error: boolean, hasPrompt: boolean): LkTurnStop | undefined {
+  error: boolean, hasPrompt: boolean, completion?: NativeTurnCompletion): LkTurnStop | undefined {
+  if (completion?.errorMessage) return { reason: "error", error: completion.errorMessage }
+  if (completion?.stopReason === "end_turn") {
+    return parts.some((part) => part.type === "text" && part.text?.trim())
+      ? undefined : { reason: "Finished without a message", normalEnd: true }
+  }
+  if (completion?.stopReason) return explicitStop(completion.stopReason) ?? {
+    reason: /^[a-z0-9_]{1,60}$/i.test(completion.stopReason) ? completion.stopReason.replaceAll("_", " ") : "no final answer"
+  }
   if (error) return { reason: "error" }
   const statusStop = explicitStop(status ?? "")
   if (statusStop) return statusStop

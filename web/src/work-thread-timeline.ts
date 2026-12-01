@@ -6,7 +6,7 @@ import {
   type ConversationTurn
 } from "./conversation-runtime"
 import type { MachineTask, MachineTaskRun } from "./taskClient"
-import type { MessageEnvelope, MessagePart } from "./types"
+import type { MessageEnvelope, MessagePart, NativeTurnCompletion } from "./types"
 import { lkTurnStop, type LkTurnStop } from "./lk/live-activity"
 
 /** Synthetic role for Harness Remote's own timeline lines, distinct from every harness role. */
@@ -297,7 +297,8 @@ function assistantForTurn({
   agentID,
   agentLabel,
   agentBackend,
-  lk
+  lk,
+  completion
 }: {
   conversation: ConversationRuntime
   turn: ConversationTurn
@@ -308,6 +309,7 @@ function assistantForTurn({
   agentLabel?: string
   agentBackend?: string
   lk: boolean
+  completion?: NativeTurnCompletion
 }): WorkThreadMessage | null {
   const assistants = (nativeTurn?.messages ?? []).filter((message) => message.info.role === "assistant")
   const outcome = typeof turn.outcome === "string" ? turn.outcome.trim() : ""
@@ -323,8 +325,8 @@ function assistantForTurn({
 
   const created = Number(assistants[0]?.info?.time?.created) || turnStart(conversation, turn, index) + 1
   const error = nativeError || (persistedError ? { name: "TaskRunError", message: persistedError } : undefined)
-  const stop = lk && (!active || error)
-    ? lkTurnStop(turn.status, assistants, parts, Boolean(error), Boolean(turn.prompt?.trim() || nativeTurn?.user))
+  const stop = lk && (!active || error || (completion && completion.stopReason !== "end_turn"))
+    ? lkTurnStop(turn.status, assistants, parts, Boolean(error), Boolean(turn.prompt?.trim() || nativeTurn?.user), completion)
     : undefined
   if (!assistants.length && !outcome && !persistedError && !stop) return null
   const interrupted = assistants.some((message) => message.info.interrupted === true)
@@ -344,7 +346,7 @@ function assistantForTurn({
       agentId: agentID,
       agentLabel,
       agentBackend,
-      active,
+      active: active && !completion,
       ...(stop ? { stop } : {})
     }
   }
@@ -354,7 +356,8 @@ export function buildConversationTimeline(
   conversation: ConversationRuntime,
   messagesBySession: Record<string, MessageEnvelope[]>,
   agents: WorkThreadAgentMeta,
-  lk = false
+  lk = false,
+  completions?: ReadonlyMap<string, NativeTurnCompletion>
 ): WorkThreadMessage[] {
   const turns = conversationTurns(conversation)
   if (turns.length === 0) {
@@ -434,7 +437,8 @@ export function buildConversationTimeline(
       agentID,
       agentLabel: agent?.label,
       agentBackend: agent?.backend,
-      lk
+      lk,
+      completion: turn.id ? completions?.get(turn.id) : undefined
     })
     if (assistant) timeline.push(assistant)
   })

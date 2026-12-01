@@ -234,9 +234,9 @@ export function TaskDeskMessageContent({ message, lk = false, latestPart, onCont
         return <ActivitySection group={group} preferences={activityPreferences} lcCompact={lk} key={key} />
       })}
       {lkStop ? <div className="uw-message-turn-stopped lk-turn-stop" role="note">
-        <strong>Stopped: {lkStop.reason}</strong>
-        {lkStop.reason === "error" && reportedError ? <span>{reportedError}</span> : null}
-        {onContinue ? <button className="lk-secondary" type="button" disabled={continueDisabled} onClick={onContinue}>Continue</button> : null}
+        <strong>{lkStop.normalEnd ? lkStop.reason : `Stopped: ${lkStop.reason}`}</strong>
+        {lkStop.reason === "error" && (lkStop.error || reportedError) ? <span>— {cleanReportedErrorText(lkStop.error || reportedError)}</span> : null}
+        {onContinue && !lkStop.normalEnd ? <button className="lk-secondary" type="button" disabled={continueDisabled} onClick={onContinue}>Continue</button> : null}
       </div> : <>
         {turnError ? <div className="uw-message-turn-error" role="alert"><strong>Turn failed</strong><span>{turnError}</span></div> : null}
         {interruptedWithoutFinal ? <div className="uw-message-turn-error" role="alert"><strong>Response interrupted</strong><span>The coding agent stopped before producing a final answer.</span></div> : null}

@@ -2,6 +2,8 @@ export const BACKEND_KINDS = ["opencode", "opencode2", "omp", "pi", "claude", "c
 
 export type BackendKind = (typeof BACKEND_KINDS)[number]
 
+export type NativeTurnCompletion = { stopReason?: string; errorMessage?: string }
+
 export type ServerConfig = {
   backend: BackendKind
   host: string

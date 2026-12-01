@@ -3,6 +3,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { TaskDeskMessageContent } from '../components/taskdesk-message-content.tsx'
 import { LkToolOutput } from './tool-output.ts'
+import { taskDeskLiveEvent } from '../taskdesk-live-events.ts'
 
 const source = { sessionID: 'chat', messageID: 'reply', partID: 'tool' }
 const parts = [
@@ -34,5 +35,16 @@ const interrupted = render(parts, false, undefined, true, { reason: 'cancelled' 
 assert.match(interrupted, /Stopped:/)
 assert.match(interrupted, /cancelled/)
 assert.match(interrupted, />Continue<\/button>/)
+const noMessage = render([], false, undefined, true, { reason: 'Finished without a message', normalEnd: true })
+assert.match(noMessage, /Finished without a message/)
+assert.doesNotMatch(noMessage, />Continue<\/button>/)
+assert.match(render([], false, undefined, true, { reason: 'error', error: 'Upstream disconnected' }), /— Upstream disconnected/)
+assert.deepEqual(taskDeskLiveEvent(undefined, { type: 'session.updated', properties: {
+  sessionID: 'chat', turnCompletion: { stopReason: 'max_tokens', errorMessage: 'The provider disconnected' }
+} })?.turnCompletion, { stopReason: 'max_tokens', errorMessage: 'The provider disconnected' })
+assert.deepEqual(taskDeskLiveEvent(undefined, { type: 'session.updated', sessionId: 'chat', turnCompletion: { stopReason: 'cancelled' } })?.turnCompletion, { stopReason: 'cancelled' })
+assert.equal(taskDeskLiveEvent(undefined, { type: 'message.updated', properties: {
+  sessionID: 'chat', turnCompletion: { stopReason: 'cancelled' }
+} })?.turnCompletion, undefined)
 assert.doesNotMatch(render(parts, true, 'tool', false), /lk-activity-block/)
 console.log('LK inline thinking, tool preview, and closed history rendered as expected')
