@@ -102,23 +102,6 @@ test("a steering harness forwards a prompt into the live turn instead of queuein
   await waitFor(() => service.status("s1").type === "idle", "the steered turn never settled")
 })
 
-test("explicit Queue on a steering harness waits and stays in the native queue", async () => {
-  const acp = new RecordingSteeringAcp({ holdPrompt: true, steer: "injected" })
-  const service = new AcpService(acp, { midTurnPrompt: "steer" })
-  await service.prompt("s1", "running")
-  await waitFor(() => service.status("s1").type === "busy")
-  try {
-    assert.equal((await service.prompt("s1", "wait for the reply", undefined, [], undefined, "queue")).disposition, "queued")
-    assert.equal(acp.calls.some(([method]) => method === "_session/steering"), false)
-    const queued = (await service.messages("s1")).find((message) => message.info.queued)
-    assert.equal(queued?.parts[0]?.text, "wait for the reply")
-  } finally { acp.releasePrompt?.() }
-  await waitFor(() => service.status("s1").type === "idle")
-  assert.deepEqual(acp.calls.filter(([method]) => method === "session/prompt").map(([, request]) => request.prompt[0].text), [
-    "running", "wait for the reply"
-  ])
-})
-
 test("an adapter that refuses steering hands the recorded prompt to the ordinary queue", async () => {
   const acp = new RecordingSteeringAcp({ holdPrompt: true, steer: "reject" })
   const service = new AcpService(acp, { midTurnPrompt: "steer" })

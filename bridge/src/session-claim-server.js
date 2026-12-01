@@ -108,10 +108,8 @@ function promptInput(body) {
   const model = promptModelInput(body)
   const variant = typeof body.variant === "string" && body.variant.trim() ? body.variant.trim() : undefined
   const attachments = promptAttachmentsInput(body.attachments)
-  const delivery = body.delivery
   if (!text) throw requestError("A text prompt is required")
-  if (delivery !== undefined && delivery !== "queue" && delivery !== "steer") throw requestError("Prompt delivery must be queue or steer")
-  return { ...common, text, model, variant, attachments, delivery }
+  return { ...common, text, model, variant, attachments }
 }
 
 function commandInput(body) {
@@ -280,7 +278,6 @@ export function createSessionClaimServer({
             directory: input.directory,
             model: input.model,
             variant: input.variant ?? null,
-            ...(input.delivery ? { delivery: input.delivery } : {}),
             attachments: input.attachments.map((attachment) => ({
               mime: attachment.mime,
               filename: attachment.filename,
