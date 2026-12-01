@@ -38,6 +38,7 @@ import { WorkThreadAttention } from "./work-thread-attention"
 import { SessionModeList, SessionModeMenu, useSessionModes } from "./session-mode-control"
 import { harnessIconUrl } from "../harness-icons"
 import { useTranslator } from "../useTranslator"
+import type { LkConversationOptions } from "../lk/chat-shell"
 
 const INITIAL_PAGE_SIZE = 200
 const OLDER_PAGE_SIZE = 500
@@ -113,6 +114,7 @@ type Props = {
   }
   /** Session-level context that shares the toolbar row instead of claiming a row of its own. */
   toolbarAccessory?: ReactNode
+  lk?: Pick<LkConversationOptions, "modelRequest" | "focusComposer">
 }
 
 function assistantMessageHasSignal(message: WorkThreadMessage): boolean {
@@ -293,10 +295,12 @@ export function ConversationStatePill({
 
 const WorkThreadBubble = memo(function WorkThreadBubble({
   message,
-  activity
+  activity,
+  lk
 }: {
   message: WorkThreadMessage
   activity?: string
+  lk?: boolean
 }) {
   const meta = message.taskdesk
   if (message.info.role === CONVERSATION_EVENT_ROLE) {
@@ -322,7 +326,7 @@ const WorkThreadBubble = memo(function WorkThreadBubble({
           <strong className={activity ? "uw-message-working" : undefined} {...(activity ? { role: "status", "aria-live": "polite" as const } : {})}>{activity || label}</strong>
           <time>{message.info.time.created ? new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(message.info.time.created) : ""}</time>
         </header>
-        <TaskDeskMessageContent message={message} />
+        <TaskDeskMessageContent message={message} lk={lk} />
       </div>
     </article>
   )
@@ -343,7 +347,8 @@ export function WorkThreadConversation({
   interactionEnabled = true,
   onConnectionIssue,
   routing,
-  toolbarAccessory
+  toolbarAccessory,
+  lk
 }: Props) {
   const draftStorageKey = `${DRAFT_STORAGE_PREFIX}${conversation.id}`
   const initialAgentID = agentForTurn(conversation, conversation.currentTurn)
@@ -1230,6 +1235,7 @@ ${current}` : text) : current)
       ? `${pendingAgentLabel} is getting started`
       : `${currentLabel} is working`
   const conversationStateLabel = modelWaitLabel ?? waitingLabel
+  const modelRequest = lk?.modelRequest
 
   /**
    * Exactly one row, on exactly one bubble.
@@ -1260,6 +1266,13 @@ ${current}` : text) : current)
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [controlsOpen])
+
+  useEffect(() => {
+    if (!modelRequest) return
+    setControlsOpen(true)
+    if (modeTarget) void sessionModes.open()
+    // Only an explicit action from the chat menu should open the picker.
+  }, [modelRequest])
 
   // The composer footer is a narrow, clipped box, so the card is fixed to the viewport and sits
   // just above the composer shell.
@@ -1299,10 +1312,19 @@ ${current}` : text) : current)
     setTargetAgentID(agentID)
   }
   const statePill = <ConversationStatePill working={working || replyPending || sending || replySettling || modelBootstrapBlocked} attention={hasAttention} workingLabel={conversationStateLabel} startedAt={sending || modelBootstrapBlocked ? undefined : conversation.currentTurn?.startedAt} status={conversation.status} detail={conversation.error?.message || undefined} listeningLabel={conversation.backgroundWork ? t("sf.statusListening", { count: conversation.backgroundWork }) : undefined} />
+  const attentionCards = (
+    <WorkThreadAttention
+      config={currentTarget?.config || configForAgent(baseConfig, agents, currentAgentID)}
+      directory={currentTarget?.directory || conversation.directory}
+      questions={questions}
+      permissions={permissions}
+      onResolved={async () => { await refreshAttention(); await reconcile() }}
+    />
+  )
 
   return (
     <div className="tdw-work-thread-conversation">
-      <div className="tdw-conversation-toolbar tdw-session-bar">
+      {!lk ? <div className="tdw-conversation-toolbar tdw-session-bar">
         <div className={`tdw-agent-control${routing ? " routed" : ""}`}>
           <label title={`${routing ? t("card.harness") : "Continue with"}: ${agentLabel(destinationAgents, targetAgentID)}`}>
             {harnessIconUrl(destinationAgent?.backend)
@@ -1337,7 +1359,7 @@ ${current}` : text) : current)
         {modeTarget ? <SessionModeMenu modes={sessionModes} disabled={!interactionEnabled} /> : null}
         {toolbarAccessory}
         <ConversationStatePill working={working || replyPending || sending || replySettling || modelBootstrapBlocked} attention={hasAttention} workingLabel={conversationStateLabel} startedAt={sending || modelBootstrapBlocked ? undefined : conversation.currentTurn?.startedAt} status={conversation.status} detail={conversation.error?.message || undefined} listeningLabel={conversation.backgroundWork ? t("sf.statusListening", { count: conversation.backgroundWork }) : undefined} />
-      </div>
+      </div> : null}
 
       {routeChanged ? (
         <div className={`tdw-route-preview${sending ? " active" : ""}${routeBlockedByAttachments ? " blocked" : ""}`} role="status" aria-live="polite">
@@ -1357,13 +1379,7 @@ ${current}` : text) : current)
         </div>
       ) : null}
 
-      <WorkThreadAttention
-        config={currentTarget?.config || configForAgent(baseConfig, agents, currentAgentID)}
-        directory={currentTarget?.directory || conversation.directory}
-        questions={questions}
-        permissions={permissions}
-        onResolved={async () => { await refreshAttention(); await reconcile() }}
-      />
+      {!lk ? attentionCards : null}
 
       {(error || stickyError) ? <div className="tdw-chat-error" role="alert"><span>{error || stickyError}</span><button type="button" onClick={() => { setError(null); setStickyError(null) }} aria-label={t("action.dismiss")}>×</button></div> : null}
 
@@ -1384,9 +1400,12 @@ ${current}` : text) : current)
         commands={commands}
         attachments={attachments}
         attachmentsSupported={attachmentsSupported}
+        beforeComposer={lk ? attentionCards : undefined}
+        focusComposer={lk?.focusComposer}
+        compactComposer={Boolean(lk)}
         composerAccessory={(
           <div className="tdw-effort-anchor" ref={effortAnchorRef}>
-            <span className="tdw-composer-status">{statePill}</span>
+            {!lk ? <span className="tdw-composer-status">{statePill}</span> : null}
             <button
               type="button"
               className={`uw-button tdw-controls-trigger${modeTarget && sessionModes.current?.unrestricted ? " mode-unrestricted" : ""}`}
@@ -1517,8 +1536,8 @@ ${current}` : text) : current)
         composerBusyLabel={interactionEnabled ? modelWaitLabel : undefined}
         onStop={working && interactionEnabled ? stop : undefined}
         stopping={stopping}
-        placeholder={`Message ${agentLabel(destinationAgents, targetAgentID)}…`}
-        emptyText="Start the conversation. You can continue with another coding agent at any time."
+        placeholder={lk ? "Reply…" : `Message ${agentLabel(destinationAgents, targetAgentID)}…`}
+        emptyText={lk ? "Send a message to start this chat." : "Start the conversation. You can continue with another coding agent at any time."}
         transcriptError={transcriptError || undefined}
         queuedPrompts={queuedPrompts}
         onCancelQueuedPrompt={controller.cancelQueuedPrompt && interactionEnabled ? cancelQueuedPrompt : undefined}
@@ -1542,6 +1561,7 @@ ${current}` : text) : current)
               key={message.info.id}
               message={message as WorkThreadMessage}
               activity={activity}
+              lk={Boolean(lk)}
             />
           )
         }}

@@ -342,11 +342,11 @@ function summaryText(t: Translator, parts: MessagePart[]): string {
  * step. Open, the header sticks to the top of the transcript so collapsing is one click away however
  * far the steps have pushed it, and a second Collapse waits at the bottom.
  */
-export function ActivitySection({ group, preferences }: { group: ActivityGroupValue; preferences: ActivityPreferences }) {
+export function ActivitySection({ group, preferences, lcCompact = false }: { group: ActivityGroupValue; preferences: ActivityPreferences; lcCompact?: boolean }) {
   const t = useTranslator()
   const running = group.status === "running"
   const failed = group.status === "error"
-  const defaultOpen = running ? preferences.live === "expanded" : failed || preferences.finished === "expanded"
+  const defaultOpen = !lcCompact && (running ? preferences.live === "expanded" : failed || preferences.finished === "expanded")
   const [open, setOpen] = useState(defaultOpen)
   const [command, setCommand] = useState<DetailCommand>(null)
   const touched = useRef(false)
@@ -367,8 +367,9 @@ export function ActivitySection({ group, preferences }: { group: ActivityGroupVa
   const items = visibleItems(group.parts, preferences)
   const elapsed = useElapsed(startedAt(group.parts), running)
   const duration = formatSpan(summarizeActivity(group.parts).durationMs)
-  const counts = summaryText(t, group.parts)
-  const step = running ? currentStep(group.parts) : null
+  const stepCount = lcCompact ? group.parts.filter((part) => part.type === "reasoning" || part.type === "tool").length : 0
+  const counts = lcCompact ? plural(t, "act.steps", stepCount) : summaryText(t, group.parts)
+  const step = running && !lcCompact ? currentStep(group.parts) : null
   const stepText = !step ? ""
     : step.kind === "thinking" ? t("act.thinking")
       : step.kind === "writing" ? t("act.writing")
@@ -381,7 +382,7 @@ export function ActivitySection({ group, preferences }: { group: ActivityGroupVa
   const title = running ? t("act.working")
     : failed ? t("act.failed")
       : duration ? t("act.workedFor", { duration }) : t("act.worked")
-  const collapsedView = running
+  const collapsedView = lcCompact ? "none" : running
     ? preferences.live === "latest" || preferences.live === "highlights" ? preferences.live : "none"
     : preferences.finished === "highlights" ? "highlights" : "none"
   const latest = collapsedView === "latest" ? latestNote(group.parts) : undefined

@@ -2,7 +2,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type Keybo
 import { ATTACHMENT_MAX_COUNT, fileToAttachment, type AttachmentPart } from "../attachments"
 import type { QueuedPromptEntry } from "../mid-turn-policy"
 import type { CommandInfo, MessageEnvelope } from "../types"
-import { AlertIcon, ChatIcon, CloseIcon, JumpToBottomIcon, JumpToTopIcon, LoadingIcon, PaperclipIcon, StopCircleIcon } from "../Icons"
+import { AlertIcon, ChatIcon, CloseIcon, JumpToBottomIcon, JumpToTopIcon, LoadingIcon, PaperclipIcon, PlusIcon, StopCircleIcon } from "../Icons"
 import "../taskdesk-conversation.css"
 import "../taskdesk-history-loader.css"
 import { TaskDeskMessageContent } from "./taskdesk-message-content"
@@ -37,6 +37,9 @@ type Props = {
   attachments?: AttachmentPart[]
   attachmentsSupported?: boolean
   composerAccessory?: ReactNode
+  beforeComposer?: ReactNode
+  focusComposer?: boolean
+  compactComposer?: boolean
   onAttachmentsChange?: (attachments: AttachmentPart[]) => void
   onAttachmentError?: (message: string) => void
   onSend: () => Promise<void> | void
@@ -493,6 +496,9 @@ export function TaskDeskConversation({
   attachments = [],
   attachmentsSupported = false,
   composerAccessory,
+  beforeComposer,
+  focusComposer = false,
+  compactComposer = false,
   onAttachmentsChange,
   onAttachmentError,
   onSend,
@@ -517,6 +523,7 @@ export function TaskDeskConversation({
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const attachmentInputRef = useRef<HTMLInputElement>(null)
   const composerFrameRef = useRef<number | undefined>(undefined)
+  const autoFocused = useRef(false)
   const [commandIndex, setCommandIndex] = useState(0)
   const touchFirst = hasTouchFirstPointer()
   const commandToken = draft.startsWith("/") && !draft.includes("\n") ? draft.slice(1) : ""
@@ -550,7 +557,7 @@ export function TaskDeskConversation({
       const composer = composerRef.current
       if (!composer) return
       composer.style.height = "auto"
-      composer.style.height = `${Math.min(COMPOSER_MAX_HEIGHT_PX, Math.max(66, composer.scrollHeight))}px`
+      composer.style.height = `${Math.min(COMPOSER_MAX_HEIGHT_PX, Math.max(compactComposer ? 32 : 66, composer.scrollHeight))}px`
     })
     return () => {
       if (composerFrameRef.current !== undefined) {
@@ -558,7 +565,14 @@ export function TaskDeskConversation({
         composerFrameRef.current = undefined
       }
     }
-  }, [draft])
+  }, [draft, compactComposer])
+
+  useEffect(() => {
+    if (!focusComposer) { autoFocused.current = false; return }
+    if (autoFocused.current || !ready || composerDisabled || !composerRef.current) return
+    composerRef.current.focus({ preventScroll: true })
+    autoFocused.current = true
+  }, [focusComposer, ready, composerDisabled])
 
   useEffect(() => {
     setCommandIndex(0)
@@ -617,6 +631,7 @@ export function TaskDeskConversation({
         renderMessage={renderMessage}
       />
 
+      {beforeComposer}
       <div className={`uw-composer-shell${composerBusy ? " busy" : ""}`} aria-busy={composerBusy || undefined}>
         {queuedPrompts.length ? (
           <div className="uw-queued-prompts" aria-label="Prompts waiting behind the running turn">
@@ -695,7 +710,7 @@ export function TaskDeskConversation({
           onChange={(event) => onDraftChange(event.target.value)}
           onKeyDown={onComposerKeyDown}
           placeholder={waiting ? `${agentLabel} is working…` : placeholder || `Continue with ${agentLabel}…`}
-          rows={3}
+          rows={compactComposer ? 1 : 3}
           enterKeyHint={touchFirst ? "enter" : "send"}
           disabled={!ready || composerDisabled}
           aria-disabled={!ready || composerDisabled || undefined}
@@ -734,7 +749,7 @@ export function TaskDeskConversation({
                   aria-label="Attach image"
                   title="Attach image"
                 >
-                  <PaperclipIcon size={15} />
+                  {compactComposer ? <PlusIcon size={19} /> : <PaperclipIcon size={15} />}
                 </button>
               </>
             ) : null}

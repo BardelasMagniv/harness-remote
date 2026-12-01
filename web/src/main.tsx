@@ -59,9 +59,12 @@ import "./plugin-center.css"
 // Session toolbar (Harness, Model, Mode, outcome, live state) as one strip of equal fields. Last on
 // purpose: it settles rules for these elements that are spread over the stylesheets above.
 import "./session-toolbar.css"
+import "./lk/lk-chats.css"
 
 installAppPreferences()
 installCompletionAudioGuard()
+const LK_SHELL = import.meta.env.VITE_LK_SHELL === "1"
+if (LK_SHELL) document.title = "LK Chats"
 
 type PairingNotice = {
   kind: "working" | "success" | "error"
@@ -269,6 +272,7 @@ function HarnessRemoteBoundary() {
   return (
     <>
       <StandaloneUniversalWorkspace
+        lkShell={LK_SHELL}
         machines={machines}
         machinesReady={machinesReady}
         onPersistMachines={persistMachines}

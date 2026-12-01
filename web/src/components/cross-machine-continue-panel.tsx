@@ -26,6 +26,7 @@ type Props = {
   onOpenSession: (target: NativeSessionSurfaceTarget) => void
   onSessionRefresh?: () => void
   onConnectionIssue?: () => void
+  expandedInSheet?: boolean
 }
 
 function supportedBackend(value: string | undefined, fallback: BackendKind): BackendKind {
@@ -75,13 +76,15 @@ export function CrossMachineContinuePanel({
   interactionEnabled,
   onOpenSession,
   onSessionRefresh,
-  onConnectionIssue
+  onConnectionIssue,
+  expandedInSheet = false
 }: Props) {
   const availableRoutes = useMemo(
     () => routes.filter((route) => route.machineID !== source.machineID && route.agents.length > 0),
     [routes, source.machineID]
   )
-  const [open, setOpen] = useState(false)
+  const [expanded, setOpen] = useState(false)
+  const open = expandedInSheet || expanded
   const [machineID, setMachineID] = useState("")
   const [projectRoute, setProjectRoute] = useState<CrossMachineProjectRoute | null>(null)
   const [projectID, setProjectID] = useState("")
@@ -303,7 +306,7 @@ export function CrossMachineContinuePanel({
 
   return (
     <section className="hr-cross-machine-panel" aria-label="Continue on another machine">
-      <button
+      {expandedInSheet ? null : <button
         type="button"
         className="hr-cross-machine-toggle"
         aria-expanded={open}
@@ -311,7 +314,7 @@ export function CrossMachineContinuePanel({
         disabled={!interactionEnabled || sending}
       >
         Continue on another machine
-      </button>
+      </button>}
 
       {open ? (
         <div className="hr-cross-machine-body">

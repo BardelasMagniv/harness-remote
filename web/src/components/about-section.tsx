@@ -41,7 +41,7 @@ export function SkinGalleryModal({ t, skin, onSkinChange, onClose }: { t: Transl
 }
 
 /** Settings → About: version, creator, repository, license, skins and a link to the contributors. */
-export function AboutSection({ t, skin, onSkinChange }: { t: Translator; skin: string; onSkinChange: (id: string) => void }) {
+export function AboutSection({ t, skin, onSkinChange, lk = false }: { t: Translator; skin: string; onSkinChange: (id: string) => void; lk?: boolean }) {
   const [skinsOpen, setSkinsOpen] = useState(false)
   return (
     <div className="hr-mobile-settings-group hr-about" data-settings-about>
@@ -49,7 +49,7 @@ export function AboutSection({ t, skin, onSkinChange }: { t: Translator; skin: s
       <div className="hr-about-hero">
         <img src={`${import.meta.env.BASE_URL}app-icon.png`} alt="" />
         <div>
-          <strong>Harness Remote</strong>
+          <strong>{lk ? "LK Chats" : "Harness Remote"}</strong>
           <small>{t("settings.aboutVersion")} {version}</small>
         </div>
       </div>

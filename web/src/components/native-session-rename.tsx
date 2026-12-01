@@ -24,9 +24,10 @@ import { useTranslator } from "../useTranslator"
 type Props = {
   target: NativeSessionSurfaceTarget
   onRenamed: (session: Session, title: string) => void
+  renameRequest?: number
 }
 
-export function NativeSessionTitle({ target, onRenamed }: Props) {
+export function NativeSessionTitle({ target, onRenamed, renameRequest = 0 }: Props) {
   const t = useTranslator()
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState("")
@@ -53,8 +54,6 @@ export function NativeSessionTitle({ target, onRenamed }: Props) {
     input.select()
   }, [editing])
 
-  if (!target.renameSupported) return <h1 className="hr-native-session-title">{target.title}</h1>
-
   function beginEdit() {
     if (busy) return
     settledRef.current = false
@@ -62,6 +61,13 @@ export function NativeSessionTitle({ target, onRenamed }: Props) {
     setTitle(target.title === "Untitled Session" ? "" : target.title)
     setEditing(true)
   }
+
+  useEffect(() => {
+    if (renameRequest && target.renameSupported) beginEdit()
+    // The counter is an explicit menu action, not a binding to changing transcript/title data.
+  }, [renameRequest])
+
+  if (!target.renameSupported) return <h1 className="hr-native-session-title">{target.title}</h1>
 
   function cancelEdit() {
     settledRef.current = true

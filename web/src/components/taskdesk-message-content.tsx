@@ -182,7 +182,7 @@ function assistantTurnCompleted(message: MessageEnvelope): boolean {
  * state and final dialogue. A provider error can arrive one live-refresh frame before the owning
  * Conversation flips from running to failed; that terminal error wins over the stale active bit.
  */
-export function TaskDeskMessageContent({ message }: { message: MessageEnvelope }) {
+export function TaskDeskMessageContent({ message, lk = false }: { message: MessageEnvelope; lk?: boolean }) {
   const reportedError = messageErrorText(message)
   const hasFinalText = hasTerminalAssistantText(message.parts, reportedError)
   // Preserve recovery semantics: an old/intermediate error must not replace a later real answer.
@@ -200,7 +200,7 @@ export function TaskDeskMessageContent({ message }: { message: MessageEnvelope }
   })
   const activityPreferences = useActivityPreferences()
   const groups = groupConversationParts(visibleParts, {
-    forceActivity: liveAssistant,
+    forceActivity: liveAssistant && !lk,
     forceRunning: liveAssistant
   })
   const turnError = liveAssistant || hasFinalText ? "" : reportedError
@@ -222,7 +222,7 @@ export function TaskDeskMessageContent({ message }: { message: MessageEnvelope }
       {groups.map((group, groupIndex) => {
         const key = group.parts[0]?.id || `${message.info.id}:${groupIndex}`
         if (group.kind === "content") return <ContentGroup group={group} key={key} />
-        return <ActivitySection group={group} preferences={activityPreferences} key={key} />
+        return <ActivitySection group={group} preferences={activityPreferences} lcCompact={lk} key={key} />
       })}
       {turnError ? <div className="uw-message-turn-error" role="alert"><strong>Turn failed</strong><span>{turnError}</span></div> : null}
       {interruptedWithoutFinal ? <div className="uw-message-turn-error" role="alert"><strong>Response interrupted</strong><span>The coding agent stopped before producing a final answer.</span></div> : null}

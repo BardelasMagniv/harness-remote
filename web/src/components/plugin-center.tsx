@@ -519,16 +519,18 @@ function PluginDetail({
 export function PluginCenter({
   machines,
   initialMachineID,
-  onClose
+  onClose,
+  inline = false
 }: {
   machines: WorkspaceMachine[]
   initialMachineID?: string
   onClose: () => void
+  inline?: boolean
 }) {
   const t = useTranslator()
   const language = useLanguage()
   const sectionRef = useRef<HTMLElement>(null)
-  useDialogDismiss(sectionRef, onClose)
+  useDialogDismiss(sectionRef, onClose, { enabled: !inline })
   const initial = machines.find((machine) => machine.id === initialMachineID)
     ?? machines.find(isDesktopLocalMachine)
     ?? machines[0]
@@ -607,20 +609,20 @@ export function PluginCenter({
     setConfirmUninstallID(null)
   }
 
-  return createPortal(
-    <div className="hr-plugin-backdrop" role="presentation" onMouseDown={onClose}>
+  const content = (
+    <div className={inline ? undefined : "hr-plugin-backdrop"} role="presentation" onMouseDown={inline ? undefined : onClose}>
       <section
         className="hr-plugin-center"
         ref={sectionRef}
-        role="dialog"
-        aria-modal="true"
+        role={inline ? undefined : "dialog"}
+        aria-modal={inline ? undefined : true}
         aria-label={t("plugins.title")}
         data-mobile-detail={mobileDetail ? "true" : "false"}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <header className="hr-plugin-center-head">
           <div className="hr-plugin-center-title">
-            <span>Harness Remote</span>
+            {inline ? null : <span>Harness Remote</span>}
             <h2>{t("plugins.title")}</h2>
             <p>{t("plugins.subtitle")}</p>
           </div>
@@ -645,7 +647,7 @@ export function PluginCenter({
             >
               {refreshing ? <LoadingIcon size={16} /> : <RefreshIcon size={16} />}
             </button>
-            <button type="button" className="tdw-icon-button" onClick={onClose} aria-label={t("plugins.close")}>×</button>
+            {inline ? null : <button type="button" className="tdw-icon-button" onClick={onClose} aria-label={t("plugins.close")}>×</button>}
           </div>
         </header>
         <div className="hr-plugin-center-body">
@@ -719,7 +721,7 @@ export function PluginCenter({
           </main>
         </div>
       </section>
-    </div>,
-    document.body
+    </div>
   )
+  return inline ? content : createPortal(content, document.body)
 }

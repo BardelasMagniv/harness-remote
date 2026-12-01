@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { App as CapacitorApp } from "@capacitor/app"
 import { api } from "../api"
@@ -86,6 +86,9 @@ import "../conversation-control-plane.css"
 import "../machine-manager-health.css"
 import { AboutSection, SkinGalleryModal } from "./about-section"
 import { SKINS } from "../skins"
+import { LkBackIcon, LkChatShell, LkSheet, lkCanOpenInTeam, type LkDetail, type LkTab } from "../lk/chat-shell"
+import { LkStatus, rememberLkMachine, type LkChatGroup, type LkChatListOptions } from "../lk/chat-list-view"
+import { chatTitle } from "../lk/chat-list"
 
 /** The 2.x shell persisted its sidebar width and this one did not, so a large monitor got the same
  *  rail as a laptop. Its own key: the two shells have different rails and different defaults. */
@@ -135,6 +138,7 @@ function loadSessionFocusMode(): boolean {
 }
 
 type Props = {
+  lkShell?: boolean
   machines: WorkspaceMachine[]
   onPersistMachines: (machines: WorkspaceMachine[]) => void
   onScanMachinePairing?: () => Promise<void>
@@ -347,6 +351,7 @@ function MachineManager({
   onPersist,
   onScanPairing,
   onOpenSettings,
+  inline = false,
   pairingBusy = false,
   pairingSuccessRevision = 0,
   pairingSuccessMachineName = null
@@ -356,6 +361,7 @@ function MachineManager({
   onPersist: (machines: WorkspaceMachine[]) => void
   onScanPairing?: () => Promise<void>
   onOpenSettings?: () => void
+  inline?: boolean
   pairingBusy?: boolean
   pairingSuccessRevision?: number
   pairingSuccessMachineName?: string | null
@@ -438,7 +444,7 @@ function MachineManager({
   const dismiss = () => { if (!editorBusy) { if (editingID) setEditingID(null); else onClose() } }
   // The pairing dialog nested in this one owns Escape while it is open: the shared hook would
   // otherwise dismiss the whole Machines dialog underneath it on the same keypress.
-  useDialogDismiss(dialogRef, dismiss, { enabled: !pairingMachine })
+  useDialogDismiss(dialogRef, dismiss, { enabled: !inline && !pairingMachine })
 
   useEffect(() => {
     if (pairingSuccessRevision <= 0) return
@@ -472,11 +478,11 @@ function MachineManager({
   const availableCount = availableMachineAgentCount(health)
 
   return (
-    <div className="uw-manager-backdrop" role="presentation" onMouseDown={dismiss}>
-      <section className="uw-machine-manager" role="dialog" aria-modal="true" aria-label={draft ? t(editingID === "new" ? "sf.addMachine" : "machine.editTitle") : t("sf.machines")} ref={dialogRef} onMouseDown={(event) => event.stopPropagation()}>
+    <div className={inline ? "lk-machines-inline" : "uw-manager-backdrop"} role="presentation" onMouseDown={inline ? undefined : dismiss}>
+      <section className="uw-machine-manager" role={inline ? undefined : "dialog"} aria-modal={inline ? undefined : true} aria-label={draft ? t(editingID === "new" ? "sf.addMachine" : "machine.editTitle") : t("sf.machines")} ref={dialogRef} onMouseDown={(event) => event.stopPropagation()}>
         <header className="uw-machine-manager-header">
           <div><h2>{draft ? t(editingID === "new" ? "sf.addMachine" : "machine.editTitle") : t("sf.machines")}</h2><p>{draft ? isDesktopLocalMachine(draft) ? t("settings.thisComputer") : draft.name || t("sf.machinesSubtitle") : t("sf.machinesSubtitle")}</p></div>
-          <button type="button" className="uw-manager-close" disabled={editorBusy} onClick={dismiss} aria-label={t("sf.close")}>×</button>
+          {!inline || draft ? <button type="button" className="uw-manager-close" data-lk-dismiss={inline || undefined} disabled={editorBusy} onClick={dismiss} aria-label={t("sf.close")}>×</button> : null}
         </header>
         <div className="uw-machine-manager-body">
           <div className="uw-machine-overview" hidden={Boolean(draft)}>
@@ -622,7 +628,11 @@ function MachineManager({
   )
 }
 
-function MobileSettingsPage({ onClose, onOpenPlugins }: { onClose: () => void; onOpenPlugins: () => void }) {
+function MobileSettingsPage({ onClose, onOpenPlugins, lk }: {
+  onClose: () => void
+  onOpenPlugins: () => void
+  lk?: { machines: ReactNode; plugins: ReactNode; showPlugins: boolean }
+}) {
   const [language, setLanguage] = useState<LanguageCode>(loadLanguage)
   const [theme, setTheme] = useState<ThemePreference>(loadThemePreference)
   const [skin, setSkin] = useState<SkinPreference>(loadSkinPreference)
@@ -674,7 +684,12 @@ function MobileSettingsPage({ onClose, onOpenPlugins }: { onClose: () => void; o
   const [backgroundResult, setBackgroundResult] = useState<"restored" | "noMachines" | "unavailable" | null>(null)
   const t = useMemo(() => createTranslator(language), [language])
   const pageRef = useRef<HTMLElement>(null)
-  useDialogDismiss(pageRef, onClose, { autoFocus: false })
+  const pluginsRef = useRef<HTMLElement>(null)
+  useDialogDismiss(pageRef, onClose, { autoFocus: false, enabled: !lk })
+  const showPlugins = lk?.showPlugins
+  useEffect(() => {
+    if (showPlugins) pluginsRef.current?.scrollIntoView({ block: "start" })
+  }, [showPlugins])
 
   useEffect(() => {
     let cancelled = false
@@ -755,13 +770,21 @@ function MobileSettingsPage({ onClose, onOpenPlugins }: { onClose: () => void; o
   }
 
   return (
-    <div className="hr-session-settings-backdrop" role="presentation" onMouseDown={onClose}>
-      <section className="hr-mobile-settings-page hr-session-settings-page" role="dialog" aria-modal="true" aria-label={t("nav.settings")} ref={pageRef} onMouseDown={(event) => event.stopPropagation()}>
+    <div className={lk ? "lk-settings" : "hr-session-settings-backdrop"} role="presentation" onMouseDown={lk ? undefined : onClose}>
+      <section className="hr-mobile-settings-page hr-session-settings-page" role={lk ? undefined : "dialog"} aria-modal={lk ? undefined : true} aria-label={t("nav.settings")} ref={pageRef} onMouseDown={(event) => event.stopPropagation()}>
         <header>
-          <div><span>Harness Remote</span><h2>{t("nav.settings")}</h2></div>
-          <button type="button" onClick={onClose} aria-label={t("action.close")}>×</button>
+          {lk ? <><button type="button" className="lk-icon" onClick={onClose} aria-label="Back"><LkBackIcon /></button><h2>Settings</h2></> : <>
+            <div><span>Harness Remote</span><h2>{t("nav.settings")}</h2></div>
+            <button type="button" onClick={onClose} aria-label={t("action.close")}>×</button>
+          </>}
         </header>
         <div className="hr-mobile-settings-body">
+          {lk ? <>
+            {lk.machines}
+            <NotificationSettingsGroup t={t} />
+            <section className="lk-plugins-inline" aria-label="Plugins" ref={pluginsRef}>{lk.plugins}</section>
+            <AboutSection t={t} skin={skin} onSkinChange={changeSkin} lk />
+          </> : null}
           <div className="hr-mobile-settings-group">
             <span>{t("sf.interface")}</span>
             <label data-icon="theme"><strong>{t("settings.theme")}</strong><select value={theme} onChange={(event) => changeTheme(event.target.value)}><option value="system">{t("settings.themeSystem")}</option><option value="light">{t("settings.themeLight")}</option><option value="dark">{t("settings.themeDark")}</option></select></label>
@@ -770,7 +793,7 @@ function MobileSettingsPage({ onClose, onOpenPlugins }: { onClose: () => void; o
               <span>{t(SKINS.find((option) => option.id === skin)?.nameKey ?? "settings.skinClassic")} ›</span>
             </button>
             {skinGalleryOpen ? <SkinGalleryModal t={t} skin={skin} onSkinChange={changeSkin} onClose={() => setSkinGalleryOpen(false)} /> : null}
-            {activeSkin(skin) === "compact" ? (
+            {!lk && activeSkin(skin) === "compact" ? (
               <>
               <label data-icon="recents"><strong>{t("settings.recents")}</strong><select value={recents ? "on" : "off"} onChange={(event) => { const next = event.target.value === "on"; setRecents(next); persistRecentsEnabled(next) }}><option value="on">{t("settings.recentsOn")}</option><option value="off">{t("settings.recentsOff")}</option></select></label>
               <label data-icon="hide"><strong>{t("settings.hideAuto")}</strong><select value={hideRules.enabled ? "on" : "off"} onChange={(event) => changeHideRules({ enabled: event.target.value === "on" })}><option value="on">{t("settings.recentsOn")}</option><option value="off">{t("settings.recentsOff")}</option></select></label>
@@ -821,7 +844,7 @@ function MobileSettingsPage({ onClose, onOpenPlugins }: { onClose: () => void; o
             <label data-icon="language"><strong>{t("settings.language")}</strong><select value={language} onChange={(event) => changeLanguage(event.target.value)}>{languageOptions.map((option) => <option value={option.code} key={option.code}>{option.label}</option>)}</select></label>
           </div>
           <p>{t("sf.appearanceShared")}</p>
-          <NotificationSettingsGroup t={t} />
+          {!lk ? <NotificationSettingsGroup t={t} /> : null}
           {Capacitor.getPlatform() === "android" ? (
             <div className="hr-mobile-settings-group" data-settings-background>
               <span>{t("settings.backgroundTitle")}</span>
@@ -852,11 +875,13 @@ function MobileSettingsPage({ onClose, onOpenPlugins }: { onClose: () => void; o
           ) : null}
           <div className="hr-mobile-settings-group" data-settings-activity>
             <span>{t("settings.activityTitle")}</span>
-            <label data-icon="live"><strong>{t("settings.activityLive")}</strong><select value={activity.live} onChange={(event) => changeActivity({ live: event.target.value as LiveActivityMode })}>{LIVE_ACTIVITY_MODES.map((mode) => <option value={mode} key={mode}>{t(`settings.activityLive.${mode}`)}</option>)}</select></label>
-            <label data-icon="finished"><strong>{t("settings.activityFinished")}</strong><select value={activity.finished} onChange={(event) => changeActivity({ finished: event.target.value as FinishedActivityMode })}>{FINISHED_ACTIVITY_MODES.map((mode) => <option value={mode} key={mode}>{t(`settings.activityFinished.${mode}`)}</option>)}</select></label>
+            {!lk ? <>
+              <label data-icon="live"><strong>{t("settings.activityLive")}</strong><select value={activity.live} onChange={(event) => changeActivity({ live: event.target.value as LiveActivityMode })}>{LIVE_ACTIVITY_MODES.map((mode) => <option value={mode} key={mode}>{t(`settings.activityLive.${mode}`)}</option>)}</select></label>
+              <label data-icon="finished"><strong>{t("settings.activityFinished")}</strong><select value={activity.finished} onChange={(event) => changeActivity({ finished: event.target.value as FinishedActivityMode })}>{FINISHED_ACTIVITY_MODES.map((mode) => <option value={mode} key={mode}>{t(`settings.activityFinished.${mode}`)}</option>)}</select></label>
+            </> : null}
             <label data-icon="reasoning"><strong>{t("settings.activityReasoning")}</strong><select value={activity.reasoning} onChange={(event) => changeActivity({ reasoning: event.target.value as ReasoningMode })}>{REASONING_MODES.map((mode) => <option value={mode} key={mode}>{t(`settings.activityReasoning.${mode}`)}</option>)}</select></label>
           </div>
-          <p>{t("settings.activityHint")}</p>
+          {!lk ? <><p>{t("settings.activityHint")}</p>
           <div className="hr-mobile-settings-group" data-settings-plugins>
             <span>{t("settings.plugins")}</span>
             <button type="button" className="hr-settings-row-button" data-icon="plugins" onClick={onOpenPlugins}>
@@ -864,9 +889,9 @@ function MobileSettingsPage({ onClose, onOpenPlugins }: { onClose: () => void; o
               <span>{t("settings.pluginsHint")} ›</span>
             </button>
           </div>
-          <AboutSection t={t} skin={skin} onSkinChange={changeSkin} />
+          <AboutSection t={t} skin={skin} onSkinChange={changeSkin} /></> : null}
           {network ? (
-            <div className="hr-mobile-settings-group">
+            <div className="hr-mobile-settings-group" data-settings-lan={lk ? true : undefined}>
               <span>{t("machine.networkPairingTitle")}</span>
               <label>
                 <strong>{t("machine.networkPairingEnable")}</strong>
@@ -897,7 +922,7 @@ function MobileSettingsPage({ onClose, onOpenPlugins }: { onClose: () => void; o
             </div>
           ) : null}
         </div>
-        <footer><button type="button" className="tdw-button primary" onClick={onClose}>{t("action.close")}</button></footer>
+        {!lk ? <footer><button type="button" className="tdw-button primary" onClick={onClose}>{t("action.close")}</button></footer> : null}
       </section>
     </div>
   )
@@ -916,6 +941,9 @@ function compactNumber(value: number): string {
 
 
 function NativeSessionsWorkspace({
+  lkShell = false,
+  settings,
+  onCloseSettings,
   machines,
   machinesLoading,
   onManageMachines,
@@ -923,6 +951,9 @@ function NativeSessionsWorkspace({
   onOpenPlugins,
   onAttentionCountChange
 }: {
+  lkShell?: boolean
+  settings?: ReactNode
+  onCloseSettings?: () => void
   machines: WorkspaceMachine[]
   machinesLoading: boolean
   onManageMachines: () => void
@@ -964,6 +995,17 @@ function NativeSessionsWorkspace({
   const [liveMachines, setLiveMachines] = useState<Record<string, boolean>>({})
   const [reconnectingStreams, setReconnectingStreams] = useState<Record<string, boolean>>({})
   const [selected, setSelected] = useState<NativeSessionSurfaceTarget | null>(null)
+  const [lkTab, setLkTab] = useState<LkTab>("chats")
+  const [lkTeamPin, setLkTeamPin] = useState<string | null>(null)
+  const [lkTeamRequest, setLkTeamRequest] = useState<{ sessionId: string } | null>(null)
+  const [lkTeamError, setLkTeamError] = useState("")
+  const [lkGroups, setLkGroups] = useState<LkChatGroup[]>([])
+  const [lkMenu, setLkMenu] = useState(false)
+  const [lkDetail, setLkDetail] = useState<LkDetail | null>(null)
+  const [lkDelete, setLkDelete] = useState(false)
+  const [lkRenameRequest, setLkRenameRequest] = useState(0)
+  const [lkModelRequest, setLkModelRequest] = useState(0)
+  const [lkFocusComposer, setLkFocusComposer] = useState(false)
   // Every explicit open of a Session surface is a new view. It lets the conversation retire the
   // "getting started" label that belonged to a Send made in an earlier view, even when the phone rail
   // kept the very same Session mounted instead of remounting it.
@@ -1033,6 +1075,7 @@ function NativeSessionsWorkspace({
   }, [railWidth])
 
   useEffect(() => {
+    if (lkShell) return
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault()
@@ -1041,7 +1084,7 @@ function NativeSessionsWorkspace({
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [])
+  }, [lkShell])
 
   const resizeRail = useCallback((next: number) => {
     setRailWidth(clampRailWidth(next))
@@ -1356,12 +1399,35 @@ function NativeSessionsWorkspace({
     if (!workspaceRefreshing) setRefreshOrigin(null)
   }, [workspaceRefreshing])
 
-  function openSession(target: NativeSessionSurfaceTarget) {
+  const openSession = useCallback((target: NativeSessionSurfaceTarget) => {
     setSelectedState(undefined)
     setSelected(target)
     setSessionViewRevision((value) => value + 1)
     setMobileDetailOpen(true)
-  }
+    if (lkShell) {
+      onCloseSettings?.()
+      const runtime = runtimesRef.current.find(({ snapshot }) => snapshot?.machine.id === target.machineID)
+      if (runtime) rememberLkMachine(runtime.machine.id)
+      setLkTab("chats")
+      setLkTeamRequest(null)
+      setLkTeamError("")
+      setLkMenu(false)
+      setLkDetail(null)
+      setLkDelete(false)
+      setLkRenameRequest(0)
+      setLkModelRequest(0)
+      setLkFocusComposer(false)
+    }
+  }, [lkShell, onCloseSettings])
+  const focusLkComposer = useCallback(() => setLkFocusComposer(true), [])
+  const lkList = useMemo<LkChatListOptions | undefined>(() => lkShell ? {
+    onSettings: onManageSettings,
+    onRefresh: requestRefresh,
+    onGroups: setLkGroups,
+    onTeamError: setLkTeamError,
+    teamRequest: lkTeamRequest,
+    onCreated: focusLkComposer
+  } : undefined, [lkShell, lkTeamRequest, onManageSettings, requestRefresh, focusLkComposer])
 
   const markSessionDeleting = useCallback((key: string) => {
     setDeletingSessionKeys((current) => {
@@ -1386,7 +1452,7 @@ function NativeSessionsWorkspace({
     // On phones return to the rail immediately, while the real DELETE is still in flight. The row
     // remains present, disabled and visibly deleting; desktop keeps the same selected Session behind
     // the modal. No machine refresh is involved in this transition.
-    if (selected?.key === key) setMobileDetailOpen(false)
+    if (!lkShell && selected?.key === key) setMobileDetailOpen(false)
   }
 
   function handleSessionDeleteFailed(key: string) {
@@ -1424,7 +1490,7 @@ function NativeSessionsWorkspace({
 
   function handleSessionRenamed(session: Session, title: string) {
     const nextTitle = session.title?.trim() || title
-    setSelected((current) => current ? { ...current, title: nextTitle } : current)
+    setSelected((current) => current?.key === selected?.key && current ? { ...current, title: nextTitle } : current)
     setListRevision((value) => value + 1)
   }
 
@@ -1465,6 +1531,167 @@ function NativeSessionsWorkspace({
       run: () => setMobileDetailOpen(false)
     }] : [])
   ], [onManageMachines, onManageSettings, onOpenPlugins, pluginMachine?.id, requestRefresh, selected, t])
+
+  const linkedHistory = selectedLinks.length || selectedTransferredContext || lineageError ? (
+    <section className="hr-session-lineage" aria-label="Linked Session history">
+      {selectedLinks.length ? (
+        <div className="hr-session-lineage-links">
+          {selectedLinks.map((link) => {
+            const destination = linkedDestination(link)
+            const machine = routeMachines.find((candidate) => candidate.machineID === destination.ref.machineID)
+            const agent = machine?.agents?.find((candidate) => candidate.id === destination.ref.agentID)
+            return (
+              <button
+                type="button"
+                className="hr-session-lineage-link"
+                key={`${link.source.machineID}:${link.source.agentID}:${link.source.sessionID}->${link.target.machineID}:${link.target.agentID}:${link.target.sessionID}`}
+                onClick={() => void openLinkedSession(destination.ref)}
+              >
+                <span>{destination.relation}</span>
+                <strong>{machine?.label || destination.ref.machineID} <i aria-hidden="true">/</i> {agent?.label || destination.ref.agentID}</strong>
+                <small>{destination.relation === "Continued from" ? "Open previous Session" : "Open next Session"} →</small>
+              </button>
+            )
+          })}
+        </div>
+      ) : null}
+      {selectedTransferredContext ? (
+        <details className="hr-session-transfer-context">
+          <summary>Transferred context <span>exactly what the new harness received</span></summary>
+          <pre>{selectedTransferredContext}</pre>
+        </details>
+      ) : null}
+      {lineageError ? <div className="hr-session-lineage-error" role="alert">{lineageError}</div> : null}
+    </section>
+  ) : null
+
+  const chatOnScreen = mobileDetailOpen && lkTab === "chats"
+  const sessionHome = (
+    <NativeSessionHome
+      sources={runtimes}
+      onOpen={openSession}
+      refreshToken={listRevision}
+      authoritativeRefreshToken={authoritativeListRevision}
+      onAttentionCountChange={handleAttentionCountChange}
+      onUnseenReadyCountChange={handleUnseenReadyCountChange}
+      onDiscoveredChange={setSessionsDiscovered}
+      onRefreshComplete={completeSessionRefresh}
+      selectedKey={lkShell && (!chatOnScreen || settings) ? undefined : selected?.key}
+      selectionOnScreen={lkShell ? chatOnScreen && !settings : activeSkin() !== "compact" || mobileDetailOpen}
+      selectedState={selectedState}
+      deletingKeys={deletingSessionKeys}
+      deletedKeys={deletedSessionKeys}
+      onDeletionSettled={handleSessionDeletionSettled}
+      lk={lkList}
+    />
+  )
+  const observer = selected ? (
+    <NativeSessionObserver
+      key={selected.key}
+      target={selected}
+      routes={routeMachines}
+      surfaceViewRevision={sessionViewRevision}
+      interactionEnabled={selectedInteractionEnabled}
+      onConnectionIssue={markSelectedMachineConnectionIssue}
+      onOpenSession={openSession}
+      onSessionRefresh={() => setListRevision((value) => value + 1)}
+      onStateChange={setSelectedState}
+      lk={lkShell ? {
+        detail: lkDetail,
+        onCloseDetail: () => setLkDetail(null),
+        modelRequest: lkModelRequest,
+        focusComposer: lkFocusComposer,
+        linkedHistory: <>
+          {linkedHistory}
+          <dl className="lk-session-facts">
+            <div><dt>Chat ID</dt><dd><code>{selected.sessionID}</code></dd></div>
+            <div><dt>Project folder</dt><dd>{selected.directory || "Unknown"}</dd></div>
+            <div><dt>Agent</dt><dd>{[selected.agentLabel, selected.nativeAgent].filter(Boolean).join(" · ")}</dd></div>
+            <div><dt>Started in</dt><dd>{selected.external ? selected.agentLabel : "LK Chats"}</dd></div>
+            {selectedPolicyLabel ? <div><dt>Rules</dt><dd>{selectedPolicyLabel}</dd></div> : null}
+            {selectedTokenCount ? <div><dt>Tokens</dt><dd>{compactNumber(selectedTokenCount)}</dd></div> : null}
+            {selectedHasChanges ? <div><dt>Changes</dt><dd>+{selected.summary?.additions || 0} / −{selected.summary?.deletions || 0} · {selected.summary?.files || 0} files</dd></div> : null}
+            {Number(selected.cost) > 0 ? <div><dt>Reported cost</dt><dd>${Number(selected.cost).toFixed(2)}</dd></div> : null}
+          </dl>
+        </>
+      } : undefined}
+    />
+  ) : null
+
+  if (lkShell) {
+    const group = lkGroups.find((chat) => chat.accounts.some((account) => account.routeKey === selected?.key))
+    const account = group?.accounts.find((account) => account.routeKey === selected?.key)
+    const alternates = group?.accounts.filter((item) => item.routeKey !== selected?.key && !item.disabled) ?? []
+    const canArchiveAlternates = alternates.some((alternate) => alternate.archive)
+    const working = selectedState ? selectedState === "working" : account?.status === "working"
+    const target = selected ? { ...selected, title: chatTitle(selected.title) } : null
+    function backToChats() {
+      setMobileDetailOpen(false)
+      setLkMenu(false)
+      setLkDetail(null)
+      setLkFocusComposer(false)
+    }
+    return <LkChatShell
+      tab={lkTab}
+      settings={settings}
+      onTabChange={(tab) => {
+        onCloseSettings?.()
+        setLkTab(tab)
+        if (tab === "team") setLkTeamPin(null)
+        if (tab === "chats") backToChats()
+      }}
+      chatOpen={chatOnScreen}
+      needsCount={lkGroups.filter((group) => group.status === "needs").length}
+      teamPin={lkTeamPin}
+      onTeamOpenChat={(sessionId) => {
+        backToChats()
+        setLkTeamError("")
+        setLkTeamRequest({ sessionId })
+        setLkTab("chats")
+      }}
+      list={<>{lkTeamError ? <p className="lk-inline-error" role="alert">{lkTeamError}</p> : null}{sessionHome}</>}
+      chat={target ? <>
+        <header className="lk-chat-header">
+          <button className="lk-icon" type="button" data-lk-back onClick={backToChats} aria-label="Back to chats"><LkBackIcon /></button>
+          <div className="lk-chat-heading">
+            <NativeSessionTitle key={target.key} target={target} onRenamed={handleSessionRenamed} renameRequest={lkRenameRequest} />
+            <small title={target.directory}>{[account?.project || selectedProject, account?.machine || selectedMachine?.name, target.backend === "omp" ? "" : target.agentLabel].filter(Boolean).join(" · ")}</small>
+          </div>
+          {working ? <LkStatus status="working" /> : null}
+          <button className="lk-icon lk-more" type="button" aria-label="Chat actions" aria-haspopup="dialog" aria-expanded={lkMenu} onClick={() => setLkMenu(true)}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="12" cy="19" r="1.7" /></svg>
+          </button>
+        </header>
+        <NativeSessionActions target={target} deleteOpen={lkDelete} onDismissDelete={() => setLkDelete(false)}
+          onDeleteStarted={handleSessionDeleteStarted} onDeleteFailed={handleSessionDeleteFailed} onDeleted={handleSessionDeleted}
+          archiveOtherAccounts={canArchiveAlternates ? async () => {
+            for (const alternate of alternates) {
+              if (!alternate.archive) continue
+              await alternate.archive()
+              handleSessionDeleted(alternate.routeKey)
+            }
+          } : undefined} />
+        <div className="lk-chat-conversation">{observer}</div>
+        {lkMenu ? <LkSheet title="Chat actions" kind="menu" onClose={() => setLkMenu(false)}>
+          <div className="lk-chat-actions">
+            {target.renameSupported ? <button type="button" onClick={() => { setLkMenu(false); setLkRenameRequest((value) => value + 1) }}>Rename</button> : null}
+            <button type="button" onClick={() => { setLkMenu(false); setLkModelRequest((value) => value + 1) }}>Model &amp; mode</button>
+            <button type="button" onClick={() => { setLkMenu(false); setLkDetail("continue") }}>Continue on another machine</button>
+            <button type="button" onClick={() => { setLkMenu(false); setLkDetail("lineage") }}>Handoff &amp; lineage details</button>
+            <button type="button" onClick={() => { setLkMenu(false); setLkDetail("outcome") }}>Outcome</button>
+            {lkCanOpenInTeam(target.backend, target.sessionID) ? <button type="button" onClick={() => {
+              backToChats()
+              setLkTeamPin(target.sessionID)
+              setLkTab("team")
+            }}>Open in Team</button> : null}
+            {alternates.map((alternate) => <button type="button" key={alternate.routeKey} onClick={() => alternate.open(target.title)}>Open via other account <small>{alternate.machine}</small></button>)}
+            <button type="button" onClick={() => { setLkMenu(false); onOpenPlugins(selectedMachine?.id) }}>Plugins</button>
+            {target.deleteSupported ? <button className="danger" type="button" onClick={() => { setLkMenu(false); setLkDelete(true) }}>{target.transport === "acp" ? "Archive" : "Delete"}</button> : null}
+          </div>
+        </LkSheet> : null}
+      </> : null}
+    />
+  }
 
   return (
     <section className={`tdw-shell hr-control-plane hr-native-workspace${sessionFocusMode ? " session-focus-mode" : ""}`} aria-label={t("nav.sessions")}>
@@ -1528,24 +1755,7 @@ function NativeSessionsWorkspace({
               </div>
             </div>
           ) : null}
-          <NativeSessionHome
-            sources={runtimes}
-            onOpen={openSession}
-            refreshToken={listRevision}
-            authoritativeRefreshToken={authoritativeListRevision}
-            onAttentionCountChange={handleAttentionCountChange}
-            onUnseenReadyCountChange={handleUnseenReadyCountChange}
-            onDiscoveredChange={setSessionsDiscovered}
-            onRefreshComplete={completeSessionRefresh}
-            selectedKey={selected?.key}
-            // Mahurley at phone width: back on the list, the conversation is no longer on screen, so
-            // it must not clear its own "Just finished" mark.
-            selectionOnScreen={activeSkin() !== "compact" || mobileDetailOpen}
-            selectedState={selectedState}
-            deletingKeys={deletingSessionKeys}
-            deletedKeys={deletedSessionKeys}
-            onDeletionSettled={handleSessionDeletionSettled}
-          />
+          {sessionHome}
         </aside>
         {/* Ported from the 2.x shell, which persisted its sidebar width while this one did not, and
             made operable without a pointer: a drag-only divider is unreachable by keyboard. */}
@@ -1624,50 +1834,9 @@ function NativeSessionsWorkspace({
                   <code title={selected.sessionID}>{selected.sessionID}</code>
                 </div>
               </header>
-              {selectedLinks.length || selectedTransferredContext || lineageError ? (
-                <section className="hr-session-lineage" aria-label="Linked Session history">
-                  {selectedLinks.length ? (
-                    <div className="hr-session-lineage-links">
-                      {selectedLinks.map((link) => {
-                        const destination = linkedDestination(link)
-                        const machine = routeMachines.find((candidate) => candidate.machineID === destination.ref.machineID)
-                        const agent = machine?.agents?.find((candidate) => candidate.id === destination.ref.agentID)
-                        return (
-                          <button
-                            type="button"
-                            className="hr-session-lineage-link"
-                            key={`${link.source.machineID}:${link.source.agentID}:${link.source.sessionID}->${link.target.machineID}:${link.target.agentID}:${link.target.sessionID}`}
-                            onClick={() => void openLinkedSession(destination.ref)}
-                          >
-                            <span>{destination.relation}</span>
-                            <strong>{machine?.label || destination.ref.machineID} <i aria-hidden="true">/</i> {agent?.label || destination.ref.agentID}</strong>
-                            <small>{destination.relation === "Continued from" ? "Open previous Session" : "Open next Session"} →</small>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  ) : null}
-                  {selectedTransferredContext ? (
-                    <details className="hr-session-transfer-context">
-                      <summary>Transferred context <span>exactly what the new harness received</span></summary>
-                      <pre>{selectedTransferredContext}</pre>
-                    </details>
-                  ) : null}
-                  {lineageError ? <div className="hr-session-lineage-error" role="alert">{lineageError}</div> : null}
-                </section>
-              ) : null}
+              {linkedHistory}
               <div className="hr-native-workspace-chat">
-                <NativeSessionObserver
-                  key={selected.key}
-                  target={selected}
-                  routes={routeMachines}
-                  surfaceViewRevision={sessionViewRevision}
-                  interactionEnabled={selectedInteractionEnabled}
-                  onConnectionIssue={markSelectedMachineConnectionIssue}
-                  onOpenSession={openSession}
-                  onSessionRefresh={() => setListRevision((value) => value + 1)}
-                  onStateChange={setSelectedState}
-                />
+                {observer}
               </div>
             </>
           ) : machinesLoading ? (
@@ -1754,6 +1923,7 @@ function NativeSessionsWorkspace({
 }
 
 export function StandaloneUniversalWorkspace({
+  lkShell = false,
   machines,
   onPersistMachines,
   onScanMachinePairing,
@@ -1770,7 +1940,7 @@ export function StandaloneUniversalWorkspace({
   // Never open the manager on the first render just because the list is still empty: on desktop that
   // emptiness is a pending local runtime, so the manager flashed open and then showed the machines it
   // had just found. Open it once, and only once the list has settled with no machines at all.
-  const [managerOpen, setManagerOpen] = useState(machinesReady && machines.length === 0)
+  const [managerOpen, setManagerOpen] = useState(!lkShell && machinesReady && machines.length === 0)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [pluginsOpen, setPluginsOpen] = useState<{ machineID?: string } | null>(null)
   // Compact skin: inside a conversation the bottom navigation folds away behind a handle.
@@ -1780,17 +1950,39 @@ export function StandaloneUniversalWorkspace({
   const mobileSection = managerOpen ? "machines" : settingsOpen ? "settings" : "sessions"
 
   useEffect(() => {
-    if (managerAutoOpened.current) return
+    if (lkShell || managerAutoOpened.current) return
     if (!machinesReady) return
     managerAutoOpened.current = true
     if (machines.length === 0) setManagerOpen(true)
-  }, [machinesReady, machines.length])
+  }, [lkShell, machinesReady, machines.length])
 
   useEffect(() => {
     if (Capacitor.getPlatform() !== "android") return
     let disposed = false
     let handle: { remove: () => Promise<void> } | undefined
     void CapacitorApp.addListener("backButton", () => {
+      if (lkShell) {
+        const controls = [
+          "[data-machine-pairing-dialog] .uw-manager-close",
+          ".hr-rules-modal header button",
+          ".hr-session-action-panel [data-dismiss='session-actions']",
+          ".lk-sheet [data-lk-dismiss], .lk-machines-inline [data-lk-dismiss]",
+          ".tdw-effort-card .tdw-model-picker.open .tdw-model-trigger",
+          ".tdw-controls-trigger[aria-expanded='true']",
+          ".lk-chat-heading .hr-native-session-title-actions button:last-child"
+        ]
+        for (const selector of controls) {
+          const button = document.querySelector<HTMLButtonElement>(selector)
+          if (button?.getClientRects().length) { button.click(); return }
+        }
+        if (settingsOpen) { setSettingsOpen(false); return }
+        const back = document.querySelector<HTMLButtonElement>("[data-lk-back]")
+        if (back?.getClientRects().length) { back.click(); return }
+        const chats = document.querySelector<HTMLButtonElement>(".lk-shell:not([data-lk-tab='chats']) [data-lk-chats]")
+        if (chats) { chats.click(); return }
+        void CapacitorApp.exitApp()
+        return
+      }
       const palette = document.querySelector<HTMLElement>(".palette-backdrop")
       if (palette) {
         palette.click()
@@ -1842,7 +2034,7 @@ export function StandaloneUniversalWorkspace({
       disposed = true
       if (handle) void handle.remove()
     }
-  }, [managerOpen, pluginsOpen, settingsOpen])
+  }, [lkShell, managerOpen, pluginsOpen, settingsOpen])
 
   function showSessions() {
     setManagerOpen(false)
@@ -1856,16 +2048,42 @@ export function StandaloneUniversalWorkspace({
     setManagerOpen(true)
   }
 
-  function showPlugins(machineID?: string) {
+  const showPlugins = useCallback((machineID?: string) => {
     setManagerOpen(false)
-    setSettingsOpen(false)
+    setSettingsOpen(lkShell)
     setPluginsOpen({ machineID })
-  }
+  }, [lkShell])
 
-  function showSettings() {
+  const showSettings = useCallback(() => {
     setManagerOpen(false)
     setPluginsOpen(null)
     setSettingsOpen(true)
+  }, [])
+
+  const closeSettings = useCallback(() => {
+    setSettingsOpen(false)
+    setPluginsOpen(null)
+  }, [])
+
+  if (lkShell) {
+    const settings = settingsOpen ? <MobileSettingsPage onClose={closeSettings} onOpenPlugins={showPlugins} lk={{
+        showPlugins: Boolean(pluginsOpen),
+        machines: <MachineManager
+          inline
+          machines={machines}
+          onClose={closeSettings}
+          onPersist={onPersistMachines}
+          onScanPairing={onScanMachinePairing}
+          onOpenSettings={() => document.querySelector(".lk-settings [data-settings-lan]")?.scrollIntoView()}
+          pairingBusy={machinePairingBusy}
+          pairingSuccessRevision={machinePairingSuccessRevision}
+          pairingSuccessMachineName={machinePairingSuccessMachineName}
+        />,
+        plugins: <PluginCenter inline machines={machines} initialMachineID={pluginsOpen?.machineID} onClose={closeSettings} />
+      }} /> : null
+    return <div className="lk-app">
+      <NativeSessionsWorkspace lkShell machines={machines} machinesLoading={machinesLoading} onManageMachines={showSettings} onManageSettings={showSettings} onOpenPlugins={showPlugins} onAttentionCountChange={setAttentionCount} settings={settings} onCloseSettings={closeSettings} />
+    </div>
   }
 
   return (

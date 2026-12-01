@@ -27,6 +27,7 @@ type Props = {
   onConnectionIssue?: () => void
   /** A chip in the conversation toolbar whose detail opens as a popover, instead of its own row. */
   compact?: boolean
+  expandedInSheet?: boolean
 }
 
 type ProjectOutcomeView = {
@@ -99,7 +100,8 @@ export function NativeSessionOutcomePanel({
   working,
   interactionEnabled = true,
   onConnectionIssue,
-  compact = false
+  compact = false,
+  expandedInSheet = false
 }: Props) {
   const [view, setView] = useState<OutcomeView | null>(null)
   const [expanded, setExpanded] = useState(false)
@@ -189,7 +191,9 @@ export function NativeSessionOutcomePanel({
   )
   const outcome = view?.project?.outcome
   const visibleFiles = useMemo(() => outcome?.files?.slice(0, MAX_VISIBLE_FILES) ?? [], [outcome])
-  if (!outcome && !review) return null
+  if (!outcome && !review) return expandedInSheet
+    ? <p role="status">{working ? "Outcome will be available after this turn." : !view && interactionEnabled ? "Loading outcome…" : "No outcome available."}</p>
+    : null
 
   const projectName = view?.project?.projectName
   const total = outcome?.totalChangedFiles
@@ -208,7 +212,7 @@ export function NativeSessionOutcomePanel({
 
   return (
     <section ref={sectionRef} className={`hr-native-outcome${compact ? " compact" : ""}`} aria-label="Session outcome">
-      <button
+      {expandedInSheet ? null : <button
         type="button"
         className="hr-native-outcome-toggle"
         aria-expanded={expanded}
@@ -222,9 +226,9 @@ export function NativeSessionOutcomePanel({
         <span className={`hr-native-outcome-summary ${outcome?.dirty === true ? "dirty" : outcome?.dirty === false ? "clean" : "unverified"}`}>
           {summary}
         </span>
-      </button>
+      </button>}
 
-      {expanded ? (
+      {expanded || expandedInSheet ? (
         <div className="hr-native-outcome-body" ref={bodyRef}>
           {review ? (
             <>

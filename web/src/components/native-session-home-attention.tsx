@@ -18,11 +18,12 @@ import {
   type NativeSessionAttentionNotificationState
 } from "../native-session-attention-notifications"
 import type { MachineAgentHost, ServerConfig } from "../types"
+import type { LkPendingRow } from "../lk/chat-list-view"
 import { NativeSessionHome as NativeSessionHomeBase } from "./native-session-home-base"
 import "../native-session-attention-inbox.css"
 
 type BaseProps = ComponentProps<typeof NativeSessionHomeBase>
-type Props = Omit<BaseProps, "attentionSessionKeys" | "onAttentionKeysChange">
+type Props = Omit<BaseProps, "attentionSessionKeys" | "onAttentionKeysChange" | "lkPendingRows" | "lkAttentionError">
 
 type AttentionTarget = NativeSessionAttentionLiveTarget & {
   machineID: string
@@ -541,9 +542,29 @@ export function NativeSessionHome(props: Props) {
           {openError ? <div className="hr-native-attention-error" role="alert">{openError}</div> : null}
         </section>
   ) : null
+  const lkPendingRows = useMemo<LkPendingRow[] | undefined>(() => props.lk ? inbox.map(({ target, item }) => {
+    const routeKey = sessionKey(target, item.sessionID)
+    const known = knownTargets[routeKey]
+    const machineId = props.sources.find(({ snapshot }) => snapshot?.machine.id === target.machineID)?.machine.id || target.machineID
+    return {
+      routeKey,
+      sessionId: item.sessionID,
+      backend: nativeSessionConfig(target.baseConfig, target.agent).backend,
+      machine: target.machineName,
+      machineId,
+      project: known?.directory.split(/[\\/]/).filter(Boolean).pop() || "",
+      agent: target.agent.label,
+      title: known?.title || "",
+      disabled: openingKey === routeKey,
+      open: () => void openAttentionSession(target, item.sessionID)
+    }
+  }) : undefined, [inbox, knownTargets, openingKey, openAttentionSession, props.lk, props.sources])
+
   return (
     <NativeSessionHomeBase
       {...props}
+      lkPendingRows={lkPendingRows}
+      lkAttentionError={openError || undefined}
       attentionInbox={attentionInbox}
       attentionInboxCount={inbox.length}
       attentionSessionKeys={inboxSessionKeys}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { listMachineProjects, type MachineProject } from "../machineClient"
+import { api } from "../api"
 import { canCreateNativeSession, createNativeSessionTarget } from "../native-session-create"
 import {
   discoverAgentNativeSessionPageSkippingEmpty,
@@ -13,6 +14,7 @@ import {
   type NativeSessionSurfaceTarget
 } from "../native-session-discovery"
 import {
+  federatedSessionBucket,
   matchesFederatedSessionQuery,
   projectFederatedSession,
   type FederatedSessionBucket
@@ -34,6 +36,8 @@ import "../native-session-home.css"
 import "../native-session-home-ux.css"
 import { harnessIconUrl } from "../harness-icons"
 import { discoveryPassLands } from "../machine-live-refresh"
+import { LkChatList, type LkChatListOptions, type LkChatRow, type LkPendingRow } from "../lk/chat-list-view"
+import { chatTitle } from "../lk/chat-list"
 import { activeSkin, APP_PREFERENCES_CHANGED_EVENT, loadHideRules, loadRecentsEnabled, titleMatchesHideRules } from "../appPreferences"
 import {
   isGeneratedWorkspace, loadProjectPins, projectPinKey, saveProjectPins, secondarySessionReason,
@@ -169,6 +173,9 @@ type Props = {
   deletedKeys?: ReadonlySet<string>
   /** Called once a fresh discovery proves a deleting Session has disappeared from the native index. */
   onDeletionSettled?: (key: string) => void
+  lk?: LkChatListOptions
+  lkPendingRows?: LkPendingRow[]
+  lkAttentionError?: string
 }
 
 const SESSION_HOME_REFRESH_MS = 30_000
@@ -582,7 +589,10 @@ export function NativeSessionHome({
   selectedState,
   deletingKeys,
   deletedKeys,
-  onDeletionSettled
+  onDeletionSettled,
+  lk,
+  lkPendingRows,
+  lkAttentionError
 }: Props) {
   // A Session counts as open only while it is on screen: on a phone, back on the list it is not,
   // so its unseen mark ("Just finished") must survive until it is opened again.
@@ -1035,6 +1045,61 @@ export function NativeSessionHome({
   useEffect(() => {
     if (selectedKey) clearFinished(selectedKey)
   }, [selectedKey, clearFinished])
+
+  const lkEnabled = Boolean(lk)
+  const lkRows = useMemo<LkChatRow[]>(() => {
+    if (!lkEnabled) return []
+    const sourceById = new Map(sources.map((source) => [source.machine.id, source]))
+    const account = (machineId: string, backend: string) => {
+      const source = sourceById.get(machineId)
+      const canonical = source?.snapshot?.machine.name.toLowerCase()
+      const host = source?.machine.config.host.trim().toLowerCase()
+      // Only the two ax42 OMP bridges share a session directory. Other machines and harnesses
+      // must not be joined merely because their native IDs happen to match.
+      const store = backend === "omp" && host && (canonical === "server" || canonical === "server-account2")
+        ? `ax42-omp:${["ax42", "ax42.tail833b45.ts.net", "100.113.127.95"].includes(host) ? "ax42" : host}`
+        : undefined
+      return { machine: source?.machine.name || canonical || machineId, store, primary: canonical === "server" }
+    }
+    const present = new Set<string>()
+    const rows = records.flatMap((item): LkChatRow[] => {
+      const key = recordKey(item)
+      if (deletedKeys?.has(key)) return []
+      present.add(key)
+      const { record, machine } = item
+      const live = liveStateForItem(item)
+      const bucket = federatedSessionBucket(record.status, live)
+      const nativeFailed = federatedSessionBucket(record.status) === "failed"
+      const status = attentionSessionKeys?.has(key) ? "needs"
+        : nativeFailed && live !== "working" ? "failed" : bucket === "failed" ? "failed"
+          : bucket === "attention" ? "needs" : bucket === "active" ? "working"
+            : finishedKeys.has(key) ? "unread" : "idle"
+      return [{
+        routeKey: key, machineId: machine.id, ...account(machine.id, record.backend),
+        sessionId: record.session.id, backend: record.backend, agent: record.agentLabel,
+        project: item.project?.name || fallbackProjectName(record),
+        updatedAt: sessionActivityTime(record.session), status,
+        attached: record.writerOwned === true || (record.transport === "acp" && record.session.external !== true),
+        title: chatTitle(nativeSessionDisplayTitle(record.session.title)),
+        disabled: deletingKeys?.has(key),
+        archive: record.transport === "acp" && record.deleteSupported && sourceById.get(machine.id)?.snapshot?.agents.some((agent) => agent.id === record.agentId)
+          ? () => api.deleteSession({ ...machine.config, backend: record.backend, agentId: record.agentId }, record.session.id, record.session.directory)
+          : undefined,
+        open: (title) => {
+          clearFinished(key)
+          onOpen({ ...nativeSessionSurfaceTarget(item.machineID, machine.config, record, liveStateForItem(item)), title })
+        }
+      }]
+    })
+    for (const pending of lkPendingRows ?? []) {
+      if (present.has(pending.routeKey) || deletedKeys?.has(pending.routeKey)) continue
+      rows.push({
+        ...pending, ...account(pending.machineId, pending.backend),
+        status: "needs", updatedAt: 0, attached: false, title: chatTitle(pending.title)
+      })
+    }
+    return rows
+  }, [lkEnabled, records, sources, liveStateForItem, attentionSessionKeys, deletingKeys, deletedKeys, finishedKeys, lkPendingRows, onOpen, clearFinished])
 
   // The open Session's mark lasts until the first click, key, scroll or mouse movement on the page
   // after it finished - not until a click on its own row. One that finished while the window was in
@@ -1527,7 +1592,7 @@ export function NativeSessionHome({
   const autoLoadingOlder = (machineID: string) =>
     !hasSessionFilters && (autoOlderRounds.current.get(machineID) ?? 0) < AUTO_OLDER_PAGE_ROUNDS
   useEffect(() => {
-    if (!loaded || loading || hasSessionFilters) return
+    if (lk || !loaded || loading || hasSessionFilters) return
     for (const machineID of new Set(olderPageTargets.map(([, entry]) => entry.machine.id))) {
       if (olderRequests.current.has(machineID) || olderSessionErrors[machineID] || !autoLoadingOlder(machineID)) continue
       autoOlderRounds.current.set(machineID, (autoOlderRounds.current.get(machineID) ?? 0) + 1)
@@ -1770,44 +1835,44 @@ export function NativeSessionHome({
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [])
 
+  async function createSessionFor(machine: CreateMachine, project: MachineProject, agent: MachineAgentHost, title: string) {
+    const { target, record } = await createNativeSessionTarget({
+      machineID: machine.snapshot.machine.id,
+      baseConfig: machine.machine.config,
+      agent,
+      directory: project.path,
+      title
+    })
+    const createdRecord = { machine: machine.machine, machineID: machine.snapshot.machine.id, record, project }
+    const scope = pageScopeKey(machine.machine.id, agent.id)
+    const cached = pageCache.current.get(scope)
+    if (cached) {
+      pageCache.current.set(scope, {
+        ...cached,
+        records: uniqueSessionRecords([...cached.records, createdRecord])
+      })
+    }
+    setRecords((current) => reconcileStableSessionRecords(
+      current,
+      [
+        ...current.filter((item) => !(item.machine.id === machine.machine.id && item.record.key === record.key)),
+        createdRecord
+      ],
+      { keepMissing: () => true }
+    ))
+    setRevision((value) => value + 1)
+    return target
+  }
+
   async function createSession() {
     if (creating || !selectedCreateMachine || !selectedCreateProject || !selectedCreateAgent) return
     setCreating(true)
     setCreateError(null)
     try {
-      const { target, record } = await createNativeSessionTarget({
-        machineID: selectedCreateMachine.snapshot.machine.id,
-        baseConfig: selectedCreateMachine.machine.config,
-        agent: selectedCreateAgent,
-        directory: selectedCreateProject.project.path,
-        title: createTitle
-      })
-      const createdRecord = {
-        machine: selectedCreateMachine.machine,
-        machineID: selectedCreateMachine.snapshot.machine.id,
-        record,
-        project: selectedCreateProject.project
-      }
-      const scope = pageScopeKey(selectedCreateMachine.machine.id, selectedCreateAgent.id)
-      const cached = pageCache.current.get(scope)
-      if (cached) {
-        pageCache.current.set(scope, {
-          ...cached,
-          records: uniqueSessionRecords([...cached.records, createdRecord])
-        })
-      }
-      setRecords((current) => reconcileStableSessionRecords(
-        current,
-        [
-          ...current.filter((item) => !(item.machine.id === selectedCreateMachine.machine.id && item.record.key === record.key)),
-          createdRecord
-        ],
-        { keepMissing: () => true }
-      ))
+      const target = await createSessionFor(selectedCreateMachine, selectedCreateProject.project, selectedCreateAgent, createTitle)
       setCreateTitle("")
       setCreateOpen(false)
       onOpen(target)
-      setRevision((value) => value + 1)
     } catch (error) {
       setCreateError(error instanceof Error ? error.message : String(error))
     } finally {
@@ -1924,6 +1989,42 @@ export function NativeSessionHome({
         </span>
       </button>
     )
+  }
+
+  if (lk) {
+    const olderMachines = [...new Set(olderPageTargets.map(([, entry]) => entry.machine.id))]
+    const loadable = olderMachines.filter((id) => !olderSessionErrors[id])
+    return <LkChatList
+      {...lk}
+      rows={lkRows}
+      selectedKey={selectedKey}
+      machineLabels={sources.map(({ machine }) => ({ id: machine.id, label: machine.name }))}
+      machines={createMachines.map(({ machine, snapshot }) => ({
+        id: machine.id, label: machine.name, agents: nativeCreateAgents(snapshot).filter(canCreateNativeSession)
+      })).filter(({ agents }) => agents.length)}
+      projectsFor={(machineId, agentId) => projectsByRecentUse(
+        projectsByMachine[machineId] || [],
+        records.filter((item) => item.machine.id === machineId),
+        sources.find(({ machine }) => machine.id === machineId)?.snapshot?.machine.id || machineId,
+        agentId
+      ).map((project) => ({ id: project.id, label: project.name, path: project.path }))}
+      onCreate={async (machineId, projectId, agentId) => {
+        const machine = createMachines.find((choice) => choice.machine.id === machineId)
+        const agent = machine && nativeCreateAgents(machine.snapshot).find((choice) => choice.id === agentId && canCreateNativeSession(choice))
+        const project = machine && projectsByRecentUse(projectsByMachine[machineId] || [], records.filter((item) => item.machine.id === machineId), machine.snapshot.machine.id, agentId)
+          .find((choice) => choice.id === projectId)
+        if (!machine || !agent || !project) throw new Error("The selected machine, project or agent is no longer available.")
+        onOpen(await createSessionFor(machine, project, agent, ""))
+        lk.onCreated()
+      }}
+      connecting={!loaded || (loading && records.length === 0) || sources.some(({ state }) => state === "loading")}
+      error={lkAttentionError || discoveryError || undefined}
+      olderError={!loadable.length ? Object.values(olderSessionErrors).find(Boolean) : undefined}
+      hasOlder={loadable.length > 0}
+      loadingOlder={loadingOlderMachines.size > 0}
+      onLoadOlder={() => { for (const id of loadable) void loadOlderSessions(id) }}
+      onRetryOlder={() => { for (const id of olderMachines) if (olderSessionErrors[id]) void loadOlderSessions(id) }}
+    />
   }
 
   return (

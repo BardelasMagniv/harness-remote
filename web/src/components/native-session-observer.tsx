@@ -34,6 +34,7 @@ import { CrossMachineContinuePanel } from "./cross-machine-continue-panel"
 import { NativeSessionLineagePanel } from "./native-session-lineage-panel"
 import { NativeSessionOutcomePanel } from "./native-session-outcome-panel"
 import { WorkThreadConversation } from "./work-thread-conversation"
+import { LkSheet, type LkConversationOptions } from "../lk/chat-shell"
 import "../native-session-observer.css"
 
 type Props = {
@@ -48,6 +49,7 @@ type Props = {
   onConnectionIssue?: () => void
   /** Bumped whenever the user explicitly opens this Session surface; retires the "getting started" label. */
   surfaceViewRevision?: number
+  lk?: LkConversationOptions
 }
 export type NativeSessionVisualState = "working" | "attention" | "stopped" | "ready"
 
@@ -182,7 +184,8 @@ export function NativeSessionObserver({
   onStateChange,
   interactionEnabled = true,
   onConnectionIssue,
-  surfaceViewRevision = 0
+  surfaceViewRevision = 0,
+  lk
 }: Props) {
   const t = useTranslator()
   const [conversation, setConversation] = useState<ConversationRuntime | null>(null)
@@ -234,8 +237,10 @@ export function NativeSessionObserver({
   useEffect(() => {
     // Publish the same lifecycle-aware state that the conversation renders. Raw controller updates
     // can still be idle while a newer streamed busy/retry edge is keeping this Session working.
-    if (presentedConversation) onStateChangeRef.current?.(visualState(presentedConversation, attention))
-  }, [presentedConversation, attention])
+    if (presentedConversation) onStateChangeRef.current?.(lk && !attention && presentedConversation.status === "failed"
+      ? "stopped"
+      : visualState(presentedConversation, attention))
+  }, [presentedConversation, attention, Boolean(lk)])
 
   useEffect(() => {
     if (!conversation) return
@@ -432,38 +437,40 @@ export function NativeSessionObserver({
 
   // On a wide pane the outcome is a chip in the harness/model row, with its detail as a popover, so
   // it stops costing the transcript a full row. A phone keeps it as its own collapsible row.
-  const outcomePanel = (
+  const outcomePanel = !lk || lk.detail === "outcome" ? (
     <NativeSessionOutcomePanel
       target={target}
       conversation={presentedConversation}
       working={nativeSessionIsWorking(presentedConversation.status)}
       interactionEnabled={interactionEnabled}
       onConnectionIssue={onConnectionIssue}
-      compact={!compactLayout}
+      compact={!lk && !compactLayout}
+      expandedInSheet={Boolean(lk)}
     />
-  )
+  ) : null
+  const lineagePanel = !lk || lk.detail === "lineage" ? (
+    <NativeSessionLineagePanel target={target} routes={routableRoutes} interactionEnabled={interactionEnabled} onConnectionIssue={onConnectionIssue} />
+  ) : null
+  const continuePanel = (!lk || lk.detail === "continue") && onOpenSession && crossMachineRoutes.length ? (
+    <CrossMachineContinuePanel
+      source={target}
+      routes={crossMachineRoutes}
+      interactionEnabled={interactionEnabled}
+      onOpenSession={onOpenSession}
+      onSessionRefresh={onSessionRefresh}
+      onConnectionIssue={onConnectionIssue}
+      expandedInSheet={Boolean(lk)}
+    />
+  ) : null
 
   return (
     <div className="hr-native-session-observer writable">
-      <NativeSessionLineagePanel
-        target={target}
-        routes={routableRoutes}
-        interactionEnabled={interactionEnabled}
-        onConnectionIssue={onConnectionIssue}
-      />
-
-      {compactLayout ? outcomePanel : null}
-
-      {onOpenSession && crossMachineRoutes.length ? (
-        <CrossMachineContinuePanel
-          source={target}
-          routes={crossMachineRoutes}
-          interactionEnabled={interactionEnabled}
-          onOpenSession={onOpenSession}
-          onSessionRefresh={onSessionRefresh}
-          onConnectionIssue={onConnectionIssue}
-        />
-      ) : null}
+      {!lk ? <>{lineagePanel}{compactLayout ? outcomePanel : null}{continuePanel}</> : null}
+      {lk?.detail === "lineage" ? <LkSheet title="Handoff & lineage details" onClose={lk.onCloseDetail}>{lk.linkedHistory}{lineagePanel}</LkSheet> : null}
+      {lk?.detail === "continue" ? <LkSheet title="Continue on another machine" onClose={lk.onCloseDetail}>
+        {continuePanel || <p>No other connected machine can continue this chat.</p>}
+      </LkSheet> : null}
+      {lk?.detail === "outcome" ? <LkSheet title="Outcome" onClose={lk.onCloseDetail}>{outcomePanel}</LkSheet> : null}
 
       {presentedConversation.activityDetail ? (
         <div className="tdw-connection-notice" role="status" aria-live="polite">
@@ -498,7 +505,8 @@ export function NativeSessionObserver({
         commands={commands}
         interactionEnabled={interactionEnabled}
         onConnectionIssue={onConnectionIssue}
-        toolbarAccessory={compactLayout ? undefined : outcomePanel}
+        toolbarAccessory={lk || compactLayout ? undefined : outcomePanel}
+        lk={lk}
         routing={onOpenSession && sameMachineRoutes.length ? {
           currentMachineID: target.machineID,
           machines: sameMachineRoutes,
