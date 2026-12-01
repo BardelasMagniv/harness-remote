@@ -1,0 +1,36 @@
+name: Build LK Chats for Windows
+
+"on":
+  workflow_dispatch: {}
+  push:
+    branches: [lk-chat-shell, lk-packaging]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    env:
+      VITE_LK_SHELL: "1"
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Build unsigned NSIS installer
+        run: npm run package:win -- --config scripts/lk-desktop.cjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lk-chats-windows-${{ github.sha }}
+          path: web/release/LK-Chats-*-win-x64-unsigned.exe
+          if-no-files-found: error
