@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events"
 import test from "node:test"
 import { AcpService } from "../src/acp-service.js"
 import { createOmpSessionOwnershipProbe } from "../src/omp-session-ownership.js"
+import { createBridgeServer } from "../src/server.js"
 
 class FakeAcp extends EventEmitter {
   constructor() {
@@ -209,4 +210,39 @@ test("a terminal-owned OMP Session stays journal-only and all writer entry point
   await assert.rejects(() => service.prompt(id, "do not send after ACP exit"), { code: "session_view_only" })
   assert.equal((await service.messages(id, true))[0].info.id, "persisted-assistant")
   assert.deepEqual(acp.requests.map(([method]) => method), ["session/load", "session/prompt"])
+})
+
+test("OMP advertises view-only access on the wire and refuses direct HTTP prompt and abort", async (t) => {
+  const acp = new FakeAcp()
+  const id = "native-1"
+  const server = createBridgeServer({
+    config: { backend: "omp", username: "", password: "", corsOrigins: [], roots: [process.cwd()] },
+    acp,
+    serviceOptions: {
+      historyLoader: journalLoader(),
+      sessionOwnership: async (ids) => new Map(ids.map((sessionID) => [sessionID, "terminal"]))
+    }
+  })
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))
+  t.after(() => new Promise((resolve) => server.close(resolve)))
+  const url = `http://127.0.0.1:${server.address().port}`
+  const listed = await fetch(`${url}/experimental/session`)
+  assert.equal(listed.status, 200)
+  assert.equal((await listed.json())[0].writeAccess, "terminal")
+  const ownership = await fetch(`${url}/session/${id}/ownership`)
+  assert.equal(ownership.status, 200)
+  assert.deepEqual(await ownership.json(), { writeAccess: "terminal" })
+  const transcript = await fetch(`${url}/session/${id}/message?limit=5`)
+  assert.equal(transcript.status, 200)
+  assert.deepEqual(await transcript.json(), [persistedAssistantMessage()])
+  for (const operation of ["prompt_async", "abort"]) {
+    const response = await fetch(`${url}/session/${id}/${operation}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ parts: [{ type: "text", text: "unsafe" }] })
+    })
+    assert.equal(response.status, 409)
+    assert.equal((await response.json()).code, "session_view_only")
+  }
+  assert.deepEqual(acp.requests, [])
+  assert.deepEqual(acp.notifications, [])
 })

@@ -154,6 +154,12 @@ assert.deepEqual(nativeSessionSurfaceTarget('machine-1', base, codexSessions[0])
   canStop: true
 })
 
+const terminal = nativeSessionSurfaceTarget('machine-1', base, {
+  ...codexSessions[0], key: 'omp:s1', backend: 'omp', agentId: 'omp', agentLabel: 'Oh My Pi',
+  session: { ...codexSessions[0].session, writeAccess: 'terminal' }
+})
+assert.equal(terminal.writeAccess, 'terminal', 'terminal ownership reaches the chat renderer')
+
 // Lightweight ACP discovery may omit `external`. That must never be interpreted as proof that this
 // bridge owns the writer; the surface remains observe-only until an explicit claim succeeds.
 const missingOwnershipMetadata = nativeSessionSurfaceTarget('machine-1', base, {

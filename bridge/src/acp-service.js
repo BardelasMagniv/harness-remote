@@ -3372,15 +3372,16 @@ export class AcpService {
     // this Session may have exited since. A project-scoped client starts its own process per request.
     await this.#requireSessionDirectory(session)
     if (typeof this.#acp.withSession !== "function") await this.#acp.start?.()
+    const mcpServers = await this.#mcpServers(session.cwd)
     await this.#assertSessionWritable(sessionID)
-    if (await this.#openWithoutReplay(sessionID, session)) return
+    if (await this.#openWithoutReplay(sessionID, session, mcpServers)) return
     this.#replaying.add(sessionID)
     this.#messages.set(sessionID, [])
     this.#todos.set(sessionID, [])
     this.#chunkMessageIDs.delete(`${sessionID}:user`)
     this.#chunkMessageIDs.delete(`${sessionID}:assistant`)
     try {
-      const result = await this.#acp.request("session/load", { sessionId: sessionID, cwd: session.cwd, mcpServers: await this.#mcpServers(session.cwd) }, 300_000)
+      const result = await this.#acp.request("session/load", { sessionId: sessionID, cwd: session.cwd, mcpServers }, 300_000)
       this.#acpOpenSessions.add(sessionID)
       if (this.#historyLoader?.claimOnLoad) this.#ownedSessions.add(sessionID)
       // PI can resolve session/load just before its final replay notifications drain from stdout,
@@ -3452,12 +3453,12 @@ export class AcpService {
    * the same `configOptions` with no replay at all. It is used only when the running adapter
    * advertised it, so an older build of the same harness still opens through `session/load`.
    */
-  async #openWithoutReplay(sessionID, session) {
+  async #openWithoutReplay(sessionID, session, mcpServers) {
     if (!this.#journalSeedsOwnedTranscript()) return false
     if (!this.#acp.sessionCapabilities?.resume) return false
     const result = await this.#acp.request(
       "session/resume",
-      { sessionId: sessionID, cwd: session.cwd, mcpServers: await this.#mcpServers(session.cwd) },
+      { sessionId: sessionID, cwd: session.cwd, mcpServers },
       300_000
     )
     this.#acpOpenSessions.add(sessionID)

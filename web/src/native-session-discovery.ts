@@ -205,7 +205,7 @@ export function nativeSessionSurfaceTarget(
     },
     status,
     external,
-    writeAccess: record.session.writeAccess,
+    ...(record.session.writeAccess ? { writeAccess: record.session.writeAccess } : {}),
     modelsSupported: record.modelsSupported,
     commandsSupported: record.commandsSupported === true,
     renameSupported: record.renameSupported,
