@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
-import { api } from "../api"
+import { api, type MessagePage } from "../api"
 import { isMachineTransportFailure } from "../machine-request-error"
 import type { ConversationController } from "../conversation-controller"
 import type { NativeSessionSurfaceTarget } from "../native-session-discovery"
@@ -35,6 +35,7 @@ import { NativeSessionLineagePanel } from "./native-session-lineage-panel"
 import { NativeSessionOutcomePanel } from "./native-session-outcome-panel"
 import { WorkThreadConversation } from "./work-thread-conversation"
 import { LkSheet, type LkConversationOptions } from "../lk/chat-shell"
+import { chatTitle, rememberFirstPromptTitle, UNTITLED_CHAT } from "../lk/chat-list"
 import "../native-session-observer.css"
 
 type Props = {
@@ -412,7 +413,7 @@ export function NativeSessionObserver({
   }, [target.key, handleConversationUpdate, handleTranscriptRefresh])
 
   useEffect(() => {
-    if (!interactionEnabled) return
+    if (!interactionEnabled || lk) return
     let disposed = false
     const initialTarget = targetForInitialRuntime(target)
     // Recovering the last requested native model is enrichment. It refines the already usable
@@ -429,7 +430,20 @@ export function NativeSessionObserver({
         }
       })
     return () => { disposed = true }
-  }, [target.key, interactionEnabled, onConnectionIssue])
+  }, [target.key, interactionEnabled, onConnectionIssue, Boolean(lk)])
+
+  const onLkHistoryPage = useCallback((sessionId: string, page: MessagePage, before?: string) => {
+    if (sessionId !== target.sessionID) return
+    // Daemon pagination only walks backwards from the latest message. Learn a title when an
+    // ordinary transcript read reaches the first prompt; never open history from the list.
+    if (chatTitle(target.title) === UNTITLED_CHAT) rememberFirstPromptTitle(target.key, page)
+    if (!before && (target.backend === "claude" || target.backend === "pi")) {
+      // Other harness models are already derived by the native controller from this same page.
+      void resolveNativeSessionTargetModel(target, page).then((resolved) => {
+        if (resolved.model !== target.model) applyDiscoveredNativeSessionModel(targetForInitialRuntime(target), resolved.model)
+      })
+    }
+  }, [target])
 
   if (!presentedConversation || !controller) {
     return <div className="tdw-detail-loading"><LoadingIcon size={20} /> Loading Session into the v3 controller...</div>
@@ -507,6 +521,7 @@ export function NativeSessionObserver({
         onConnectionIssue={onConnectionIssue}
         toolbarAccessory={lk || compactLayout ? undefined : outcomePanel}
         lk={lk}
+        onHistoryPage={lk ? onLkHistoryPage : undefined}
         routing={onOpenSession && sameMachineRoutes.length ? {
           currentMachineID: target.machineID,
           machines: sameMachineRoutes,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { chatTitle, groupChats } from "./chat-list.ts"
+import { chatTitle, duplicateChatLabels, firstPromptTitle, groupChats } from "./chat-list.ts"
 
 const row = (sessionId, machine, options = {}) => ({
   sessionId, machine, machineId: machine, store: "ax42", backend: "omp", title: "Untitled chat",
@@ -47,4 +47,21 @@ test("keeps equal IDs on independent stores separate and lets a machine filter s
   ]
   assert.deepEqual(groupChats(rows).map((chat) => chat.machine), ["server", "company"])
   assert.equal(groupChats(rows, "server-account2")[0].machine, "server-account2")
+})
+
+test("marks only matching non-generic titles, even when session IDs share the UUID prefix", () => {
+  const rows = groupChats([
+    row("019feed9-a1b2-aaa111", "server", { title: "Same title" }),
+    row("019feed9-a1b2-bbb222", "server", { title: " same TITLE " }),
+    row("single", "server", { title: "Unique" }),
+    row("untitled", "server")
+  ])
+  assert.deepEqual(rows.map((chat) => duplicateChatLabels(rows).get(chat.key)), ["#aaa111", "#bbb222", undefined, undefined])
+})
+
+test("only takes a short title from a known first page and does not title queued prompts", () => {
+  const message = (role, text, queued) => ({ info: { role, queued }, parts: [{ type: "text", text }] })
+  const messages = [message("assistant", "system context"), message("user", "Not yet sent", true), message("user", `First\n${"a".repeat(75)}`), message("user", "Later")]
+  assert.equal(firstPromptTitle({ messages, hasMore: true }), undefined)
+  assert.equal(firstPromptTitle({ messages, hasMore: false }), `First ${"a".repeat(53)}…`)
 })

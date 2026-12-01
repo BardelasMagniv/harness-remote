@@ -268,6 +268,23 @@ function terminalNativeAssistantError(assistants: MessageEnvelope[]): MessageEnv
   return undefined
 }
 
+/** A short tail can start inside a turn. Show its reply without inventing a user prompt. */
+export function leadingAssistantMessage(
+  messages: MessageEnvelope[] | undefined, agent?: WorkThreadAgentMeta[string]
+): WorkThreadMessage | undefined {
+  if (!messages?.length || messages[0].info.role === "user") return undefined
+  const firstUser = messages.findIndex(({ info }) => info.role === "user")
+  const leading = firstUser < 0 ? messages : messages.slice(0, firstUser)
+  const first = leading.find(({ info }) => info.role === "assistant")
+  if (!first) return undefined
+  const id = `partial:${first.info.id}`
+  return {
+    info: { ...first.info, id, error: terminalNativeAssistantError(leading) },
+    parts: assistantParts(leading, id),
+    taskdesk: { kind: "native", agentLabel: agent?.label, agentBackend: agent?.backend }
+  }
+}
+
 function assistantForTurn({
   conversation,
   turn,

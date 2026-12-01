@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { CloseIcon, LoadingIcon, PlusIcon, SearchIcon, SettingsIcon } from "../Icons"
 import type { BackendKind, MachineAgentHost } from "../types"
-import { groupChats, type ChatStatus, type GroupedChat } from "./chat-list"
+import { duplicateChatLabels, groupChats, LK_CHAT_TITLES_CHANGED, loadPromptTitles, UNTITLED_CHAT, type ChatStatus, type GroupedChat } from "./chat-list"
 import { LkSheet } from "./chat-shell"
 
 export type LkChatRow = {
@@ -87,6 +87,7 @@ export function LkChatList(props: Props) {
   const [query, setQuery] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [now, setNow] = useState(Date.now)
+  const [promptTitles, setPromptTitles] = useState(loadPromptTitles)
   const listRef = useRef<HTMLDivElement>(null)
   const olderRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -95,11 +96,20 @@ export function LkChatList(props: Props) {
   const filteredGroups = useMemo(() => machineId ? groupChats(rows, machineId) : groups, [machineId, groups, rows])
   const filterIsSearch = query !== null
   const needle = (query || "").trim().toLowerCase()
-  const visible = filteredGroups.filter((chat) =>
+  const resolved = useMemo(() => filteredGroups.map((chat) => {
+    if (chat.title !== UNTITLED_CHAT) return chat
+    for (const { routeKey } of chat.accounts) {
+      const title = promptTitles.get(routeKey)
+      if (title) return { ...chat, title }
+    }
+    return chat
+  }), [filteredGroups, promptTitles])
+  const visible = resolved.filter((chat) =>
     (filter !== "needs" || chat.status === "needs") && (filter !== "working" || chat.status === "working") &&
     (!needle || [chat.title, chat.project, chat.agent, ...chat.accounts.map((account) => account.machine)].some((value) => value.toLowerCase().includes(needle))))
   const needs = visible.filter((chat) => chat.status === "needs")
   const recent = visible.filter((chat) => chat.status !== "needs")
+  const disambiguators = duplicateChatLabels(visible)
   const needsCount = groups.filter((chat) => chat.status === "needs").length
   const workingCount = groups.filter((chat) => chat.status === "working").length
   const latest = useRef(props)
@@ -109,6 +119,11 @@ export function LkChatList(props: Props) {
     ...(machineLabels.length > 1 ? machineLabels.map((machine) => [`machine:${machine.id}`, machine.label]) : [])]
 
   useEffect(() => onGroups(groups), [groups, onGroups])
+  useEffect(() => {
+    const update = () => setPromptTitles(loadPromptTitles())
+    window.addEventListener(LK_CHAT_TITLES_CHANGED, update)
+    return () => window.removeEventListener(LK_CHAT_TITLES_CHANGED, update)
+  }, [])
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000)
     return () => window.clearInterval(timer)
@@ -149,9 +164,11 @@ export function LkChatList(props: Props) {
       <h2>{label}</h2>
       {chats.map((chat) => {
         const selected = chat.accounts.some((account) => account.routeKey === selectedKey)
+        const context = [chat.project, chat.machine, chat.backend === "omp" ? "" : chat.agent].filter(Boolean).join(" · ")
+        const disambiguator = disambiguators.get(chat.key)
         return <button type="button" className="lk-chat-row" key={chat.key} disabled={chat.disabled} aria-current={selected ? "page" : undefined} onClick={() => chat.open(chat.title)}>
           <LkStatus status={chat.status} />
-          <span className="lk-row-text"><strong>{chat.title}</strong><small>{[chat.project, chat.machine, chat.backend === "omp" ? "" : chat.agent].filter(Boolean).join(" · ")}</small></span>
+          <span className="lk-row-text"><strong>{chat.title}</strong><small><span>{context}</span>{disambiguator ? <span>{disambiguator}</span> : null}</small></span>
           <time dateTime={chat.updatedAt ? new Date(chat.updatedAt).toISOString() : undefined}>{relativeTime(chat.updatedAt, now)}</time>
         </button>
       })}

@@ -1,4 +1,4 @@
-import { api } from "./api"
+import { api, type MessagePage } from "./api"
 import type { NativeSessionSurfaceTarget } from "./native-session-discovery"
 import type { MessageEnvelope, ModelOption, ModelSelection } from "./types"
 
@@ -145,11 +145,12 @@ const PAGE_MODEL_BACKENDS = new Set(["opencode2", "omp", "pi", "codex", "copilot
  * resurrecting stale browser state.
  */
 export async function resolveNativeSessionTargetModel(
-  target: NativeSessionSurfaceTarget
+  target: NativeSessionSurfaceTarget,
+  transcriptPage?: MessagePage
 ): Promise<NativeSessionSurfaceTarget> {
   if (target.backend !== "opencode" && target.backend !== "claude" && !PAGE_MODEL_BACKENDS.has(target.backend)) return target
   try {
-    const page = await api.loadMessagePage(
+    const page = transcriptPage ?? await api.loadMessagePage(
       target.config,
       target.sessionID,
       target.directory,

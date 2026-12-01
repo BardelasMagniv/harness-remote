@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { buildWorkThreadTimeline } from "./work-thread-timeline.ts"
+import { buildWorkThreadTimeline, leadingAssistantMessage } from "./work-thread-timeline.ts"
 
 function message(sessionID, id, role, created, text) {
   return {
@@ -55,6 +55,17 @@ const agents = {
 function textOf(entry) {
   return entry.parts.filter((part) => part.type === "text").map((part) => part.text).join("\n")
 }
+
+test("a latest page starting mid-turn renders its leading reply without inventing a prompt", () => {
+  const reply = message("session-codex", "a1", "assistant", 1, "End of a long reply")
+  const user = message("session-codex", "u2", "user", 2, "Next question")
+  const later = message("session-codex", "a2", "assistant", 3, "Next reply")
+  const partial = leadingAssistantMessage([reply, user, later], agents.codex)
+  assert.equal(partial.info.role, "assistant")
+  assert.equal(partial.taskdesk.agentLabel, "Codex")
+  assert.equal(textOf(partial), "End of a long reply")
+  assert.equal(leadingAssistantMessage([user, later], agents.codex), undefined)
+})
 
 test("one persisted Run renders one user instruction and one logical assistant turn", () => {
   const first = run()

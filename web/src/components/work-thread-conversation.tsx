@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
-import { api } from "../api"
+import { api, type MessagePage } from "../api"
 import { ChevronDownIcon, RefreshIcon, ShieldIcon, SparkIcon } from "../Icons"
 import { HarnessMenu } from "./harness-menu"
 import type { AttachmentPart } from "../attachments"
@@ -28,6 +28,7 @@ import type {
 import {
   buildConversationTimeline,
   CONVERSATION_EVENT_ROLE,
+  leadingAssistantMessage,
   type WorkThreadMessage,
   type WorkThreadAgentMeta
 } from "../work-thread-timeline"
@@ -115,6 +116,7 @@ type Props = {
   /** Session-level context that shares the toolbar row instead of claiming a row of its own. */
   toolbarAccessory?: ReactNode
   lk?: Pick<LkConversationOptions, "modelRequest" | "focusComposer">
+  onHistoryPage?: (sessionId: string, page: MessagePage, before?: string) => void
 }
 
 function assistantMessageHasSignal(message: WorkThreadMessage): boolean {
@@ -348,9 +350,14 @@ export function WorkThreadConversation({
   onConnectionIssue,
   routing,
   toolbarAccessory,
-  lk
+  lk,
+  onHistoryPage
 }: Props) {
   const draftStorageKey = `${DRAFT_STORAGE_PREFIX}${conversation.id}`
+  const lkHistory = Boolean(lk)
+  const onHistoryPageRef = useRef(onHistoryPage)
+  onHistoryPageRef.current = onHistoryPage
+  const initialReads = useRef(new Map<string, Promise<MessagePage>>())
   const initialAgentID = agentForTurn(conversation, conversation.currentTurn)
   const initialModelKey = modelKey(lastModelForAgent(conversation, initialAgentID))
   const [feeds, setFeeds] = useState<Record<string, SessionFeed>>({})
@@ -560,11 +567,23 @@ export function WorkThreadConversation({
   }, [currentAgentID, currentConversationModelKey])
 
   const loadInitialTarget = useCallback(async (target: SessionTarget): Promise<SessionFeed> => {
+    if (lkHistory) {
+      const pending = initialReads.current.get(target.sessionID)
+      if (pending) return pending
+      const request = controller.loadMessagePage(target.config, target.sessionID, target.directory, undefined, INITIAL_PAGE_SIZE, false)
+        .then((page) => {
+          onHistoryPageRef.current?.(target.sessionID, page)
+          return page
+        })
+        .finally(() => initialReads.current.delete(target.sessionID))
+      initialReads.current.set(target.sessionID, request)
+      return request
+    }
     return loadInitialMessageFeed(
       (before, limit) => controller.loadMessagePage(target.config, target.sessionID, target.directory, before, limit, false),
       { initialLimit: INITIAL_PAGE_SIZE, olderLimit: OLDER_PAGE_SIZE, maxOlderPages: INITIAL_HISTORY_BACKFILL_PAGES }
     )
-  }, [controller])
+  }, [controller, lkHistory])
 
   useEffect(() => {
     const generation = ++loadGeneration.current
@@ -615,8 +634,15 @@ export function WorkThreadConversation({
     [messagesBySession]
   )
   const timeline = useMemo(
-    () => buildConversationTimeline(conversation, conversationMessages, agentsByID),
-    [conversationSignature, conversationMessages, agentsByID]
+    () => {
+      const messages = buildConversationTimeline(conversation, conversationMessages, agentsByID)
+      if (!lkHistory) return messages
+      const session = conversationTurnSessionID(conversation.currentTurn)
+      if (!session || !feeds[session]?.hasMore) return messages
+      const partial = leadingAssistantMessage(conversationMessages[session], agentsByID[conversation.agentId])
+      return partial ? [partial, ...messages] : messages
+    },
+    [conversationSignature, conversationMessages, agentsByID, feeds, lkHistory]
   )
 
   /**
@@ -763,6 +789,9 @@ export function WorkThreadConversation({
     const turn = currentConversation.currentTurn
     const session = conversationTurnSessionID(turn)
     if (!session) return
+    // A newly connected live stream can request a reconcile on mount. Let initial discovery
+    // render the first page once; live reconciliation continues once that feed is present.
+    if (lkHistory && !feedsRef.current[session]) return
     const currentAgents = agentsRef.current
     const agentID = agentForTurn(currentConversation, turn)
     const target: SessionTarget = {
@@ -789,7 +818,7 @@ export function WorkThreadConversation({
         // reconciliation path will retry without clearing or replacing it.
       }
     })
-  }, [baseConfig, loadInitialTarget])
+  }, [baseConfig, loadInitialTarget, lkHistory])
 
   useEffect(() => {
     if (!interactionEnabled || !transcriptRefreshToken) return
@@ -886,12 +915,13 @@ export function WorkThreadConversation({
       getSelected: () => ({ targetKey: profile.id, sessionID: currentTarget.sessionID }),
       onMessage: () => void refreshCurrentTail(),
       onIndex: () => void reconcile(),
-      onDetail: () => void refreshAttention()
+      onDetail: () => void refreshAttention(),
+      initialFetchOwnsRefresh: lkHistory
     })
     return () => subscription.close()
     // These scalar values identify the native stream. Do not depend on the changing conversation object or
     // callback identities: doing so reopened the OpenCode stream on every reconcile tick.
-  }, [conversation.id, currentTarget?.sessionID, currentTarget?.agentID, currentTarget?.directory, refreshCurrentTail, reconcile, refreshAttention])
+  }, [conversation.id, currentTarget?.sessionID, currentTarget?.agentID, currentTarget?.directory, refreshCurrentTail, reconcile, refreshAttention, lkHistory])
 
   useEffect(() => {
     const current = ++modelGeneration.current
@@ -996,6 +1026,7 @@ export function WorkThreadConversation({
         const current = feedsRef.current[target.sessionID]
         if (!current?.before) return
         const page = await controller.loadMessagePage(target.config, target.sessionID, target.directory, current.before, OLDER_PAGE_SIZE, false)
+        onHistoryPageRef.current?.(target.sessionID, page, current.before)
         setFeeds((feedsNow) => {
           const feed = feedsNow[target.sessionID] ?? current
           const messages = prependOlderMessagePage(feed.messages, page.messages)
@@ -1403,6 +1434,7 @@ ${current}` : text) : current)
         beforeComposer={lk ? attentionCards : undefined}
         focusComposer={lk?.focusComposer}
         compactComposer={Boolean(lk)}
+        loadOlderOnScroll={lkHistory}
         composerAccessory={(
           <div className="tdw-effort-anchor" ref={effortAnchorRef}>
             {!lk ? <span className="tdw-composer-status">{statePill}</span> : null}

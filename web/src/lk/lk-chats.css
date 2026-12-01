@@ -57,6 +57,10 @@
 .lk-row-text { min-width: 0; display: grid; gap: 4px; }
 .lk-row-text strong, .lk-row-text small, .lk-chat-heading > small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .lk-row-text strong { font-size: .94rem; font-weight: 620; line-height: 1.35; }
+.lk-row-text small:has(> span + span) { display: flex; gap: 5px; }
+.lk-row-text small > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lk-row-text small > span + span { flex: none; }
+.lk-row-text small > span + span::before { content: "· "; }
 .lk-row-text small, .lk-chat-row time, .lk-chat-heading > small { color: var(--muted); font-size: .77rem; line-height: 1.3; }
 .lk-chat-row time { margin-top: 2px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .lk-status { display: inline-block; flex: none; width: 10px; height: 10px; border: 1.5px solid var(--muted); border-radius: 50%; }

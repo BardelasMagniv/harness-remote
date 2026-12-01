@@ -8,7 +8,7 @@ Open **Chats**. Tap a row to open the conversation at its latest messages. Tap t
 
 - **Orange**: the agent needs you. These chats are pinned at the top and counted on the **Chats** tab. Tap **Needs you** to see only those chats, then open one to approve, deny or answer above the reply box.
 - **Spinner**: working. **Blue**: a new reply you haven't opened. **Hollow**: idle. **Red**: failed.
-- The same OMP chat does not show twice just because both server accounts can open it. **Untitled chat** means there is no readable title in the list data.
+- The same OMP chat does not show twice just because both server accounts can open it. When different chats share a title, a short ID appears below each title. An **Untitled chat** can take its name from the first prompt once you reach the beginning of its history.
 
 ![Chats filtered by Needs you](lk-screenshots/needs-you.png)
 

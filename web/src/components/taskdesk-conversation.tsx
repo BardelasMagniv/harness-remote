@@ -40,6 +40,7 @@ type Props = {
   beforeComposer?: ReactNode
   focusComposer?: boolean
   compactComposer?: boolean
+  loadOlderOnScroll?: boolean
   onAttachmentsChange?: (attachments: AttachmentPart[]) => void
   onAttachmentError?: (message: string) => void
   onSend: () => Promise<void> | void
@@ -77,7 +78,7 @@ type Props = {
 
 type TranscriptProps = Pick<Props,
   "messages" | "agentLabel" | "agentBackend" | "loading" | "waiting" | "ready" | "hasMore" |
-  "loadingOlder" | "onLoadOlder" | "sending" | "workingLabel" | "showWaitingIndicator" | "emptyText" |
+  "loadingOlder" | "onLoadOlder" | "loadOlderOnScroll" | "sending" | "workingLabel" | "showWaitingIndicator" | "emptyText" |
   "transcriptError" | "renderMessage"
 >
 
@@ -172,6 +173,7 @@ function transcriptPropsEqual(previous: TranscriptProps, next: TranscriptProps):
     && previous.ready === next.ready
     && previous.hasMore === next.hasMore
     && previous.loadingOlder === next.loadingOlder
+    && previous.loadOlderOnScroll === next.loadOlderOnScroll
     && previous.sending === next.sending
     && previous.workingLabel === next.workingLabel
     && previous.showWaitingIndicator === next.showWaitingIndicator
@@ -196,6 +198,7 @@ const ConversationTranscript = memo(function ConversationTranscript({
   hasMore = false,
   loadingOlder = false,
   onLoadOlder,
+  loadOlderOnScroll = false,
   sending = false,
   workingLabel,
   showWaitingIndicator = true,
@@ -205,6 +208,7 @@ const ConversationTranscript = memo(function ConversationTranscript({
 }: TranscriptProps) {
   const transcriptRef = useRef<HTMLDivElement>(null)
   const nearBottomRef = useRef(true)
+  const previousScrollTop = useRef(0)
   const preservingOlderRef = useRef(false)
   const loadOlderRef = useRef(onLoadOlder)
   const followFrameRef = useRef<number | undefined>(undefined)
@@ -349,7 +353,7 @@ const ConversationTranscript = memo(function ConversationTranscript({
 
   async function loadOlder() {
     const requestOlder = loadOlderRef.current
-    if (!requestOlder || !hasMore || loadingOlder) return
+    if (!requestOlder || !hasMore || loadingOlder || preservingOlderRef.current) return
     const transcript = transcriptRef.current
     const previousTop = transcript?.scrollTop ?? 0
 
@@ -411,8 +415,11 @@ const ConversationTranscript = memo(function ConversationTranscript({
           if (scrollFrameRef.current !== undefined) return
           scrollFrameRef.current = window.requestAnimationFrame(() => {
             scrollFrameRef.current = undefined
+            const previous = previousScrollTop.current
+            previousScrollTop.current = element.scrollTop
             nearBottomRef.current = element.scrollHeight - element.scrollTop - element.clientHeight <= NEAR_BOTTOM_PX
             refreshJumpAffordances(element)
+            if (loadOlderOnScroll && element.scrollTop <= 12 && element.scrollTop < previous) void loadOlder()
           })
         }}
       >
@@ -499,6 +506,7 @@ export function TaskDeskConversation({
   beforeComposer,
   focusComposer = false,
   compactComposer = false,
+  loadOlderOnScroll = false,
   onAttachmentsChange,
   onAttachmentError,
   onSend,
@@ -623,6 +631,7 @@ export function TaskDeskConversation({
         hasMore={hasMore}
         loadingOlder={loadingOlder}
         onLoadOlder={onLoadOlder}
+        loadOlderOnScroll={loadOlderOnScroll}
         sending={sending}
         workingLabel={workingLabel}
         showWaitingIndicator={showWaitingIndicator}

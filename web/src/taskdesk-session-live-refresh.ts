@@ -46,13 +46,15 @@ export function startTaskDeskSessionLiveRefresh({
   getSelected,
   onMessage,
   onIndex,
-  onDetail
+  onDetail,
+  initialFetchOwnsRefresh = false
 }: {
   targets: SessionLiveTarget[]
   getSelected: () => SelectedLiveSession | null
   onMessage: () => void
   onIndex: () => void
   onDetail: () => void
+  initialFetchOwnsRefresh?: boolean
 }): { close(): void } {
   let closed = false
   let messageTimer: Timer | undefined
@@ -133,6 +135,7 @@ export function startTaskDeskSessionLiveRefresh({
     }).catch(() => undefined)
   }
 
+  const connectedTargets = new Set<string>()
   const subscriptions = targets.map((target) => subscribeTaskDeskLiveEvents({
     config: target.config,
     // The persistent machine subscription owns the shared rail lifecycle store. This selected-detail
@@ -219,6 +222,11 @@ export function startTaskDeskSessionLiveRefresh({
     },
     onStatus: (status) => {
       if (status.type !== "connected") return
+      const firstConnection = !connectedTargets.has(target.key)
+      connectedTargets.add(target.key)
+      // The transcript's initial request already covers mount. A later reconnect still owns a
+      // reconcile because it can hide a real event gap.
+      if (firstConnection && initialFetchOwnsRefresh) return
       throttle("index", 100, onIndex)
       const selected = getSelected()
       if (selected?.targetKey === target.key) {
