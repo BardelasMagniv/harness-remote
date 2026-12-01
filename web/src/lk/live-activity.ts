@@ -48,7 +48,7 @@ export function lkTurnStop(status: string | undefined, assistants: readonly Mess
       ? undefined : { reason: "Finished without a message", normalEnd: true }
   }
   if (completion?.stopReason) return explicitStop(completion.stopReason) ?? {
-    reason: /^[a-z0-9_]{1,60}$/i.test(completion.stopReason) ? completion.stopReason.replaceAll("_", " ") : "no final answer"
+    reason: /^[a-z0-9_]{1,60}$/i.test(completion.stopReason) ? completion.stopReason.replace(/_/g, " ") : "no final answer"
   }
   if (error) return { reason: "error" }
   const statusStop = explicitStop(status ?? "")
