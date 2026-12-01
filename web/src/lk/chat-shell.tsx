@@ -6,6 +6,7 @@ import { AgentIcon, ChatIcon, CloseIcon, PinIcon, PlusIcon, TaskListIcon } from 
 import { useDialogDismiss } from "../useDialogDismiss"
 import type { LkLiveOptions } from "./voice-live-screen"
 import { LK_COMPANY_AREAS, LkHomeDashboard, type LkHomeData } from "./home-dashboard"
+import { collectStandupEvidence } from "./standup-evidence"
 import { frameMessage, lkPath, LK_BACK_REQUEST, PAPERCLIP_ORIGIN, TEAM_ORIGIN, type BoardInboxItem, type CompanySummary, type LkTextSize, type LkTheme, type StandupSession } from "./unified"
 
 export type LkTab = "chats" | "inbox" | "tasks" | "team" | "home"
@@ -84,7 +85,7 @@ type ShellProps = {
 export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, teamFocus, onTeamOpenChat, settings, onOpenSettings, summary, summaryState, companyChat, onOpenAgent, onCloseAgent, theme, textSize, home, pins, onTogglePin }: ShellProps) {
   const team = useRef<HTMLIFrameElement>(null)
   const paperclip = useRef<HTMLIFrameElement>(null)
-  const [teamView, setTeamView] = useState<"call" | "org" | "company">("call")
+  const [teamView, setTeamView] = useState<"call" | "standup" | "org" | "company">("call")
   const [teamPage, setTeamPage] = useState<Page | null>(null)
   const [companyMenu, setCompanyMenu] = useState(false)
   const [inboxPage, setInboxPage] = useState<BoardInboxItem | null>(null)
@@ -95,6 +96,7 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
   const [slowFrame, setSlowFrame] = useState(false)
   const lastNav = useRef("")
   const pendingBack = useRef<{ frame: FrameKey; timer: number; fallback: () => void } | null>(null)
+  const standupSources = useRef<{ request: string; routes: (() => void)[]; cancel: AbortController } | null>(null)
 
   const page = settings || chatOpen ? null : companyChat ?? (
     tab === "inbox" || tab === "home" ? inboxPage && { section: inboxPage.path, title: inboxPage.title }
@@ -102,7 +104,8 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
         : tab === "team" ? teamView === "org" ? { section: "org", title: "Org" } : teamPage : null
   )
   const paperPath = page && summary ? (page.section.startsWith("/") ? page.section : `/${summary.company.prefix}/${page.section}`) : ""
-  const showTeam = !settings && !chatOpen && !companyChat && tab === "team" && teamView === "call"
+  const showTeam = !settings && !chatOpen && !companyChat && !teamPage && tab === "team" && (teamView === "call" || teamView === "standup")
+  const teamMode = teamView === "standup" ? "standup" : "roster"
   const fullScreen = chatOpen || Boolean(companyChat)
 
   const post = useCallback((frame: FrameKey, message: Record<string, unknown>) => {
@@ -150,8 +153,34 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
     post(frame, { type: "lk-back" })
   }
 
-  const actions = useRef({ onOpenAgent, onTeamOpenChat, back, theme, textSize })
-  actions.current = { onOpenAgent, onTeamOpenChat, back, theme, textSize }
+  function standupCommand(message: Extract<NonNullable<ReturnType<typeof frameMessage>>, { type: `lk-standup-${string}` }>) {
+    if (!showTeam || teamView !== "standup") return
+    if (message.type === "lk-standup-exit") { setTeamView("call"); return }
+    if (message.type === "lk-standup-source") {
+      const current = standupSources.current
+      if (current?.request === message.request) current.routes[message.ref]?.()
+      return
+    }
+    if (standupSources.current?.request === message.request) return
+    standupSources.current?.cancel.abort()
+    const cancel = new AbortController()
+    const current = { request: message.request, routes: [] as (() => void)[], cancel }
+    standupSources.current = current
+    void collectStandupEvidence({
+      machines: home.machines, chats: home.chats, since: message.since, until: message.until,
+      openAgent: onOpenAgent, openPage: setTeamPage, signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(7500)]),
+    }).then(({ routes, payload }) => {
+      if (standupSources.current !== current || cancel.signal.aborted) return
+      current.routes = routes
+      post("team", { type: "lk-standup-evidence", request: current.request, ...payload })
+    }).catch(() => {
+      if (standupSources.current === current && !cancel.signal.aborted) post("team", {
+        type: "lk-standup-evidence", request: current.request, pc: "PC: evidence unavailable", company: "Company: evidence unavailable",
+      })
+    })
+  }
+  const actions = useRef({ onOpenAgent, onTeamOpenChat, back, theme, textSize, standupCommand })
+  actions.current = { onOpenAgent, onTeamOpenChat, back, theme, textSize, standupCommand }
   useEffect(() => {
     const receive = (event: MessageEvent<unknown>) => {
       const frame = event.source && event.source === paperclip.current?.contentWindow && event.origin === PAPERCLIP_ORIGIN
@@ -180,6 +209,9 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
         case "lk-open-chat": actions.current.onTeamOpenChat(message); break
         case "lk-open-agent": actions.current.onOpenAgent(message.chatRef); break
         case "lk-open-chat-agent": actions.current.onOpenAgent(message.agentRef); break
+        case "lk-standup-request":
+        case "lk-standup-source":
+        case "lk-standup-exit": actions.current.standupCommand(message); break
       }
     }
     const nativeBack = (event: Event) => { event.preventDefault(); actions.current.back() }
@@ -198,9 +230,13 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
     post("team", { type: "lk-theme", theme })
   }, [post, theme])
   useEffect(() => { post("paperclip", { type: "lk-text-size", size: textSize }) }, [post, textSize])
+  useEffect(() => () => {
+    standupSources.current?.cancel.abort()
+    standupSources.current = null
+  }, [teamMode])
   useEffect(() => {
-    if (teamFocus && ready.team && showTeam) post("team", { type: "lk-focus-session", ...teamFocus })
-  }, [teamFocus, ready.team, showTeam, post])
+    if (teamMode === "roster" && teamFocus && ready.team && showTeam) post("team", { type: "lk-focus-session", ...teamFocus })
+  }, [teamMode, teamFocus, ready.team, showTeam, post])
   useEffect(() => {
     if (!paperPath) { lastNav.current = ""; return }
     if (!ready.paperclip || !lkPath(paperPath) || lastNav.current === paperPath) return
@@ -229,6 +265,7 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
       onTeam={() => { pickTab("team"); setTeamView("company") }} onApprovalDetails={setInboxPage} onOpenAgent={onOpenAgent} /> : null}
     {!settings && !companyChat && !chatOpen && tab === "team" && !teamPage ? <header className="lk-section-header lk-team-header"><h1>Team</h1><div className="lk-segments" role="group" aria-label="Team view">
       <button type="button" aria-pressed={teamView === "call"} onClick={() => setTeamView("call")}>Call</button>
+      <button type="button" aria-pressed={teamView === "standup"} onClick={() => setTeamView("standup")}>Standup</button>
       <button type="button" aria-pressed={teamView === "org"} onClick={() => setTeamView("org")}>Org</button>
       <button type="button" aria-pressed={teamView === "company"} onClick={() => setTeamView("company")}>Company</button>
     </div></header> : null}
@@ -269,7 +306,8 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
           </div>}
       </div>
     </main> : null}
-    <iframe title="Everyone — Team call" className="lk-frame" src={`${TEAM_ORIGIN}/?embed=1`} ref={team} hidden={!showTeam} />
+    <iframe key={teamMode} title={teamMode === "standup" ? "Team standup" : "Everyone and session calls"} className="lk-frame"
+      src={`${TEAM_ORIGIN}/?embed=${teamMode}`} ref={team} hidden={!showTeam} allow="clipboard-write" />
     <div className="lk-paperclip" hidden={!page}>
       <iframe title="Paperclip" className="lk-frame" src={`${PAPERCLIP_ORIGIN}/`} ref={paperclip} />
       {page && (!ready.paperclip || !summary) ? <div className="lk-frame-status" role="status">

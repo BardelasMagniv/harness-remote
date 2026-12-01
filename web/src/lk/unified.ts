@@ -32,6 +32,9 @@ type FrameMessage =
   | { type: "lk-open-chat-agent"; v: 1; agentRef: string }
   | { type: "lk-open-agent"; v: 1; agentId: string; chatRef: string }
   | ({ type: "lk-open-chat"; v: 1 } & StandupSession)
+  | { type: "lk-standup-request"; v: 1; request: string; since: number; until: number }
+  | { type: "lk-standup-source"; v: 1; request: string; ref: number }
+  | { type: "lk-standup-exit"; v: 1 }
 
 function record(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype)
@@ -118,6 +121,12 @@ export function frameMessage(frame: "team" | "paperclip", value: unknown): Frame
       ? { type: value.type, v, agentId: value.agentId, chatRef: value.chatRef } : null
     case "lk-open-chat": return frame === "team" && standupSessionId(value.sessionId) && standupAgent(value.agent)
       ? { type: value.type, v, sessionId: value.sessionId, agent: value.agent } : null
+    case "lk-standup-request": return frame === "team" && ref(value.request) && count(value.since) && count(value.until)
+      && value.since < value.until && value.until - value.since <= 7 * 24 * 3600e3 && Math.abs(value.until - Date.now()) < 60_000
+      ? { type: value.type, v, request: value.request, since: value.since, until: value.until } : null
+    case "lk-standup-source": return frame === "team" && ref(value.request) && count(value.ref) && value.ref < 64
+      ? { type: value.type, v, request: value.request, ref: value.ref } : null
+    case "lk-standup-exit": return frame === "team" ? { type: value.type, v } : null
     default: return null
   }
 }

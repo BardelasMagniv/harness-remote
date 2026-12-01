@@ -28,6 +28,20 @@ test("bridge rejects wrong versions, oversized payloads and cross-frame message 
   assert.equal(frameMessage("team", { type: "lk-open-chat", v: 1, sessionId: "native-1", agent: "codex" })?.type, "lk-open-chat")
 })
 
+test("standup accepts only bounded Team snapshot requests and opaque source indices", () => {
+  const until = Date.now()
+  const start = { type: "lk-standup-request", v: 1, request: "snapshot-1", since: until - 24 * 3600e3, until }
+  assert.deepEqual(frameMessage("team", start), start)
+  assert.equal(frameMessage("paperclip", start), null)
+  assert.equal(frameMessage("team", { ...start, since: until - 8 * 24 * 3600e3 }), null)
+  assert.equal(frameMessage("team", { ...start, until: until - 61_000 }), null)
+  assert.equal(frameMessage("team", { ...start, request: "https://wrong.invalid" }), null)
+  const source = { type: "lk-standup-source", v: 1, request: start.request, ref: 5 }
+  assert.deepEqual(frameMessage("team", source), source)
+  assert.equal(frameMessage("team", { ...source, ref: 64 }), null)
+  assert.equal(frameMessage("team", { ...source, ref: "/LK/issues/LEA-2" }), null)
+})
+
 test("native inbox orders board items and rejects non-company and malformed destinations", () => {
   const item = { kind: "approval", id: "approval-1", title: "Approve launch", subtitle: "Pending", updatedAt: 99, path: "/LK/approvals/approval-1", status: "pending" }
   const newer = { kind: "issue", id: "LEA-2", title: item.title, subtitle: item.subtitle, updatedAt: 100, path: "/lk/issues/LEA-2" }
