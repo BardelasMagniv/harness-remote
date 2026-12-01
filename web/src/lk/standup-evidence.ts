@@ -54,7 +54,7 @@ export async function collectStandupEvidence({
     while (!signal.aborted && next < selected.length) {
       const index = next++, target = selected[index].target
       if (!target) continue
-      const tail = await api.loadMessagePage(target.config, target.sessionID, target.directory, undefined, 24, true, true).catch(() => null)
+      const tail = await api.loadMessagePage(target.config, target.sessionID, target.directory, undefined, 24, false, true).catch(() => null)
       if (tail && !signal.aborted) {
         unread--
         pcTurns[index].done = pcDone(tail.messages, since, until)
@@ -92,7 +92,7 @@ export async function collectStandupEvidence({
     routes,
     payload: {
       turns: [...pcTurns, ...companyTurns], drafts, company,
-      pc: online.size ? `PC: ${pcTurns.length} sessions${eligible.length > selected.length ? " (limited)" : ""}${unread ? ` · ${unread} transcripts unavailable` : ""}` : "PC: offline / not connected",
+      pc: online.size ? `PC: ${pcTurns.length} available sessions${eligible.length > selected.length ? " (limited)" : ""}${unread ? ` · ${unread} transcripts unavailable` : ""}` : "PC: offline / not connected",
     },
   }
 }
