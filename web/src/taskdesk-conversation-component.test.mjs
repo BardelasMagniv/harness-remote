@@ -51,11 +51,11 @@ test("opening a Session anchors the transcript to its tail before the first pain
   assert.match(component, /if \(sending \|\| waiting\) openLiveRoom\(transcript\)/)
 })
 
-test("following the tail is instant; only the jump buttons scroll smoothly", () => {
+test("following the tail is instant; LK jumps straight to new activity", () => {
   const baseRule = workbenchStyles.match(/(?:^|\n)\.uw-transcript\s*\{[^}]*\}/)?.[0] || ""
   assert.match(baseRule, /scroll-behavior:\s*auto/)
   assert.doesNotMatch(baseRule, /scroll-behavior:\s*smooth/)
-  assert.match(component, /scrollTo\(\{ top: current\.scrollHeight, behavior: "smooth" \}\)/)
+  assert.match(component, /scrollTo\(\{ top: current\.scrollHeight, behavior: compactComposer \? "instant" : "smooth" \}\)/)
 })
 
 test("a failed initial transcript read cannot masquerade as an empty conversation", () => {
@@ -76,7 +76,7 @@ test("conversation mutations reconcile ambiguous outcomes instead of blindly res
 
 test("an early empty assistant envelope stays behind the shared getting-started indicator", () => {
   assert.match(controller, /assistantMessageHasSignal/)
-  assert.match(controller, /if \(message\.info\.error\) return true/)
+  assert.match(controller, /if \(message\.info\.error \|\| message\.taskdesk\?\.stop\) return true/)
   assert.match(controller, /const \[replyPending, setReplyPending\] = useState\(false\)/)
   assert.match(controller, /setSending\(true\)[\s\S]*setReplyPending\(true\)/)
   assert.match(controller, /\(awaitingReplyTurnID && currentTurnHasAssistantSignal\)[\s\S]*setReplyPending\(false\)/)
