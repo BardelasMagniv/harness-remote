@@ -1,6 +1,6 @@
 # LK Chats quick start
 
-[Install LK Chats on Android or Windows](LK.md), then connect Tailscale to reach your paired computers. LK Chats controls native agent sessions. It does not show the old company board or ask agents to attend a meeting.
+[Install LK Chats on Android or Windows](LK.md), then connect Tailscale to reach your paired computers. LK Chats controls native agent sessions. Standup reads their activity without asking them to join a meeting or using the old company board.
 
 ![LK Chats navigation: Sessions, Needs you, Dashboard and Standup](lk-screenshots/tabs.png)
 
@@ -31,13 +31,24 @@ The guide screenshots hide private session and machine details.
 
 For Android alerts and background setup see [Android notifications](ANDROID_NOTIFICATION_GUIDE.md#lk-chats-alerts).
 
-## Dashboard and Standup
+## Dashboard
 
 ![LK Chats Dashboard with Working now, Machines and limits, and Recent](lk-screenshots/home-grid.png)
 
 - **Dashboard → Working now** shows running sessions, machine and lane, the latest reported step, and elapsed time. Tap the row to view it. **Stop** requires a current turn and confirmation. **Recent** shows the eight latest sessions.
 - **Machines & limits** reports PC and Server once each, with CPU, memory and disk space when available. Subscription limits are pooled by provider on current bridges; those bridges do not expose the usage of each individual account.
-- **Standup** reads recent activity from paired daemons. Select **Last 24 hours** or **Last 7 days** and **Refresh** to reread. **Done** is the latest completed reply excerpt, **In progress** is a current turn or reported step, and **Blocked** is a pending native request or failed turn. Tap a session to see the source. It reads up to 24 of the latest messages for up to 12 sessions per connection and reports unavailable connections or transcripts. It does not send a prompt or run a model. Child-agent work is shown only through tool activity in the session transcript.
+
+## Standup
+
+![Standup Call with the original illustrated rooms, session tiles and meeting controls](lk-screenshots/standup-call.png)
+
+1. Open **Standup → Call**. Active sessions type at their desks and a raised hand means a native request needs you. Each tile gives you its latest step; desktop also has a roster.
+2. Tap a tile to open **Spotlight** for **Done**, **Doing**, **Blocked** and **Recent steps**. Swipe the portrait on a phone, or use the arrows, to see the next participant.
+3. **Open session** goes to the conversation. **Answer** opens the pending request; if it cannot be matched to the seat, it goes to **Needs you**. **Stop** appears only when the app can target a current turn and asks for confirmation.
+4. **Start standup** moves through the room about every four seconds. Use **Pause**, **Resume** and **End standup**. **Recap** gives the room's updates in one place. Finishing the round opens the recap automatically.
+5. **Tree** connects participants to observed helper calls. The small portraits on a tile are from those calls, not a live list of children or proof they are still working.
+
+Use **Last 24 hours**, **Last 7 days** and **Refresh** to change what you review. The room checks active sessions about every 15 seconds, reads up to 24 messages per session and includes up to 12 recent idle sessions per connection. Unavailable connections or histories are reported. **Done today** counts seats with a recorded reply since midnight on your device, not assignments completed. Starting a round does not send anything or run a model.
 
 ## Voice and app settings
 

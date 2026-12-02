@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { homeActivity, recentHomeChats, standupTurn } from './home-data.ts'
+import { homeActivity, recentHomeChats } from './home-data.ts'
 
 const message = (id, role, parts = [], extra = {}) => ({ info: { id, role, time: { created: 100 }, ...extra }, parts })
 
@@ -28,20 +28,4 @@ test('recent outcomes distinguish a stopped reply, a real failure and a finished
 test('shows only the eight latest previously used chats', () => {
   const all = Array.from({length:12},(_,index)=>({key:String(index),updatedAt:index}))
   assert.deepEqual(recentHomeChats(all).map(({key})=>key),['11','10','9','8','7','6','5','4'])
-})
-
-test('standup separates the last completed reply, live tool step and pending request', () => {
-  const transcript = [
-    message('previous', 'assistant', [{type:'text',text:'Too old'}], {time:{created:1, completed:3}}),
-    message('done', 'assistant', [{type:'text',text:'Fixed the deployment.\nDetails'}], {time:{created:5,completed:6}}),
-    message('current', 'user'),
-    message('draft', 'assistant', [{type:'text',text:'Guess'}, {type:'tool',state:{title:'Reading logs'}}]),
-    message('interrupted', 'assistant', [{type:'text',text:'Never finished'}], {time:{created:7,completed:8},interrupted:true})
-  ]
-  assert.deepEqual(standupTurn(transcript, {working:true,attention:true}, 4, 12), {
-    available: true, done: 'Fixed the deployment.', doing: 'Reading logs', blocked: 'Waiting for a question or permission.'
-  })
-  assert.deepEqual(standupTurn(undefined, {failed:true}, 4, 12), {
-    available: false, done: undefined, doing: undefined, blocked: 'The latest turn failed.'
-  })
 })

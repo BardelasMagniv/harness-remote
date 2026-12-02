@@ -62,7 +62,7 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, settings, 
     {!settings && tab !== "sessions" ? <main className="lk-home" aria-label={active?.label}>
       <header className="lk-section-header lk-home-header"><h1>{active?.label}</h1><LkSettingsButton onClick={onOpenSettings} /></header>
       {tab === "needs" ? <LkNeedsYou requests={home.requests} loading={home.loading} openError={home.attentionError} />
-        : tab === "dashboard" ? <LkHomeDashboard home={home} /> : <LkStandup home={home} />}
+        : tab === "dashboard" ? <LkHomeDashboard home={home} /> : <LkStandup home={home} openNeedsYou={() => onTabChange("needs")} />}
     </main> : null}
     <nav className="lk-tabs" aria-label="Main navigation">
       {TABS.map(({ tab: item, label, Icon }) => {

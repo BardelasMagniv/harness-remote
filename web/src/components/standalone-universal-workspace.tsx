@@ -1732,7 +1732,7 @@ function NativeSessionsWorkspace({
       })
       for (const candidate of item.accounts) for (const request of candidate.attention ?? []) {
         requests.push({
-          ...request, key: `${candidate.routeKey}\u0000${request.key}`, sessionTitle: item.title, subtitle: context(candidate), tag: candidate.tag,
+          ...request, key: `${candidate.routeKey}\u0000${request.key}`, chatKey: item.key, sessionTitle: item.title, subtitle: context(candidate), tag: candidate.tag,
           disabled: candidate.disabled || healthByConnection.get(candidate.machineId) !== "online",
           open: candidate.openAttention ?? (() => candidate.open(item.title)),
         })

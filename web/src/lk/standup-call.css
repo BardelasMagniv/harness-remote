@@ -1,0 +1,145 @@
+/* Agent Standup's Call, Everyone and daily meeting styles, scoped to this room.
+   Original source: Atoll92/agent-standup 8ea8391b, public/index.html and
+   public/standup-meeting.html. License: see standup-art.ts. */
+.lk-standup-call { color-scheme:dark; --bg:#12131a; --panel:#1b1d27; --panel2:#232634; --line:#2a2d3b; --text:#e9eaf0; --dim:#9aa0b6; --accent:#7c9cff; --gold:#f5c04a; --ok:#58d68d; --on-accent:#0b1020; color:var(--text); background:var(--bg); font:13.5px/1.45 system-ui,sans-serif; }
+.lk-standup-call.call-room { display:flex; flex:1; flex-direction:column; min-height:0; overflow:hidden; }
+.lk-standup-call :is(button,select) { font:inherit; color:inherit; }
+.lk-standup-call :is(button,select):focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.lk-standup-call .btn { min-height:44px; padding:6px 12px; border:1px solid var(--line); border-radius:8px; background:var(--panel2); color:var(--text); cursor:pointer; }
+.lk-standup-call .btn:hover { border-color:var(--accent); }
+.lk-standup-call .btn:disabled { opacity:.65; cursor:default; }
+.lk-standup-call .call-square { width:44px; flex:none; padding:0; }
+.lk-standup-call .call-header,.lk-standup-call .call-tools { display:flex; align-items:center; gap:10px; padding:6px 13px; border-bottom:1px solid var(--line); }
+.lk-standup-call .call-tools { justify-content:space-between; min-height:44px; padding-block:3px; color:var(--dim); }
+.lk-standup-call .call-tools label { display:flex; align-items:center; gap:6px; }
+.lk-standup-call .call-tools select { min-height:38px; padding:4px 8px; border:1px solid var(--line); border-radius:8px; background:var(--panel2); }
+.lk-standup-call .seg { display:flex; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:2px; }
+.lk-standup-call .seg button { min-height:40px; padding:4px 11px; border:0; border-radius:6px; background:none; color:var(--dim); white-space:nowrap; cursor:pointer; }
+.lk-standup-call .seg button.on { background:var(--panel2); color:var(--text); }
+.lk-standup-call .call-summary { display:flex; justify-content:center; gap:6px; flex:1; font-size:12px; }
+.lk-standup-call .call-summary span { padding:2px 8px; border-radius:99px; background:var(--panel2); border:1px solid var(--line); white-space:nowrap; }
+.lk-standup-call .call-summary .working { color:var(--gold); }
+.lk-standup-call .call-summary .blocked { color:#fff; background:#a23428; border-color:#a23428; }
+.lk-standup-call .call-summary .done { color:var(--ok); }
+.lk-standup-call .call-main { display:flex; flex:1; min-height:0; position:relative; }
+.lk-standup-call .call-roster { display:none; }
+@media (min-width:900px) {
+  .lk-standup-call .call-roster { display:flex; width:218px; flex:none; flex-direction:column; gap:5px; padding:10px 8px; overflow:auto; border-right:1px solid var(--line); background:var(--panel); }
+}
+.lk-standup-call .call-roster h3 { margin:2px 6px 4px; font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); }
+.lk-standup-call .rr { display:flex; flex-direction:column; flex:none; gap:2px; padding:6px 9px; border:0; border-left:3px solid transparent; border-radius:9px; background:var(--panel2); cursor:pointer; min-width:0; text-align:start; }
+.lk-standup-call .rr:hover { background:#2a2f45; }
+.lk-standup-call .rr .n { font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lk-standup-call .rr .st { font-size:11.5px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.lk-standup-call .rr.k-working { border-left-color:var(--gold); color:var(--gold); }
+.lk-standup-call .rr.k-blocked { border-left-color:#ff5252; background:#47272b; }
+.lk-standup-call .rr.k-done .st { color:var(--ok); }
+.lk-standup-call .rr.k-idle .st { color:var(--dim); }
+.lk-standup-call .rr.speaking { box-shadow:0 0 0 2px rgba(124,156,255,.5); }
+.lk-standup-call .call-stage { flex:1; overflow:auto; min-width:0; padding:14px; display:grid; gap:12px; align-content:start; grid-template-columns:repeat(4,minmax(0,1fr)); grid-auto-rows:max-content; overscroll-behavior:contain; }
+.lk-standup-call .call-stage[data-view=tree] { display:block; }
+.lk-standup-call .call-tree { margin:0; padding:0 12px 0 20px; }
+.lk-standup-call .call-tree li { padding:5px; }
+.lk-standup-call .call-tree span,.lk-standup-call .call-context,.lk-standup-call .call-notice { color:var(--dim); }
+.lk-standup-call .call-notice { margin:0; padding:5px 13px; }
+.lk-standup-call .call-empty { grid-column:1/-1; margin:0; padding:14px 6px; color:var(--dim); }
+.lk-standup-call .tile { position:relative; border-radius:14px; overflow:hidden; border:1px solid rgba(255,255,255,.1); background:#222; box-shadow:0 2px 12px rgba(0,0,0,.35); transition:opacity .3s,border-color .2s,box-shadow .2s; animation:lk-standup-join .35s ease; }
+@keyframes lk-standup-join { from { opacity:0; transform:scale(.88); } }
+.lk-standup-call button.everyone-card { display:flex; flex-direction:column; text-align:start; min-width:0; height:auto; padding:0; background:var(--panel); border-color:var(--line); cursor:pointer; }
+.lk-standup-call .everyone-card:hover { border-color:var(--accent); }
+.lk-standup-call .tile.working { border-color:rgba(240,160,32,.8); }
+.lk-standup-call .tile.blocked { border-color:#ff5252; }
+.lk-standup-call .tile.done .everyone-art { filter:saturate(.75) brightness(.93); }
+.lk-standup-call .tile.speaking { border-color:var(--accent); box-shadow:0 0 0 3px rgba(124,156,255,.4),0 10px 30px rgba(0,0,0,.55); }
+.lk-standup-call .call-camera { display:block; flex:none; width:100%; position:relative; min-width:0; }
+.lk-standup-call .everyone-art { display:block; height:clamp(101px,13.8vw,162px); }
+.lk-standup-call .everyone-art svg { display:block; width:100%; height:100%; }
+.lk-standup-call .tag { position:absolute; left:6px; bottom:6px; right:6px; display:flex; gap:5px; pointer-events:none; }
+.lk-standup-call .tag b { background:rgba(14,15,24,.88); padding:2px 9px; border-radius:99px; font-size:11.5px; white-space:nowrap; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.lk-standup-call .status { position:absolute; top:6px; right:6px; max-width:95%; font-size:11.5px; font-weight:600; padding:2px 9px; border-radius:99px; background:rgba(14,15,24,.9); }
+.lk-standup-call .status.working { color:var(--gold); }
+.lk-standup-call .status.done { color:var(--ok); }
+.lk-standup-call .status.blocked { color:#fff; background:#a23428; font-weight:700; }
+.lk-standup-call .prop { position:absolute; top:24px; left:8px; z-index:1; pointer-events:none; filter:drop-shadow(0 2px 4px rgba(0,0,0,.5)); }
+.lk-standup-call .prop svg { display:block; width:29px; height:29px; }
+.lk-standup-call .prop.blocked { animation:lk-standup-handup .7s ease-in-out infinite; transform-origin:70% 90%; }
+@keyframes lk-standup-handup { 50% { transform:rotate(-24deg) translateY(-3px); } }
+.lk-standup-call .call-helpers { position:absolute; right:6px; bottom:29px; display:flex; align-items:center; color:white; }
+.lk-standup-call .call-pip { width:27px; height:27px; margin-inline-start:-3px; overflow:hidden; border:1px solid #d8dbef; border-radius:50%; }
+.lk-standup-call .call-pip .everyone-art { height:100%; }
+.lk-standup-call .call-helpers b { font-size:10px; padding:2px 4px; border-radius:99px; background:rgba(14,15,24,.88); }
+.lk-standup-call .everyone-label { display:block; flex:none; width:100%; padding:6px 7px 7px; }
+.lk-standup-call .everyone-state { display:block; color:#aeb4c8; font-size:11.5px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.lk-standup-call .call-caption { display:block; margin-top:2px; color:var(--text); font-size:12px; line-height:1.35; overflow-wrap:anywhere; }
+.lk-standup-call .fig { transform-origin:50px 76px; }
+.lk-standup-call .working .fig { animation:lk-standup-bob var(--bd,4.4s) ease-in-out infinite; animation-delay:var(--d,0s); }
+@keyframes lk-standup-bob { 50% { transform:translateY(-.9px); } }
+.lk-standup-call .tile.speaking .fig { animation:lk-standup-talk .46s ease-in-out infinite; }
+@keyframes lk-standup-talk { 50% { transform:scale(1.025,.985) translateY(-.5px); } }
+.lk-standup-call .eye { transform-box:fill-box; transform-origin:center; }
+.lk-standup-call :is(.working,.speaking) .eye { animation:lk-standup-blink var(--kd,4.6s) infinite; animation-delay:var(--d,0s); }
+@keyframes lk-standup-blink { 0%,94%,100% { transform:scaleY(1); } 97% { transform:scaleY(.08); } }
+.lk-standup-call .working .pupil { transform:translateY(1.2px); }
+.lk-standup-call .arm.l { transform-origin:27px 48px; }
+.lk-standup-call .arm.r { transform-origin:73px 48px; }
+.lk-standup-call .tile.speaking .arm.r { animation:lk-standup-wave .7s ease-in-out infinite; }
+@keyframes lk-standup-wave { 50% { transform:rotate(-34deg); } }
+.lk-standup-call .tile.working .arm.l { transform:rotate(-24deg); }
+.lk-standup-call .tile.working:not(.speaking) .arm.r { transform:rotate(24deg); }
+.lk-standup-call .laptop,.lk-standup-call .hands,.lk-standup-call .sparks,.lk-standup-call .grin,.lk-standup-call .eyes-happy,.lk-standup-call .mouth { display:none; }
+.lk-standup-call .tile.working :is(.laptop,.hands),.lk-standup-call .tile.done :is(.sparks,.eyes-happy),.lk-standup-call .tile.speaking .mouth { display:inline; }
+.lk-standup-call .tile.done .eyes-open,.lk-standup-call .tile.speaking :is(.smile,.grin),.lk-standup-call .tile.done:not(.speaking) .smile { display:none; }
+.lk-standup-call .tile.done:not(.speaking) .grin { display:inline; }
+.lk-standup-call .working .hand { animation:lk-standup-type .34s ease-in-out infinite; }
+.lk-standup-call .hand.r { animation-delay:-.17s; }
+@keyframes lk-standup-type { 50% { transform:translateY(-1.3px); } }
+.lk-standup-call .working .lid { transform-origin:50px 64px; animation:lk-standup-lidup .45s cubic-bezier(.2,.8,.3,1); }
+@keyframes lk-standup-lidup { from { transform:scaleY(.06); } }
+.lk-standup-call .speaking .mouthE { transform-box:fill-box; transform-origin:center; animation:lk-standup-mouth .46s ease-in-out infinite; }
+@keyframes lk-standup-mouth { 0%,100% { transform:scaleY(.35); } 55% { transform:none; } }
+.lk-standup-call[data-paused] .speaking svg * { animation-play-state:paused; }
+.lk-standup-call .call-helpers svg * { animation:none !important; }
+.lk-standup-call .call-bubble { margin:5px auto; width:min(630px,calc(100% - 24px)); background:#fff; color:#1b1d27; border-radius:11px; padding:6px 10px; box-shadow:0 4px 14px rgba(0,0,0,.35); overflow-wrap:anywhere; }
+.lk-standup-call .call-bubble small { display:block; color:#53596c; font-size:11.5px; }
+.lk-standup-call .call-bubble strong { font-size:17px; }
+.lk-standup-call .call-footer { display:flex; flex:none; align-items:center; justify-content:center; gap:6px; min-height:56px; padding:5px 10px; border-top:1px solid var(--line); }
+.lk-standup-call .call-start { background:var(--accent); color:var(--on-accent); border-color:transparent; font-weight:700; }
+.lk-standup-call .call-clock { color:var(--dim); min-width:46px; padding-inline-start:5px; font-variant-numeric:tabular-nums; }
+.lk-standup-call.call-dialog { width:min(650px,calc(100% - 22px)); max-height:min(760px,calc(100dvh - 22px)); padding:0; overflow:auto; overscroll-behavior:contain; background:var(--panel); border:1px solid var(--line); border-radius:14px; box-shadow:0 20px 60px rgba(0,0,0,.6); }
+.lk-standup-call.call-dialog::backdrop { background:rgba(5,6,12,.86); }
+.lk-standup-call .call-dialog-head { position:sticky; z-index:3; top:0; display:flex; justify-content:space-between; align-items:center; padding:5px 10px 5px 14px; background:var(--panel); border-bottom:1px solid var(--line); }
+.lk-standup-call .call-dialog-head h2 { margin:0; font:900 23px 'Comic Sans MS','Chalkboard SE',system-ui,sans-serif; text-shadow:2px 2px #92382d; }
+.lk-standup-call .meeting-turn { padding:12px 15px 7px; }
+.lk-standup-call .call-spot-art { touch-action:pan-y; }
+.lk-standup-call .call-spot-art .everyone-art { height:clamp(155px,30dvh,280px); }
+.lk-standup-call .call-spot-art .call-helpers .everyone-art { height:100%; }
+.lk-standup-call .call-spot-art .tag b { font-size:14px; }
+.lk-standup-call .call-context { margin:5px 0; }
+.lk-standup-call .meeting-turn section { display:grid; grid-template-columns:87px minmax(0,1fr); gap:7px; padding:5px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+.lk-standup-call .meeting-turn h3,.lk-standup-call .meeting-turn section p { margin:0; font-size:13.5px; }
+.lk-standup-call .call-steps { padding:0; margin:0; list-style:none; }
+.lk-standup-call .call-steps li { display:flex; gap:8px; padding-block:1px; }
+.lk-standup-call .call-steps time { min-width:46px; color:var(--dim); font-size:11.5px; }
+.lk-standup-call .meeting-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:7px; padding:7px 12px; border-top:1px solid var(--line); }
+.lk-standup-call .meeting-actions > span { flex-basis:100%; }
+.lk-standup-call .meeting-actions .stop-action { color:#ffc2be; background:#47272b; }
+.lk-standup-call .call-spot-nav { display:flex; margin-inline-end:auto; gap:6px; }
+.lk-standup-call .call-recap { padding:9px 14px 14px; }
+.lk-standup-call .call-recap ul { list-style:none; margin:0; padding:0; }
+.lk-standup-call .call-recap li { display:grid; grid-template-columns:1fr 1.5fr; gap:8px; padding:5px 0; border-top:1px solid var(--line); }
+.lk-standup-call .call-recap li span { color:var(--dim); }
+@media(max-width:900px) { .lk-standup-call .call-stage { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media(max-width:620px) {
+  .lk-standup-call .call-header { display:grid; grid-template-columns:1fr auto; gap:4px 8px; padding:4px 9px; }
+  .lk-standup-call .call-header > button { grid-row:1; grid-column:2; }
+  .lk-standup-call .call-header .seg { justify-self:start; }
+  .lk-standup-call .call-summary { grid-row:2; grid-column:1/-1; justify-content:flex-start; }
+  .lk-standup-call .call-tools { padding-inline:9px; }
+  .lk-standup-call .call-stage { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:9px; }
+  .lk-standup-call .everyone-art { height:auto; aspect-ratio:4/3; }
+  .lk-standup-call .call-spot-art .everyone-art { aspect-ratio:auto; }
+  .lk-standup-call .call-spot-art .call-helpers .everyone-art { aspect-ratio:1; }
+  .lk-standup-call .call-transport { display:none; }
+  .lk-standup-call .meeting-actions .btn { padding-inline:8px; }
+}
+@media(prefers-reduced-motion:reduce) { .lk-standup-call *, .lk-standup-call *::before, .lk-standup-call *::after { animation:none !important; transition:none !important; } }

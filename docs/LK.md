@@ -30,8 +30,8 @@ The script prints the signed APK path:
 ~/opt/android-sdk/build-tools/36.0.0/aapt2 dump badging <apk>
 ```
 
-Look for package `ai.harness.remote.lk`, label `LK Chats`, and the release version (3.10.0 for
-the four-tab redesign). The first successful build creates
+Look for package `ai.harness.remote.lk`, label `LK Chats`, and the release version (3.11.0 for
+the illustrated Standup room). The first successful build creates
 `~/.config/lk-chats/lk-chats.jks` and the mode-600 password file
 `~/.config/lk-chats/keystore.env`. Keep a secure backup of **both** files outside Git. Android only
 accepts an update signed by the original key.
@@ -116,7 +116,10 @@ The Dashboard shows PC and Server once each, even when Server has multiple paire
 Machine statistics and subscription limits require a daemon with telemetry support. It caches
 measurements for ten seconds and returns aggregate Claude and Codex pool availability, not
 per-account usage or credentials. Free disk means the PC user's Windows volume or the Linux
-root filesystem. The native Needs you and Standup panels do not need a separate service.
+root filesystem. The native Needs you and Standup panels do not need a separate service. The
+Standup room uses the same paired daemon session, attention and message routes as the rest of
+LK Chats. The illustrated rooms and characters come from Agent Standup's built-in cast
+([MIT license notice](../web/src/lk/standup-art.ts)); no Agent Standup server is required.
 
 ## Voice service
 

@@ -108,15 +108,7 @@
 .lk-section-header h1 { flex: 1; min-width: 0; margin: 0; font-size: 28px; }
 .lk-home { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .lk-home-scroll { overflow: auto; padding: var(--lk-pad); width: min(100%, 860px); margin: 0 auto; }
-.lk-requests, .lk-standup { display: grid; gap: 10px; align-content: start; }
-.lk-standup-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.lk-standup-toolbar select { min-height: 42px; margin-inline-start: 4px; padding-inline: 8px; border: 1px solid var(--border); background: var(--surface-subtle); color: var(--text); font: inherit; }
-.lk-standup-row { padding: 8px 0; border-bottom: 1px solid var(--border); min-width: 0; overflow-wrap: anywhere; }
-.lk-standup-row .lk-ops-open { width: 100%; }
-.lk-standup-row dl { margin-block: 4px; display: grid; gap: 5px; }
-.lk-standup-row dl > div { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 8px; font-size: .86rem; }
-.lk-standup-row dt { color: var(--muted); }
-.lk-standup-row dd { margin: 0; }
+.lk-requests { display: grid; gap: 10px; align-content: start; }
 .lk-ops-home { display: grid; gap: 22px; align-content: start; width: min(100%, 1140px); padding-block-end: 24px; }
 .lk-ops-columns { display: grid; align-items: start; gap: 22px; min-width: 0; }
 .lk-ops-column { display: contents; }
