@@ -21,7 +21,6 @@ const javaFiles = [
   "BackgroundAttentionNotifications.java",
   "BackgroundAttentionVisibility.java",
   "BackgroundAttentionUrls.java",
-  "CompanyApprovalMonitor.java",
   "ReconnectBackoff.java",
   "AttentionDeepLink.java",
   "AttentionEventParser.java",

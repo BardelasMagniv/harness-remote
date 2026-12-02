@@ -50,18 +50,15 @@ With the phone locked or showing another app, send a test prompt from a paired s
 | A turn finishes | **Session ready** |
 | The agent stops without finishing | **Turn stopped** |
 | The turn ends with an error | **Session failed** |
-| A new company approval is pending | **Company approval pending** |
 
-Tap an agent notification to open its chat; tap the company notification to open **Home →
-Approvals**. Once an agent request is answered, its notification is removed. Opening the same chat
-suppresses completion alerts while you're already looking at it. **Needs attention** controls
-question, permission and company alerts. **Failed** includes stopped turns.
+Tap an agent notification to open its session. In the app, **Needs you** lists native questions and
+permissions from all paired connections, including CTO and ops. **Needs attention** controls question
+and permission alerts. Once answered, the request's notification is removed. Opening the same
+session suppresses its completion alerts while you're looking at it. **Failed** includes stopped turns.
 
-Company alerts use your existing Tailnet connection to Paperclip. LK Chats checks for a new
-approval about every 30 seconds while the background service can run; Doze and an offline Tailnet
-can delay delivery. Pending approvals are checked again after reconnection. An older paired bridge
-that doesn't report why a turn ended can still report a finished turn, but cannot distinguish
-stopped from ready. No Google push setup is needed.
+Doze and an offline Tailnet can delay delivery. An older paired bridge that doesn't report why a
+turn ended can still report a finished turn, but cannot distinguish stopped from ready. No Google
+push setup is needed.
 
 ## Emulator functional matrix
 

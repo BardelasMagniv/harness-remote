@@ -104,12 +104,12 @@ function rank(account: ChatIdentity): number {
   if (account.status === "needs") return 4
   if (account.status === "working") return 3
   if (account.attached) return 2
-  return (account.primary ?? account.machine.toLowerCase() === "server") ? 1 : 0
+  return account.primary ? 1 : 0
 }
 
 export type GroupedChat<T> = T & { key: string; accounts: T[]; neverUsed: boolean }
 
-export function groupChats<T extends ChatIdentity>(rows: readonly T[], machineId?: string): GroupedChat<T>[] {
+export function groupChats<T extends ChatIdentity>(rows: readonly T[]): GroupedChat<T>[] {
   const byKey = new Map<string, T[]>()
   for (const row of rows) {
     const key = chatGroupKey(row)
@@ -117,14 +117,13 @@ export function groupChats<T extends ChatIdentity>(rows: readonly T[], machineId
     if (accounts) accounts.push(row)
     else byKey.set(key, [row])
   }
-  return [...byKey].flatMap(([key, accounts]) => {
+  return [...byKey].map(([key, accounts]) => {
     accounts.sort((a, b) => rank(b) - rank(a)
       || Number(b.attached) - Number(a.attached)
       || Number(Boolean(b.primary)) - Number(Boolean(a.primary))
       || b.updatedAt - a.updatedAt
       || a.machineId.localeCompare(b.machineId))
-    const preferred = machineId ? accounts.find((account) => account.machineId === machineId) : accounts[0]
-    if (!preferred) return []
+    const preferred = accounts[0]
     const title = preferred.title === UNTITLED_CHAT
       ? accounts.find((account) => account.title !== UNTITLED_CHAT)?.title ?? preferred.title
       : preferred.title
@@ -133,8 +132,8 @@ export function groupChats<T extends ChatIdentity>(rows: readonly T[], machineId
       : preferred.status
     let updatedAt = preferred.updatedAt
     for (const account of accounts) updatedAt = Math.max(updatedAt, account.updatedAt)
-    return [{ ...preferred, key, title, status, updatedAt, accounts, neverUsed: accounts.every((account) => account.neverUsed) }]
-  }).sort((a, b) => Number(b.status === "needs") - Number(a.status === "needs") || b.updatedAt - a.updatedAt || a.key.localeCompare(b.key))
+    return { ...preferred, key, title, status, updatedAt, accounts, neverUsed: accounts.every((account) => account.neverUsed) }
+  }).sort((a, b) => b.updatedAt - a.updatedAt || a.key.localeCompare(b.key))
 }
 
 export function withPromptTitle<T extends ChatIdentity & { routeKey: string }>(chat: GroupedChat<T>, titles: ReadonlyMap<string, string>): GroupedChat<T> {

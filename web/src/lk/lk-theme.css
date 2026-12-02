@@ -1,4 +1,4 @@
-/* Paperclip 2026.1117.0: neutral theme, Inter v4.1, and the shadcn surface scale. */
+/* LK Chats neutral palette and transcript typography. */
 @font-face {
   font-family: "LK Inter"; src: url("./fonts/InterVariable.woff2") format("woff2");
   font-style: normal; font-weight: 100 900; font-display: swap;
@@ -44,7 +44,7 @@
   --pc-sidebar-border: oklch(92.2% 0 0);
   --pc-sidebar-ring: oklch(70.8% 0 0);
 
-  /* Keep upstream markup and behavior; map its existing semantic variables to Paperclip. */
+  /* Keep the shared controls on the same semantic surface and contrast tokens. */
   --font-family: "LK Inter", Inter, system-ui, sans-serif;
   --bg: var(--pc-background); --surface: var(--pc-card); --surface-subtle: var(--pc-muted);
   --surface-strong: var(--pc-accent); --surface-inset: var(--pc-muted);

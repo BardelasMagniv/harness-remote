@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { listMachineProjects, type MachineProject } from "../machineClient"
-import { api } from "../api"
 import { canCreateNativeSession, createNativeSessionTarget } from "../native-session-create"
-import { sendNativeSessionPrompt } from "../native-session-prompt"
 import {
   discoverAgentNativeSessionPageSkippingEmpty,
   nativeSessionDiscoveryErrorMessage,
@@ -38,9 +36,10 @@ import "../native-session-home-ux.css"
 import { harnessIconUrl } from "../harness-icons"
 import { discoveryPassLands } from "../machine-live-refresh"
 import { LkChatList, type LkChatListOptions, type LkChatRow, type LkPendingRow } from "../lk/chat-list-view"
-import { LkAskComposer, lkComposeRoutes, rememberLkComposeRoute, type LkComposeRoute } from "../lk/home-composer"
+import type { LkComposeRoute } from "../lk/home-composer"
 import { HOME_REFRESH_MS } from "../lk/home-data"
 import { chatTitle, isNeverUsedOmpChat } from "../lk/chat-list"
+import { lkCanCreate, lkConnection, lkLaneTag, lkProviderLabel, lkSessionStore } from "../lk/machines"
 import { activeSkin, APP_PREFERENCES_CHANGED_EVENT, loadHideRules, loadRecentsEnabled, titleMatchesHideRules } from "../appPreferences"
 import {
   isGeneratedWorkspace, loadProjectPins, projectPinKey, saveProjectPins, secondarySessionReason,
@@ -1003,14 +1002,14 @@ export function NativeSessionHome({
     return () => { cancelled = true; if (retryTimer) window.clearTimeout(retryTimer) }
   }, [revision, refreshToken, authoritativeRefreshToken, lifecycleRevision, discoveryReady, discoverySignature, endpointSignature, deletedKeys])
 
-  const lkHomeVisible = Boolean(lk?.homeComposerSlot)
+  const lkDashboardVisible = Boolean(lk?.dashboardVisible)
   useEffect(() => {
     if (!loaded) return
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") setRevision((value) => value + 1)
-    }, lkHomeVisible ? HOME_REFRESH_MS : SESSION_HOME_REFRESH_MS)
+    }, lkDashboardVisible ? HOME_REFRESH_MS : SESSION_HOME_REFRESH_MS)
     return () => window.clearInterval(timer)
-  }, [loaded, lkHomeVisible])
+  }, [loaded, lkDashboardVisible])
 
   const liveStateForItem = useCallback((item: RecordWithMachine): SessionPresentationState | undefined => {
     const targetKey = recordKey(item)
@@ -1056,16 +1055,13 @@ export function NativeSessionHome({
   const lkRows = useMemo<LkChatRow[]>(() => {
     if (!lkEnabled) return []
     const sourceById = new Map(sources.map((source) => [source.machine.id, source]))
-    const account = (machineId: string, backend: string) => {
+    const account = (machineId: string, backend: string, label: string) => {
       const source = sourceById.get(machineId)
-      const canonical = source?.snapshot?.machine.name.toLowerCase()
-      const host = source?.machine.config.host.trim().toLowerCase()
-      // Only the two ax42 OMP bridges share a session directory. Other machines and harnesses
-      // must not be joined merely because their native IDs happen to match.
-      const store = backend === "omp" && host && (canonical === "server" || canonical === "server-account2")
-        ? `ax42-omp:${["ax42", "ax42.tail833b45.ts.net", "100.113.127.95"].includes(host) ? "ax42" : host}`
-        : undefined
-      return { machine: source?.machine.name || canonical || machineId, store, primary: canonical === "server" }
+      const { machine, lane } = source ? lkConnection(source.machine, source.snapshot?.machine) : { machine: "PC", lane: "main" } as const
+      return lane === "retired" ? null : {
+        machine, tag: lkLaneTag(lane), store: lkSessionStore(machine, backend),
+        agent: lkProviderLabel(backend, label, lane), primary: lane === "main" && source?.state === "online",
+      }
     }
     const pendingByRoute = new Map(lkPendingRows?.map((pending) => [pending.routeKey, pending]))
     const present = new Set<string>()
@@ -1074,6 +1070,9 @@ export function NativeSessionHome({
       if (deletedKeys?.has(key)) return []
       present.add(key)
       const { record, machine } = item
+      const route = account(machine.id, record.backend, record.agentLabel)
+      if (!route) return []
+      const pending = pendingByRoute.get(key)
       const live = liveStateForItem(item)
       const bucket = federatedSessionBucket(record.status, live)
       const nativeFailed = federatedSessionBucket(record.status) === "failed"
@@ -1083,11 +1082,12 @@ export function NativeSessionHome({
             : finishedKeys.has(key) ? "unread" : "idle"
       const title = chatTitle(nativeSessionDisplayTitle(record.session.title))
       return [{
-        routeKey: key, machineId: machine.id, ...account(machine.id, record.backend),
-        sessionId: record.session.id, backend: record.backend, agent: record.agentLabel,
+        routeKey: key, machineId: machine.id, ...route,
+        sessionId: record.session.id, backend: record.backend,
         project: item.project?.name || fallbackProjectName(record),
         updatedAt: sessionActivityTime(record.session), status,
-        attention: pendingByRoute.get(key)?.attention,
+        working: bucket === "active" || live === "working",
+        attention: pending?.attention, openAttention: pending ? () => pending.open(title) : undefined,
         target: nativeSessionSurfaceTarget(item.machineID, machine.config, record, live),
         attached: record.writerOwned === true || (record.transport === "acp" && record.session.external !== true),
         title,
@@ -1096,21 +1096,18 @@ export function NativeSessionHome({
           status: record.status?.type || "", time: record.session.time
         }),
         disabled: deletingKeys?.has(key),
-        archive: record.transport === "acp" && record.deleteSupported && sourceById.get(machine.id)?.snapshot?.agents.some((agent) => agent.id === record.agentId)
-          ? () => api.deleteSession({ ...machine.config, backend: record.backend, agentId: record.agentId }, record.session.id, record.session.directory)
-          : undefined,
         open: (title) => {
           clearFinished(key)
-          if (item.project?.id) rememberLkComposeRoute({ machineId: machine.id, agentId: record.agentId, projectId: item.project.id })
           onOpen({ ...nativeSessionSurfaceTarget(item.machineID, machine.config, record, liveStateForItem(item)), title })
         }
       }]
     })
     for (const pending of lkPendingRows ?? []) {
       if (present.has(pending.routeKey) || deletedKeys?.has(pending.routeKey)) continue
+      const route = account(pending.machineId, pending.backend, pending.agent)
+      if (!route) continue
       rows.push({
-        ...pending, ...account(pending.machineId, pending.backend),
-        status: "needs", updatedAt: 0, attached: false, title: chatTitle(pending.title)
+        ...pending, ...route, status: "needs", updatedAt: 0, attached: false, title: chatTitle(pending.title),
       })
     }
     return rows
@@ -1879,8 +1876,6 @@ export function NativeSessionHome({
     return target
   }
 
-  const pendingLkHomeChat = useRef<{ signature: string; target: NativeSessionSurfaceTarget } | null>(null)
-
   async function createSession() {
     if (creating || !selectedCreateMachine || !selectedCreateProject || !selectedCreateAgent) return
     setCreating(true)
@@ -2011,54 +2006,34 @@ export function NativeSessionHome({
   if (lk) {
     const olderMachines = [...new Set(olderPageTargets.map(([, entry]) => entry.machine.id))]
     const loadable = olderMachines.filter((id) => !olderSessionErrors[id])
-    const machines = createMachines.map(({ machine, snapshot }) => ({
-      id: machine.id, label: snapshot.machine.name || machine.name, agents: nativeCreateAgents(snapshot).filter(canCreateNativeSession)
-    })).filter(({ agents }) => agents.length)
-    const projectOptions = (machineId: string, agentId: string) => projectsByRecentUse(
-      projectsByMachine[machineId] || [],
-      records.filter((item) => item.machine.id === machineId),
-      sources.find(({ machine }) => machine.id === machineId)?.snapshot?.machine.id || machineId,
-      agentId
-    )
-    const projectsFor = (machineId: string, agentId: string) => projectOptions(machineId, agentId)
-      .map((project) => ({ id: project.id, label: project.name, path: project.path }))
-    async function createForRoute(machineId: string, projectId: string, agentId: string) {
-      const machine = createMachines.find((choice) => choice.machine.id === machineId)
-      const agent = machine && nativeCreateAgents(machine.snapshot).find((choice) => choice.id === agentId && canCreateNativeSession(choice))
-      const project = machine && projectOptions(machineId, agentId).find((choice) => choice.id === projectId)
-      if (!machine || !agent || !project) throw new Error("The selected machine, project or assistant is no longer available.")
-      return createSessionFor(machine, project, agent, "")
-    }
-    async function sendFromHome(route: LkComposeRoute, text: string) {
+    const routes: LkComposeRoute[] = createMachines.flatMap(({ machine, snapshot }) => {
+      const topology = lkConnection(machine, snapshot.machine)
+      const catalog = projectsByMachine[machine.id] || []
+      return nativeCreateAgents(snapshot).filter((agent) => canCreateNativeSession(agent) && lkCanCreate(topology, agent.backend))
+        .flatMap((agent) => projectsByRecentUse(catalog, records.filter((item) => item.machine.id === machine.id), snapshot.machine.id, agent.id)
+          .map((project) => ({
+            machine: topology.machine, machineId: machine.id, agentId: agent.id, backend: agent.backend,
+            agent: lkProviderLabel(agent.backend, agent.label, topology.lane), projectId: project.id, project: project.name, path: project.path,
+          })))
+    })
+    async function createForRoute(route: LkComposeRoute) {
       const { machineId, projectId, agentId } = route
-      const signature = JSON.stringify([machineId, projectId, agentId, text])
-      const pending = pendingLkHomeChat.current
-      if (pending && pending.signature !== signature) throw new Error("A previous message may still be sending. Reopen that chat or retry the same message.")
-      const target = pending?.target ?? await createForRoute(machineId, projectId, agentId)
-      pendingLkHomeChat.current = { signature, target }
-      try {
-        const sent = await sendNativeSessionPrompt(target, text)
-        if (sent.status !== "accepted") throw new Error("Message delivery is not confirmed. Retry to check the same send.")
-      } catch (error) {
-        // The native prompt helper preserves an uncertain delivery's request id. Do not silently
-        // create another Session when the device reconnects and the user retries.
-        if (!(error instanceof Error) || !/not confirmed|unknown|cannot reach|timed out|unresolved/i.test(error.message)) pendingLkHomeChat.current = null
-        throw error
-      }
-      pendingLkHomeChat.current = null
-      onOpen(target)
+      const machine = createMachines.find((choice) => choice.machine.id === machineId)
+      const topology = machine && lkConnection(machine.machine, machine.snapshot.machine)
+      const agent = machine && topology && nativeCreateAgents(machine.snapshot).find((choice) =>
+        choice.id === agentId && canCreateNativeSession(choice) && lkCanCreate(topology, choice.backend))
+      const project = projectsByMachine[machineId]?.find((choice) => choice.id === projectId)
+      if (!machine || !agent || !project) throw new Error("The selected machine, project or provider is no longer available.")
+      onOpen(await createSessionFor(machine, project, agent, ""))
+      lk!.onCreated()
     }
-    return <><LkChatList
+    return <LkChatList
       {...lk}
       rows={lkRows}
       selectedKey={selectedKey}
-      machineLabels={sources.map(({ machine }) => ({ id: machine.id, label: machine.name }))}
-      machines={machines}
-      projectsFor={projectsFor}
-      onCreate={async (machineId, projectId, agentId) => {
-        onOpen(await createForRoute(machineId, projectId, agentId))
-        lk.onCreated()
-      }}
+      paired={sources.length > 0}
+      routes={routes}
+      onCreate={createForRoute}
       connecting={!loaded || (loading && records.length === 0) || sources.some(({ state }) => state === "loading")}
       error={lkAttentionError || discoveryError || undefined}
       olderError={!loadable.length ? Object.values(olderSessionErrors).find(Boolean) : undefined}
@@ -2066,7 +2041,7 @@ export function NativeSessionHome({
       loadingOlder={loadingOlderMachines.size > 0}
       onLoadOlder={() => { for (const id of loadable) void loadOlderSessions(id) }}
       onRetryOlder={() => { for (const id of olderMachines) if (olderSessionErrors[id]) void loadOlderSessions(id) }}
-    />{lk.homeComposerSlot ? createPortal(<LkAskComposer routes={lkComposeRoutes({ machines, projectsFor })} onSend={sendFromHome} loading={!loaded} />, lk.homeComposerSlot) : null}</>
+    />
   }
 
   return (

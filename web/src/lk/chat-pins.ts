@@ -1,35 +1,23 @@
 const PINS = "lk-chats.pins.v1"
 
-type PinRow = { key: string } | { agentRef: string }
-export function chatPinKey(row: PinRow): string {
-  return "agentRef" in row ? `company:${row.agentRef}` : row.key
-}
-
-export function partitionPinned<T extends PinRow>(rows: readonly T[], pins: readonly string[]): { pinned: T[]; recent: T[] } {
-  const matches = new Map<string, T>()
+export function partitionPinned<T extends { key: string }>(rows: readonly T[], pins: readonly string[]): { pinned: T[]; recent: T[] } {
   const index = new Set(pins)
-  const recent: T[] = []
-  for (const row of rows) {
-    const key = chatPinKey(row)
-    if (index.has(key)) matches.set(key, row)
-    else recent.push(row)
-  }
   const pinned: T[] = []
-  for (const key of pins) {
-    const row = matches.get(key)
-    if (row) pinned.push(row)
-  }
+  const recent: T[] = []
+  for (const row of rows) (index.has(row.key) ? pinned : recent).push(row)
   return { pinned, recent }
 }
 
-export function splitChatSections<T extends { key: string; status: string; updatedAt: number }, U extends { agentRef: string; updatedAt: number }>(
-  native: readonly T[], company: readonly U[], pins: readonly string[]
-) {
-  const needs: T[] = []
-  const other: (T | U)[] = [...company]
-  for (const row of native) (row.status === "needs" ? needs : other).push(row)
-  other.sort((a, b) => b.updatedAt - a.updatedAt)
-  return { needs, ...partitionPinned(other, pins) }
+export function migratePins<T extends { key: string; accounts: readonly { machineId: string; backend: string; sessionId: string }[] }>(pins: string[], rows: readonly T[]): string[] {
+  const aliases = new Map<string, string>()
+  const saved = new Set(pins)
+  for (const { key, accounts } of rows) {
+    for (const account of accounts) {
+      const old = `${account.machineId}\u0000${account.backend}\u0000${account.sessionId}`
+      if (old !== key && saved.has(old)) aliases.set(old, key)
+    }
+  }
+  return aliases.size ? [...new Set(pins.map((pin) => aliases.get(pin) ?? pin))] : pins
 }
 
 export function togglePin(pins: readonly string[], key: string): string[] {
@@ -39,7 +27,7 @@ export function togglePin(pins: readonly string[], key: string): string[] {
 export function readChatPins(): string[] {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(PINS) || "null")
-    if (Array.isArray(value)) return [...new Set(value.filter((pin): pin is string => typeof pin === "string" && pin.length > 0))]
+    if (Array.isArray(value)) return [...new Set(value.filter((pin): pin is string => typeof pin === "string" && pin.split("\u0000").length === 3))]
   } catch { /* Optional browser storage. */ }
   return []
 }

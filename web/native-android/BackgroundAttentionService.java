@@ -80,7 +80,6 @@ public final class BackgroundAttentionService extends Service {
     private ConnectivityManager.NetworkCallback networkCallback;
     private AttentionNotificationCenter attentionNotifications;
     private SessionOutcomeCenter sessionOutcomes;
-    private CompanyApprovalMonitor companyApprovals;
     private PowerManager.WakeLock wakeLock;
     private final PermissionReplyTracker permissionReplies = new PermissionReplyTracker();
     private volatile boolean shuttingDown;
@@ -115,10 +114,6 @@ public final class BackgroundAttentionService extends Service {
             thread.setDaemon(true);
             return thread;
         });
-        if ("ai.harness.remote.lk".equals(getPackageName())) {
-            companyApprovals = new CompanyApprovalMonitor(this, mainHandler, executor);
-            companyApprovals.start();
-        }
         registerNetworkCallback();
     }
 
@@ -318,7 +313,6 @@ public final class BackgroundAttentionService extends Service {
     private void shutdown() {
         if (shuttingDown) return;
         shuttingDown = true;
-        if (companyApprovals != null) companyApprovals.stop();
         BackgroundAttentionStatus.running = false;
         unregisterNetworkCallback();
         List<MachineRuntime> snapshot;

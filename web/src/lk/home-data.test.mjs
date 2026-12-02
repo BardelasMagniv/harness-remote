@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { homeActivity, recentHomeChats } from './home-data.ts'
-import { actOnCompanyResource, parseCompanyLive, readCompanyLive } from './company-operations.ts'
+import { homeActivity, recentHomeChats, standupTurn } from './home-data.ts'
 
 const message = (id, role, parts = [], extra = {}) => ({ info: { id, role, time: { created: 100 }, ...extra }, parts })
 
@@ -31,25 +30,18 @@ test('shows only the eight latest previously used chats', () => {
   assert.deepEqual(recentHomeChats(all).map(({key})=>key),['11','10','9','8','7','6','5','4'])
 })
 
-test('Company live projection validates resource IDs and retains the actual step, title and start', () => {
-  const run={runId:'run-1',agentId:'eng',agentName:'Engineering',issueKey:'LK-7',issueTitle:'Check deployment',startedAt:'2026-12-01T18:00:00Z',status:'running',summary:'Reading logs',secret:'discard'}
-  const agent={id:'eng',name:'Engineering',status:'running',secret:'discard'}
-  assert.deepEqual(parseCompanyLive({runs:[run,{...run,runId:'../wrong'}],agents:[agent]}),{
-    runs:[{runId:'run-1',agentId:'eng',agentName:'Engineering',issueKey:'LK-7',title:'Check deployment',startedAt:Date.parse(run.startedAt),status:'running',step:'Reading logs'}],
-    agents:[{id:'eng',name:'Engineering',status:'running'}]
+test('standup separates the last completed reply, live tool step and pending request', () => {
+  const transcript = [
+    message('previous', 'assistant', [{type:'text',text:'Too old'}], {time:{created:1, completed:3}}),
+    message('done', 'assistant', [{type:'text',text:'Fixed the deployment.\nDetails'}], {time:{created:5,completed:6}}),
+    message('current', 'user'),
+    message('draft', 'assistant', [{type:'text',text:'Guess'}, {type:'tool',state:{title:'Reading logs'}}]),
+    message('interrupted', 'assistant', [{type:'text',text:'Never finished'}], {time:{created:7,completed:8},interrupted:true})
+  ]
+  assert.deepEqual(standupTurn(transcript, {working:true,attention:true}, 4, 12), {
+    available: true, done: 'Fixed the deployment.', doing: 'Reading logs', blocked: 'Waiting for a question or permission.'
   })
-})
-
-test('only the exact Company mutations carry the action header and report confirmed success', async (t) => {
-  const fetch = t.mock.method(globalThis,'fetch',async()=>Response.json({ok:true}))
-  for (const action of ['approve','reject','cancel']) await actOnCompanyResource('id-1',action)
-  assert.deepEqual(fetch.mock.calls.map((call)=>new URL(call.arguments[0]).pathname),['/lk/approvals/id-1/approve','/lk/approvals/id-1/reject','/lk/runs/id-1/cancel'])
-  assert.ok(fetch.mock.calls.every((call)=>call.arguments[1].headers['X-LK-Action']==='1' && call.arguments[1].redirect==='error' && call.arguments[1].credentials==='omit'))
-  await assert.rejects(actOnCompanyResource('../bad','approve'),/Invalid Company item/)
-  assert.equal(fetch.mock.callCount(),3)
-  fetch.mock.mockImplementation(async()=>Response.json({ok:false}))
-  await assert.rejects(actOnCompanyResource('id-1','approve'),/did not confirm/)
-  fetch.mock.mockImplementation(async()=>new Response('',{status:404}))
-  assert.equal(await readCompanyLive(new AbortController().signal),null)
-  await assert.rejects(actOnCompanyResource('id-1','approve'),/Open it in Company/)
+  assert.deepEqual(standupTurn(undefined, {failed:true}, 4, 12), {
+    available: false, done: undefined, doing: undefined, blocked: 'The latest turn failed.'
+  })
 })

@@ -1,7 +1,8 @@
 # Build LK Chats
 
 LK Chats installs alongside Harness Remote rather than replacing it. It has its own saved
-machines and preferences; pair LK Chats with your bridge separately.
+connections and preferences; pair LK Chats with your bridge separately. See the
+[four-tab quick start](LK_CHATS_GUIDE.md).
 
 ## Android on ax42
 
@@ -9,30 +10,36 @@ One-time setup, as `kfir` (no `sudo`):
 
 ```sh
 export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:$PATH"
-cd ~/code/wt/hr-chat-shell
+cd <LK-source-worktree>
 heavy bash scripts/lk/setup-android.sh
 ```
 
 Setup installs Node 22 and Temurin 21 with mise, accepts the Android SDK licenses, and installs
 the command-line tools, platform-tools, platform 36 and build-tools 36.0.0 under `~/opt/android-sdk`.
 
-Build from the committed source you want to package:
+Build from a clean, dedicated worktree at the release commit:
 
 ```sh
-heavy bash scripts/lk/build-apk.sh ~/code/wt/hr-chat-shell
+heavy bash scripts/lk/build-apk.sh <LK-source-worktree>
 ```
 
-Omit the argument to use `~/code/wt/hr-chat-shell`. The script prints the signed APK path:
+The script prints the signed APK path:
 `~/ux/apk/lk-chats-<gitsha>.apk`. To check it, run:
 
 ```sh
 ~/opt/android-sdk/build-tools/36.0.0/aapt2 dump badging <apk>
 ```
 
-Look for package `ai.harness.remote.lk` and label `LK Chats`. The first successful build creates
+Look for package `ai.harness.remote.lk`, label `LK Chats`, and the release version (3.10.0 for
+the four-tab redesign). The first successful build creates
 `~/.config/lk-chats/lk-chats.jks` and the mode-600 password file
 `~/.config/lk-chats/keystore.env`. Keep a secure backup of **both** files outside Git. Android only
 accepts an update signed by the original key.
+
+For the owner’s ADB configuration build, run `LK_WEBVIEW_DEBUG=1 heavy bash scripts/lk/build-apk.sh <LK-source-worktree>`.
+That enables Chrome WebView inspection only for LK Chats. Use only on a trusted device with
+authorized ADB access: an attached debugger can inspect app data and control the WebView.
+Leave the flag unset on builds not intended for debugging.
 
 The Android build copies the native notification sources from `web/native-android` using
 `web/scripts/sync-native-live-events.mjs`; add new native notification sources to that list.
@@ -54,6 +61,12 @@ Push the source branch `lk-chat-shell` to the fork. In [GitHub Actions][actions]
 `LK-Chats-<version>-win-x64-unsigned.exe`. If Windows shows SmartScreen, confirm this is the
 installer you just downloaded before choosing **More info → Run anyway**. Launch **LK Chats**
 from the Start menu.
+
+For the owner’s PC, run `powershell -File scripts/lk/pc-install-when-idle.ps1 -Installer <downloaded-exe>`.
+It waits for ten minutes without input, then runs `pc-install.ps1`. Run the latter directly
+only if the PC's sessions are idle. The helper upgrades silently, preserves the PC daemon's
+`pc` name, launches with loopback-only browser debugging, and verifies the authenticated
+machine endpoint on port 4097. LK Chats does not check for upstream Harness Remote updates.
 
 To build on another Windows machine with Node 22, use PowerShell from the repository:
 
@@ -81,7 +94,7 @@ The renderer reads pending questions and permissions from the attached bridge on
 the app returns to the foreground. Update both the app and OMP bridge for rich `ask` forms,
 preselected values, and partial answers. Older bridges show plain question cards if they
 support `ask` at all. See the
-[phone steps](LK_CHATS_GUIDE.md#find-a-chat-or-reply) for answering.
+[phone steps](LK_CHATS_GUIDE.md#needs-you) for answering.
 
 OMP 19.3.0 and 19.4.0 send the original form in the `ask` tool call. The separate ACP
 elicitation request supplies plain-text context and the answer schema. LK uses the original
@@ -99,11 +112,11 @@ levels advertised by the harness and applies the selected level with the next me
 daemon must be restarted after its code is updated. Wait for live turns and questions to settle
 first: restarting the daemon interrupts them. Existing saved chats are not migrated.
 
-Home machine health and subscription limits require an updated daemon on each machine. The
-daemon caches readings for ten seconds and returns only aggregate Claude and Codex quotas; no
-account names or credentials are returned. Free disk is measured on the Windows user volume or
-the Linux root filesystem. Company actions require the separate Company gate; on older gates
-the app opens the Company page instead.
+The Dashboard shows PC and Server once each, even when Server has multiple paired daemons.
+Machine statistics and subscription limits require a daemon with telemetry support. It caches
+measurements for ten seconds and returns aggregate Claude and Codex pool availability, not
+per-account usage or credentials. Free disk means the PC user's Windows volume or the Linux
+root filesystem. The native Needs you and Standup panels do not need a separate service.
 
 ## Voice service
 

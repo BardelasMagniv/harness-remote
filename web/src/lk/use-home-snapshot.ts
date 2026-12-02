@@ -1,37 +1,44 @@
-import { useEffect, useRef, useState } from 'react'
-import { api } from '../api'
-import { HOME_REFRESH_MS, homeActivity, type HomeActivity, type HomeChat, type HomeMachine, type HomeStats, type HomeUsage } from './home-data'
-import { readCompanyLive, type CompanyLive } from './company-operations'
+import { useEffect, useRef, useState } from "react"
+import { api } from "../api"
+import { HOME_REFRESH_MS, homeActivity, type HomeActivity, type HomeChat, type HomeMachine, type HomeStats, type HomeUsage } from "./home-data"
+import { LK_MACHINES, type LkMachine } from "./machines"
 
 type Snapshot = {
-  stats: Record<string, HomeStats | null>
+  stats: Partial<Record<LkMachine, HomeStats | null>>
   activity: Record<string, HomeActivity | null>
   usage: HomeUsage | null | undefined
-  company: CompanyLive | null | undefined
 }
 
 /** Dashboard reads do not take the writer. Limit parallel transcript reads on busy machines. */
 export function useHomeSnapshot(machines: HomeMachine[], chats: HomeChat[]) {
   const latest = useRef({ machines, chats })
   latest.current = { machines, chats }
-  const key = JSON.stringify([machines.map(({key, state}) => [key, state]), chats.map(({key, working}) => [key, working])])
-  const [snapshot, setSnapshot] = useState<Snapshot>({ stats: {}, activity: {}, usage: undefined, company: undefined })
+  const key = JSON.stringify([machines.map(({key, state}) => [key, state]), chats.map(({key, connectionKey, working}) => [key, connectionKey, working])])
+  const [snapshot, setSnapshot] = useState<Snapshot>({ stats: {}, activity: {}, usage: undefined })
   useEffect(() => {
-    let active = true, healthBusy = false, activityBusy = false, companyBusy = false
+    let active = true, healthBusy = false, activityBusy = false
     const loadHealth = async () => {
       if (healthBusy) return
       healthBusy = true
-      const { machines } = latest.current
-      const online = machines.filter((machine) => machine.state === 'online')
-      const stats = Promise.all(online.map(async ({ key, config }) => [key, await api.loadHomeStats(config).catch(() => null)] as const))
-      void stats.then((machineValues) => {
-        if (active) setSnapshot((previous) => ({ ...previous, stats: Object.fromEntries(machineValues) }))
+      const online = latest.current.machines.filter(({ state }) => state === "online")
+        .sort((a, b) => Number(b.lane === "main") - Number(a.lane === "main"))
+      const stats = Promise.all(LK_MACHINES.map(async (name) => {
+        for (const { config } of online.filter((connection) => connection.name === name)) {
+          if (!active) break
+          const result = await api.loadHomeStats(config).catch(() => null)
+          if (result) return [name, result] as const
+        }
+        return [name, null] as const
+      })).then((results) => {
+        if (active) setSnapshot((previous) => ({ ...previous, stats: Object.fromEntries(results) }))
       })
-      // The server OMP pools both subscription accounts. Fall back to another reachable daemon
-      // only when it cannot report any limits, instead of adding the same quota twice.
+      // /v1/usage reports pooled subscription capacity, not the limits of a daemon's account.
+      // Do not relabel an identical OMP pool as account 2 or add it to the same provider twice.
       const usage = (async () => {
-        const ordered = [...online].sort((a,b) => Number(b.name.toLowerCase() === 'server') - Number(a.name.toLowerCase() === 'server'))
+        const ordered = online.filter(({ lane }) => lane === "main")
+          .sort((a, b) => Number(b.name === "Server") - Number(a.name === "Server"))
         for (const { config } of ordered) {
+          if (!active) return null
           const result = await api.loadHomeUsage(config).catch(() => null)
           if (result?.available && result.providers) return result
         }
@@ -46,37 +53,31 @@ export function useHomeSnapshot(machines: HomeMachine[], chats: HomeChat[]) {
     const loadActivity = async () => {
       if (activityBusy) return
       activityBusy = true
-      const { chats } = latest.current
-      const activity: Snapshot['activity'] = {}
-      const readable = chats.filter((chat) => chat.target && !chat.disabled)
+      const readable = latest.current.chats.filter((chat) => chat.target && !chat.disabled)
       let index = 0
       const workers = Array.from({ length: Math.min(4, readable.length) }, async () => {
         while (active && index < readable.length) {
           const { key, working, target } = readable[index++]
           if (!target) continue
           const tail = await api.loadMessagePage(target.config, target.sessionID, target.directory, undefined, 24, true, true).catch(() => null)
-          activity[key] = tail && homeActivity(tail.messages, Boolean(working))
+          const activity = tail && homeActivity(tail.messages, Boolean(working))
+          if (active) setSnapshot((previous) => ({ ...previous, activity: { ...previous.activity, [key]: activity } }))
         }
       })
       try {
         await Promise.all(workers)
-        if (active) setSnapshot((previous) => ({ ...previous, activity }))
       } finally { activityBusy = false }
     }
     const load = () => {
       if (!active || document.hidden) return
       void loadHealth()
       void loadActivity()
-      if (companyBusy) return
-      companyBusy = true
-      void readCompanyLive(AbortSignal.timeout(8_000)).catch(() => null).then((company) => {
-        if (active) setSnapshot((previous) => ({ ...previous, company }))
-      }).finally(() => { companyBusy = false })
     }
-    void load()
+    setSnapshot((previous) => ({ ...previous, activity: {} }))
+    load()
     const timer = window.setInterval(load, HOME_REFRESH_MS)
-    document.addEventListener('visibilitychange', load)
-    return () => { active = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', load) }
+    document.addEventListener("visibilitychange", load)
+    return () => { active = false; window.clearInterval(timer); document.removeEventListener("visibilitychange", load) }
   }, [key])
   return snapshot
 }

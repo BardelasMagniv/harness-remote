@@ -10,7 +10,6 @@ import {
 import { Capacitor } from "@capacitor/core"
 import {
   activeSkin,
-  APP_PREFERENCES_CHANGED_EVENT,
   isSkinPreference,
   isThemePreference,
   loadLanguage,
@@ -89,13 +88,13 @@ import "../conversation-control-plane.css"
 import "../machine-manager-health.css"
 import { AboutSection, SkinGalleryModal } from "./about-section"
 import { SKINS } from "../skins"
-import { LkBackIcon, LkChatShell, LkSheet, type LkDetail, type LkTab } from "../lk/chat-shell"
+import { LkBackIcon, LkChatShell, LkSettingsButton, LkSheet, type LkTab } from "../lk/chat-shell"
 import { LkStatus, type LkChatGroup, type LkChatListOptions } from "../lk/chat-list-view"
 import { chatTitle, LK_CHAT_TITLES_CHANGED, loadPromptTitles, UNTITLED_CHAT } from "../lk/chat-list"
-import { chatPinKey, partitionPinned, readChatPins, togglePin, writeChatPins } from "../lk/chat-pins"
-import type { HomeChat } from "../lk/home-data"
-import { LK_BACK_REQUEST, LK_TEXT_SIZE_STORAGE, loadLkTextSize, standupAgent, standupSessionId, type CompanyChat, type LkTextSize, type LkTheme, type StandupSession } from "../lk/unified"
-import { useCompanySummary } from "../lk/use-company-summary"
+import { migratePins, readChatPins, togglePin, writeChatPins } from "../lk/chat-pins"
+import type { HomeChat, HomeRequest } from "../lk/home-data"
+import { LK_MACHINES, lkConnection, lkConnectionLabel, lkLaneTag, lkProviderLabel } from "../lk/machines"
+import { LK_BACK_REQUEST, LK_TEXT_SIZE_STORAGE, loadLkTextSize } from "../lk/unified"
 import { autoReadReplies, loadDictationLanguage, saveAutoReadReplies, saveDictationLanguage } from "../lk/voice-preferences"
 import { VoiceIcon } from "../lk/voice-controls"
 import { prepareOfflineLanguage } from "../lk/voice-device"
@@ -555,17 +554,20 @@ function MachineManager({
             </button>,
             topbarSlot
           ) : null}
-          {visibleMachines.map((machine) => {
+          {(inline ? LK_MACHINES : [null]).map((group) => {
+            const cards = visibleMachines.filter((machine) => !group || lkConnection(machine, health[machine.id]?.snapshot?.machine).machine === group)
+              .map((machine) => {
             const check = health[machine.id]
             const state = check?.state || "checking"
             const snapshot = check?.snapshot
             const error = check?.state === "offline" ? check.error : undefined
             const runtimeOwned = isDesktopLocalMachine(machine)
+            const topology = inline ? lkConnection(machine, snapshot?.machine) : undefined
             return (
               <div className="uw-machine-config-card" data-machine-state={state} data-runtime-owned={runtimeOwned || undefined} key={machine.id}>
                 <div className="uw-machine-config-main">
                   <div className="uw-machine-card-header">
-                    <strong>{runtimeOwned ? snapshot?.machine.name || t("settings.thisComputer") : machine.name}</strong>
+                    <strong>{topology ? lkConnectionLabel(topology) : runtimeOwned ? snapshot?.machine.name || t("settings.thisComputer") : machine.name}</strong>
                     {runtimeOwned ? <small className="uw-machine-runtime-owned">{t("settings.thisComputer")} · {t("machine.managedByApp")}</small> : null}
                     <small className={`uw-machine-connection-state ${state}`} aria-live="polite">
                       <i aria-hidden="true" />
@@ -587,7 +589,7 @@ function MachineManager({
                       {error ? machineConnectionErrorText(error, t) : t("sf.notADaemon")}
                     </small>
                   ) : null}
-                  {snapshot?.agents.length ? <div className="uw-machine-harness-list">{snapshot.agents.map((agent) => <span className="uw-machine-harness" key={agent.id}><i className={agent.state} aria-hidden="true" />{harnessIconUrl(agent.backend) ? <img className="uw-machine-harness-icon" src={harnessIconUrl(agent.backend)} alt="" /> : null}<strong>{agent.label}</strong><small>{machineAgentStateLabel(agent.state, t)}{agent.processID ? ` · PID ${agent.processID}` : ""}</small></span>)}</div> : null}
+                  {snapshot?.agents.length && !inline ? <div className="uw-machine-harness-list">{snapshot.agents.map((agent) => <span className="uw-machine-harness" key={agent.id}><i className={agent.state} aria-hidden="true" />{harnessIconUrl(agent.backend) ? <img className="uw-machine-harness-icon" src={harnessIconUrl(agent.backend)} alt="" /> : null}<strong>{agent.label}</strong><small>{machineAgentStateLabel(agent.state, t)}{agent.processID ? ` · PID ${agent.processID}` : ""}</small></span>)}</div> : null}
                   <MachineFolderSummary folders={machineFolders[machine.id]} />
                 </div>
                 <div className="uw-machine-config-actions">
@@ -599,7 +601,7 @@ function MachineManager({
                     </>
                   ) : (
                     <>
-                      {state === "offline" ? <button type="button" className="uw-manager-button" data-machine-retry onClick={() => probeMachine(machine)}>{t("sf.retry")}</button> : null}
+                      {inline || state === "offline" ? <button type="button" className="uw-manager-button" disabled={state === "checking"} data-machine-retry onClick={() => probeMachine(machine)}>{inline ? t("sf.testConnection") : t("sf.retry")}</button> : null}
                       <button type="button" className="uw-manager-button" data-machine-pair-phone onClick={() => setPairingMachineID(machine.id)} title={t("pair.action")}><PhoneIcon size={15} className="uw-button-icon" /><span className="uw-button-text">{t("pair.action")}</span></button>
                       <button type="button" className="uw-manager-button" data-machine-edit onClick={() => { setCompletionMachineName(null); setEditingMachine(machine); setEditingID(machine.id) }} title={t("sf.edit")}><PencilIcon size={15} className="uw-button-icon" /><span className="uw-button-text">{t("sf.edit")}</span></button>
                       {!runtimeOwned ? (
@@ -612,6 +614,11 @@ function MachineManager({
                 </div>
               </div>
             )
+            })
+            return group ? <section className="lk-machine-group" aria-label={group} key={group}>
+              <h3>{group}</h3>
+              {cards.length ? cards : <p className="lk-ops-hint">No connection saved.</p>}
+            </section> : cards
           })}
           </div>
           {draft ? <MachineEditor key={draft.id} machine={draft} onCancel={() => setEditingID(null)} onSave={save} onBusyChange={setEditorBusy} onFoldersSaved={(machine, folders) => {
@@ -620,7 +627,7 @@ function MachineManager({
           }} /> : null}
         </div>
         <footer className="uw-machine-manager-footer" hidden={Boolean(draft)}>
-          <span>{t("sf.managerFooter", { machines: machines.length, agents: availableCount })}</span>
+          <span>{inline ? `${machines.length} saved connection${machines.length === 1 ? "" : "s"}` : t("sf.managerFooter", { machines: machines.length, agents: availableCount })}</span>
           {machines.length > 0 ? (
             <div className="uw-machine-manager-footer-actions">
               {onScanPairing ? (
@@ -628,7 +635,7 @@ function MachineManager({
                   {pairingBusy ? t("sf.openingScanner") : t("sf.scanAnotherMachine")}
                 </button>
               ) : null}
-              <button type="button" className="uw-manager-button primary" onClick={() => { setCompletionMachineName(null); setEditingID("new") }}>+ {t("sf.addMachineAction")}</button>
+              <button type="button" className="uw-manager-button primary" onClick={() => { setCompletionMachineName(null); setEditingID("new") }}>+ {inline ? "Add connection" : t("sf.addMachineAction")}</button>
             </div>
           ) : null}
         </footer>
@@ -712,11 +719,11 @@ function MobileSettingsPage({ onClose, onOpenPlugins, lk }: {
     void desktopNetworkSettings().then((state) => {
       if (!cancelled && state) setNetwork({ lanPairing: state.lanPairing })
     }).catch(() => {})
-    void desktopUpdateStatus().then((state) => {
+    if (!lk) void desktopUpdateStatus().then((state) => {
       if (!cancelled && state) setUpdate(state)
     }).catch(() => {})
     return () => { cancelled = true }
-  }, [])
+  }, [Boolean(lk)])
 
   async function refreshUpdate() {
     setUpdateBusy(true)
@@ -1039,40 +1046,15 @@ function NativeSessionsWorkspace({
   const [liveMachines, setLiveMachines] = useState<Record<string, boolean>>({})
   const [reconnectingStreams, setReconnectingStreams] = useState<Record<string, boolean>>({})
   const [selected, setSelected] = useState<NativeSessionSurfaceTarget | null>(null)
-  const [lkTab, setLkTab] = useState<LkTab>("chats")
-  const [lkTeamFocus, setLkTeamFocus] = useState<StandupSession | null>(null)
-  const [lkTeamRequest, setLkTeamRequest] = useState<StandupSession | null>(null)
-  const [lkAgentChat, setLkAgentChat] = useState<{ section: string; title: string; key: string } | null>(null)
+  const [lkTab, setLkTab] = useState<LkTab>("sessions")
   const [lkPins, setLkPins] = useState(() => lkShell ? readChatPins() : [])
-  const [lkHomeComposerSlot, setLkHomeComposerSlot] = useState<HTMLDivElement | null>(null)
   const toggleLkPin = useCallback((key: string) => setLkPins((pins) => togglePin(pins, key)), [])
   useEffect(() => { if (lkShell) writeChatPins(lkPins) }, [lkShell, lkPins])
-  const [lkTheme, setLkTheme] = useState<LkTheme>(() => loadThemePreference() === "light" ? "light" : "dark")
-  const [lkTextSize, setLkTextSize] = useState<LkTextSize>(loadLkTextSize)
-  const { summary, state: summaryState } = useCompanySummary(lkShell, lkTab === "home" && !settings)
-  const workingCompanyRefs = useMemo(() => new Set(summary?.agents.filter(({ status }) => status === "running").map(({ chatRef }) => chatRef)), [summary])
-  const companyChats = useMemo<CompanyChat[]>(() => {
-    if (!summary) return []
-    const listed = new Map(summary.chats.map((chat) => [chat.agentRef, chat]))
-    for (const agent of summary.agents) {
-      if (!listed.has(agent.chatRef)) listed.set(agent.chatRef, {
-        agentRef: agent.chatRef, agentName: agent.name, title: agent.name, updatedAt: agent.lastActiveAt, unread: false
-      })
-    }
-    return [...listed.values()]
-  }, [summary])
-  useEffect(() => {
-    if (!lkShell) return
-    const update = () => {
-      setLkTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark")
-      const size = document.documentElement.dataset.lkTextSize
-      setLkTextSize(size === "s" || size === "l" ? size : "m")
-    }
-    window.addEventListener(APP_PREFERENCES_CHANGED_EVENT, update)
-    return () => window.removeEventListener(APP_PREFERENCES_CHANGED_EVENT, update)
-  }, [lkShell])
-  const [lkTeamError, setLkTeamError] = useState("")
+  const [lkAttentionError, setLkAttentionError] = useState<string>()
   const [lkGroups, setLkGroups] = useState<LkChatGroup[]>([])
+  useEffect(() => {
+    if (lkShell && lkGroups.length) setLkPins((pins) => pins.length ? migratePins(pins, lkGroups) : pins)
+  }, [lkShell, lkGroups])
   const [lkPromptTitles, setLkPromptTitles] = useState(() => lkShell ? loadPromptTitles() : new Map<string, string>())
   useEffect(() => {
     if (!lkShell) return
@@ -1084,7 +1066,6 @@ function NativeSessionsWorkspace({
   const [lkAutoRead, setLkAutoRead] = useState(false)
   const [lkLiveKey, setLkLiveKey] = useState<string | null>(null)
   const closeLkLive = useCallback(() => setLkLiveKey(null), [])
-  const [lkDetail, setLkDetail] = useState<LkDetail | null>(null)
   const [lkDelete, setLkDelete] = useState(false)
   const [lkRenameRequest, setLkRenameRequest] = useState(0)
   const [lkModelRequest, setLkModelRequest] = useState(0)
@@ -1519,12 +1500,8 @@ function NativeSessionsWorkspace({
       setLkAutoRead(autoReadReplies(target.key))
       setLkLiveKey(null)
       onCloseSettings?.()
-      setLkTab("chats")
-      setLkAgentChat(null)
-      setLkTeamRequest(null)
-      setLkTeamError("")
+      setLkTab("sessions")
       setLkMenu(false)
-      setLkDetail(null)
       setLkDelete(false)
       setLkRenameRequest(0)
       setLkModelRequest(0)
@@ -1532,27 +1509,19 @@ function NativeSessionsWorkspace({
     }
   }, [lkShell, onCloseSettings])
   const focusLkComposer = useCallback(() => setLkFocusComposer(true), [])
-  const openCompanyChat = useCallback((agentRef: string) => {
-    const companyChat = companyChats.find((chat) => chat.agentRef === agentRef)
-    if (!companyChat) return
-    onCloseSettings?.()
-    setLkTab("chats")
-    setMobileDetailOpen(false)
-    setLkTeamRequest(null)
-    const key = chatPinKey(companyChat)
-    setLkAgentChat({ section: `chats/${companyChat.agentRef}`, title: companyChat.agentName, key })
-  }, [companyChats, onCloseSettings])
+  const lkAttentionVisible = lkTab === "needs" && !settings
+  const lkDashboardVisible = lkTab === "dashboard" && !settings
   const lkList = useMemo<LkChatListOptions | undefined>(() => lkShell ? {
-    onSettings: () => { setLkTab("home"); onManageSettings() },
+    onSettings: onManageSettings,
     onRefresh: requestRefresh,
     onGroups: setLkGroups,
-    onTeamError: setLkTeamError,
-    teamRequest: lkTeamRequest,
+    attentionVisible: lkAttentionVisible,
+    dashboardVisible: lkDashboardVisible,
+    onAttentionError: setLkAttentionError,
     onCreated: focusLkComposer,
     promptTitles: lkPromptTitles,
-    companyChats, workingCompanyRefs, onOpenCompanyChat: openCompanyChat,
-    pins: lkPins, onTogglePin: toggleLkPin, homeComposerSlot: lkHomeComposerSlot
-  } : undefined, [lkShell, lkTeamRequest, onManageSettings, requestRefresh, focusLkComposer, lkPromptTitles, companyChats, workingCompanyRefs, openCompanyChat, lkPins, toggleLkPin, lkHomeComposerSlot])
+    pins: lkPins, onTogglePin: toggleLkPin
+  } : undefined, [lkShell, lkAttentionVisible, lkDashboardVisible, onManageSettings, requestRefresh, focusLkComposer, lkPromptTitles, lkPins, toggleLkPin])
 
   const markSessionDeleting = useCallback((key: string) => {
     setDeletingSessionKeys((current) => {
@@ -1690,7 +1659,7 @@ function NativeSessionsWorkspace({
     </section>
   ) : null
 
-  const chatOnScreen = mobileDetailOpen && lkTab === "chats"
+  const chatOnScreen = mobileDetailOpen && lkTab === "sessions"
   const liveOnScreen = chatOnScreen && !settings && !selectedReadOnly && selected?.key === lkLiveKey
   useLayoutEffect(() => {
     if (lkLiveKey !== null && !liveOnScreen) closeLkLive()
@@ -1727,25 +1696,10 @@ function NativeSessionsWorkspace({
       onSessionRefresh={() => setListRevision((value) => value + 1)}
       onStateChange={setSelectedState}
       lk={lkShell ? {
-        detail: lkDetail,
-        onCloseDetail: () => setLkDetail(null),
         modelRequest: lkModelRequest,
         focusComposer: lkFocusComposer,
         autoRead: lkAutoRead,
         live: liveOnScreen ? { title: selected.title, close: closeLkLive } : undefined,
-        linkedHistory: <>
-          {linkedHistory}
-          <dl className="lk-session-facts">
-            <div><dt>Chat ID</dt><dd><code>{selected.sessionID}</code></dd></div>
-            <div><dt>Project folder</dt><dd>{selected.directory || "Unknown"}</dd></div>
-            <div><dt>Agent</dt><dd>{[selected.agentLabel, selected.nativeAgent].filter(Boolean).join(" · ")}</dd></div>
-            <div><dt>Started in</dt><dd>{selected.external ? selected.agentLabel : "LK Chats"}</dd></div>
-            {selectedPolicyLabel ? <div><dt>Rules</dt><dd>{selectedPolicyLabel}</dd></div> : null}
-            {selectedTokenCount ? <div><dt>Tokens</dt><dd>{compactNumber(selectedTokenCount)}</dd></div> : null}
-            {selectedHasChanges ? <div><dt>Changes</dt><dd>+{selected.summary?.additions || 0} / −{selected.summary?.deletions || 0} · {selected.summary?.files || 0} files</dd></div> : null}
-            {Number(selected.cost) > 0 ? <div><dt>Reported cost</dt><dd>${Number(selected.cost).toFixed(2)}</dd></div> : null}
-          </dl>
-        </>
       } : undefined}
     />
   ) : null
@@ -1753,27 +1707,41 @@ function NativeSessionsWorkspace({
   if (lkShell) {
     const group = lkGroups.find((chat) => chat.accounts.some((account) => account.routeKey === selected?.key))
     const account = group?.accounts.find((account) => account.routeKey === selected?.key)
-    const alternates = group?.accounts.filter((item) => item.routeKey !== selected?.key && !item.disabled) ?? []
-    const canArchiveAlternates = alternates.some((alternate) => alternate.archive)
-    const working = selectedState ? selectedState === "working" : account?.status === "working"
+    const working = selectedState ? selectedState === "working" : account?.working
     const learnedTitle = selected ? lkPromptTitles.get(selected.key) ?? (group?.title === UNTITLED_CHAT ? undefined : group?.title) : undefined
     const target = selected ? { ...selected, title: chatTitle(selected.title, learnedTitle),
       renameSupported: selected.renameSupported && !selectedReadOnly } : null
-    const waitingGroups = lkGroups.filter((chat) => !chat.neverUsed && chat.status === "needs")
-    const homeLink = (item: LkChatGroup | CompanyChat): HomeChat => "agentRef" in item
-      ? { key: chatPinKey(item), title: item.title || item.agentName, subtitle: `Company · ${item.agentName}`, updatedAt: item.updatedAt, open: () => openCompanyChat(item.agentRef), disabled: summaryState === "offline" }
-      : {
-        key: item.key, title: item.title, subtitle: [item.project, item.machine].filter(Boolean).join(" · "), updatedAt: item.updatedAt,
-        disabled: item.disabled || runtimes.find(({ machine }) => machine.id === item.machineId)?.state !== "online",
-        target: item.target, working: item.status === "working", failed: item.status === "failed",
-        attention: item.accounts.flatMap((route) => route.attention ?? []), open: () => item.open(item.title)
+    const topology = selectedMachine ? lkConnection(selectedMachine, selectedRuntime?.snapshot?.machine) : undefined
+    const selectedProjectLabel = account?.project || selectedProject
+    const selectedMachineLabel = account?.machine || topology?.machine
+    const selectedTag = account?.tag ?? (topology && lkLaneTag(topology.lane))
+    const selectedProvider = account?.agent || (target && lkProviderLabel(target.backend, target.agentLabel, topology?.lane ?? "main"))
+    const healthByConnection = new Map(runtimes.map(({ machine, state }) => [machine.id, state]))
+    const context = (item: { project: string; machine: string; backend: string; agent: string }) =>
+      [item.project, item.machine, item.backend !== "omp" ? item.agent : ""].filter(Boolean).join(" · ")
+    const requests: HomeRequest[] = []
+    const chats: HomeChat[] = []
+    for (const item of lkGroups) {
+      const running = item.accounts.find((candidate) => candidate.working && healthByConnection.get(candidate.machineId) === "online")
+      const route = running ?? item.accounts.find((candidate) => candidate.target && healthByConnection.get(candidate.machineId) === "online") ?? item
+      const attention = item.accounts.some((candidate) => Boolean(candidate.attention?.length))
+      if (!item.neverUsed) chats.push({
+        key: item.key, connectionKey: route.machineId, title: item.title, subtitle: context(route), tag: route.tag,
+        updatedAt: item.updatedAt, disabled: route.disabled || healthByConnection.get(route.machineId) !== "online",
+        target: route.target, working: Boolean(running), failed: item.status === "failed", attention, open: () => route.open(item.title)
+      })
+      for (const candidate of item.accounts) for (const request of candidate.attention ?? []) {
+        requests.push({
+          ...request, key: `${candidate.routeKey}\u0000${request.key}`, sessionTitle: item.title, subtitle: context(candidate), tag: candidate.tag,
+          disabled: candidate.disabled || healthByConnection.get(candidate.machineId) !== "online",
+          open: candidate.openAttention ?? (() => candidate.open(item.title)),
+        })
       }
-    const pinnedRows = partitionPinned([...lkGroups, ...companyChats], lkPins).pinned
-    function backToChats() {
+    }
+    function backToSessions() {
       closeLkLive()
       setMobileDetailOpen(false)
       setLkMenu(false)
-      setLkDetail(null)
       setLkFocusComposer(false)
     }
     return <LkChatShell
@@ -1783,46 +1751,32 @@ function NativeSessionsWorkspace({
         closeLkLive()
         onCloseSettings?.()
         setLkTab(tab)
-        setLkTeamFocus(null)
-        setLkAgentChat(null)
-        if (tab === "chats") backToChats()
+        if (tab === "sessions") backToSessions()
       }}
       chatOpen={chatOnScreen}
-      pins={lkPins}
-      onTogglePin={toggleLkPin}
       home={{
         loading: startupPhase !== "ready",
-        machines: runtimes.map(({ machine, snapshot, state }) => ({ key: machine.id, name: snapshot?.machine.name || machine.name, config: machine.config, state })),
-        pinned: pinnedRows.map(homeLink),
-        chats: [...lkGroups.filter((item) => !item.neverUsed), ...companyChats].map(homeLink),
-        setComposerSlot: setLkHomeComposerSlot
+        machines: runtimes.flatMap(({ machine, snapshot, state }) => {
+          const { machine: name, lane } = lkConnection(machine, snapshot?.machine)
+          return lane === "retired" ? [] : [{ key: machine.id, name, lane, config: machine.config, state }]
+        }),
+        chats,
+        requests,
+        attentionError: lkAttentionError,
       }}
-      waiting={waitingGroups.map((group) => ({
-        key: group.key, title: group.title, open: () => group.open(group.title)
-      }))}
-      teamFocus={lkTeamFocus}
-      summary={summary}
-      summaryState={summaryState}
-      companyChat={lkAgentChat}
-      onOpenAgent={openCompanyChat}
-      onCloseAgent={() => setLkAgentChat(null)}
-      theme={lkTheme}
-      textSize={lkTextSize}
       onOpenSettings={onManageSettings}
-      onTeamOpenChat={(session) => {
-        backToChats()
-        setLkAgentChat(null)
-        setLkTeamError("")
-        setLkTeamRequest(session)
-        setLkTab("chats")
-      }}
-      list={<>{lkTeamError ? <p className="lk-inline-error" role="alert">{lkTeamError}</p> : null}{sessionHome}</>}
+      list={sessionHome}
       chat={target ? <>
         <header className="lk-chat-header">
-          <button className="lk-icon" type="button" data-lk-back onClick={backToChats} aria-label="Back to chats"><LkBackIcon /></button>
+          <button className="lk-icon" type="button" data-lk-back onClick={backToSessions} aria-label="Back to sessions"><LkBackIcon /></button>
           <div className="lk-chat-heading">
             <NativeSessionTitle key={target.key} target={target} onRenamed={handleSessionRenamed} renameRequest={lkRenameRequest} />
-            <small title={target.directory}>{[account?.project || selectedProject, account?.machine || selectedMachine?.name, target.backend === "omp" ? "" : target.agentLabel].filter(Boolean).join(" · ")}</small>
+            <small title={target.directory} className="lk-session-meta">
+              {selectedProjectLabel ? <><bdi className="lk-meta-project">{selectedProjectLabel}</bdi><span aria-hidden="true">·</span></> : null}
+              {selectedMachineLabel ? <span>{selectedMachineLabel}</span> : null}
+              {selectedTag ? <span className="lk-lane-tag">{selectedTag}</span> : null}
+              {target.backend !== "omp" && selectedProvider ? <span className="lk-meta-provider">· {selectedProvider}</span> : null}
+            </small>
           </div>
           {working ? <LkStatus status="working" /> : null}
           {target.backend === "omp" ? <button className="lk-icon" type="button" aria-label="Start Live voice" title="Start Live voice"
@@ -1830,38 +1784,22 @@ function NativeSessionsWorkspace({
           <button className="lk-icon lk-more" type="button" aria-label="Chat actions" aria-haspopup="dialog" aria-expanded={lkMenu} onClick={() => setLkMenu(true)}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="12" cy="19" r="1.7" /></svg>
           </button>
+          <LkSettingsButton onClick={onManageSettings} mobile />
         </header>
         <NativeSessionActions target={target} deleteOpen={lkDelete} onDismissDelete={() => setLkDelete(false)}
-          onDeleteStarted={handleSessionDeleteStarted} onDeleteFailed={handleSessionDeleteFailed} onDeleted={handleSessionDeleted}
-          archiveOtherAccounts={canArchiveAlternates ? async () => {
-            for (const alternate of alternates) {
-              if (!alternate.archive) continue
-              await alternate.archive()
-              handleSessionDeleted(alternate.routeKey)
-            }
-          } : undefined} />
+          onDeleteStarted={handleSessionDeleteStarted} onDeleteFailed={handleSessionDeleteFailed} onDeleted={handleSessionDeleted} />
         <div className="lk-chat-conversation">{observer}</div>
         {lkMenu ? <LkSheet title="Chat actions" kind="menu" onClose={() => setLkMenu(false)}>
           <div className="lk-chat-actions">
-            {group ? <button type="button" onClick={() => { toggleLkPin(group.key); setLkMenu(false) }}>{lkPins.includes(group.key) ? "Unpin" : "Pin"}</button> : null}
             {target.renameSupported ? <button type="button" onClick={() => { setLkMenu(false); setLkRenameRequest((value) => value + 1) }}>Rename</button> : null}
             <button type="button" disabled={selectedReadOnly} onClick={() => { setLkMenu(false); setLkModelRequest((value) => value + 1) }}>Model &amp; mode</button>
-            <button type="button" onClick={() => { setLkMenu(false); setLkDetail("continue") }}>Continue on another machine</button>
-            <button type="button" onClick={() => { setLkMenu(false); setLkDetail("lineage") }}>Handoff &amp; lineage details</button>
-            <button type="button" onClick={() => { setLkMenu(false); setLkDetail("outcome") }}>Outcome</button>
+            {group ? <button type="button" onClick={() => { toggleLkPin(group.key); setLkMenu(false) }}>{lkPins.includes(group.key) ? "Unpin" : "Pin"}</button> : null}
             {target.backend === "omp" ? <button type="button" aria-pressed={lkAutoRead} onClick={() => {
               const enabled = !lkAutoRead
               saveAutoReadReplies(target.key, enabled)
               setLkAutoRead(enabled)
             }}>Auto-read replies <small>{lkAutoRead ? "On" : "Off"}</small></button> : null}
-            {standupAgent(target.backend) && standupSessionId(target.sessionID) ? <button type="button" onClick={() => {
-              backToChats()
-              if (standupAgent(target.backend)) setLkTeamFocus({ sessionId: target.sessionID, agent: target.backend })
-              setLkTab("team")
-            }}>Open in Team</button> : null}
-            {alternates.map((alternate) => <button type="button" key={alternate.routeKey} onClick={() => alternate.open(target.title)}>Open via other account <small>{alternate.machine}</small></button>)}
-            <button type="button" onClick={() => { setLkMenu(false); onOpenPlugins(selectedMachine?.id) }}>Plugins</button>
-            {target.deleteSupported ? <button className="danger" type="button" onClick={() => { setLkMenu(false); setLkDelete(true) }}>{target.transport === "acp" ? "Archive" : "Delete"}</button> : null}
+            {target.deleteSupported ? <button className="danger" type="button" onClick={() => { setLkMenu(false); setLkDelete(true) }}>Delete</button> : null}
           </div>
         </LkSheet> : null}
       </> : null}

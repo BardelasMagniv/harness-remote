@@ -36,7 +36,6 @@ const isMac = process.platform === "darwin"
 const rendererEntry = join(__dirname, "../../dist/index.html")
 const lkScheme = "lkchats"
 const rendererUrl = desktopIdentity ? `${lkScheme}://app/index.html` : pathToFileURL(rendererEntry).toString()
-const lkFrameOrigins = new Set(["https://ax42.tail833b45.ts.net:8443", "https://ax42.tail833b45.ts.net:8445"])
 if (desktopIdentity) protocol.registerSchemesAsPrivileged([{
   scheme: lkScheme, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true }
 }])
@@ -95,6 +94,7 @@ let quitting = false
 let updateCheck: Promise<UpdateStatus> | undefined
 
 function latestUpdate(force = false): Promise<UpdateStatus> {
+  if (desktopIdentity) return Promise.resolve({ status: "current", currentVersion: app.getVersion() })
   if (force || !updateCheck) updateCheck = checkForUpdate(app.getVersion())
   return updateCheck
 }
@@ -356,10 +356,7 @@ function createWindow(): BrowserWindow {
     }
   })
   if (desktopIdentity) contents.on("will-frame-navigate", (event) => {
-    if (event.isMainFrame) return
-    try {
-      if (event.url === "about:blank" || lkFrameOrigins.has(new URL(event.url).origin)) return
-    } catch { /* Invalid URL must never stay in a privileged renderer. */ }
+    if (event.isMainFrame || event.url === "about:blank") return
     event.preventDefault()
     openExternalLink(event.url)
   })
@@ -649,7 +646,7 @@ async function start(): Promise<void> {
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
   mainWindow = createWindow()
   createTray()
-  if (app.isPackaged) {
+  if (app.isPackaged && !desktopIdentity) {
     void latestUpdate().then((update) => {
       if (update.status !== "available" || !Notification.isSupported()) return
       const t = desktopTranslator(app.getLocale())

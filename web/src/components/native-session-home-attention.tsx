@@ -447,7 +447,7 @@ export function NativeSessionHome(props: Props) {
     void openAttentionSession(target, activation.sessionID)
   }), [findSessionTarget, openAttentionSession])
 
-  const lkHomeVisible = Boolean(props.lk?.homeComposerSlot)
+  const lkAttentionVisible = Boolean(props.lk?.attentionVisible)
   useEffect(() => {
     const generation = ++generationRef.current
     const activeKeys = new Set(attentionTargets.map((target) => target.key))
@@ -466,7 +466,7 @@ export function NativeSessionHome(props: Props) {
     })
     const interval = window.setInterval(() => {
       if (document.visibilityState === "visible") refreshAll()
-    }, lkHomeVisible ? HOME_REFRESH_MS : ATTENTION_FALLBACK_MS)
+    }, lkAttentionVisible ? HOME_REFRESH_MS : ATTENTION_FALLBACK_MS)
     const onVisible = () => {
       if (document.visibilityState === "visible") refreshAll()
     }
@@ -480,7 +480,7 @@ export function NativeSessionHome(props: Props) {
       document.removeEventListener("visibilitychange", onVisible)
       window.removeEventListener("pageshow", onPageShow)
     }
-  }, [refreshAttentionTarget, targetSignature, lkHomeVisible])
+  }, [refreshAttentionTarget, targetSignature, lkAttentionVisible])
 
   const inbox = useMemo<InboxEntry[]>(() => Object.values(scopes)
     .flatMap((scope) => scope.index.items.map((item) => ({
@@ -544,6 +544,8 @@ export function NativeSessionHome(props: Props) {
           {openError ? <div className="hr-native-attention-error" role="alert">{openError}</div> : null}
         </section>
   ) : null
+  const onAttentionError = props.lk?.onAttentionError
+  useEffect(() => onAttentionError?.(openError || undefined), [onAttentionError, openError])
   const lkPendingRows = useMemo<LkPendingRow[] | undefined>(() => props.lk ? inbox.map(({ target, item }) => {
     const routeKey = sessionKey(target, item.sessionID)
     const known = knownTargets[routeKey]
@@ -552,7 +554,6 @@ export function NativeSessionHome(props: Props) {
       routeKey,
       sessionId: item.sessionID,
       backend: nativeSessionConfig(target.baseConfig, target.agent).backend,
-      machine: target.machineName,
       machineId,
       project: known?.directory.split(/[\\/]/).filter(Boolean).pop() || "",
       agent: target.agent.label,

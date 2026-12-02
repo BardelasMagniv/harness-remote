@@ -60,8 +60,9 @@ import "./plugin-center.css"
 // purpose: it settles rules for these elements that are spread over the stylesheets above.
 import "./session-toolbar.css"
 import "./lk/lk-chats.css"
-import "./lk/paperclip-theme.css"
+import "./lk/lk-theme.css"
 import { loadLkTextSize } from "./lk/unified"
+import { lkConnection } from "./lk/machines"
 
 const LK_SHELL = import.meta.env.VITE_LK_SHELL === "1"
 if (LK_SHELL) {
@@ -99,7 +100,10 @@ function localRuntimeMachine(state: DesktopLocalRuntimeState | null): WorkspaceM
 function HarnessRemoteBoundary() {
   const t = useTranslator()
   const [revision, setRevision] = useState(0)
-  const persistedMachines = useMemo(loadWorkspaceMachines, [revision])
+  const persistedMachines = useMemo(() => {
+    const stored = loadWorkspaceMachines()
+    return LK_SHELL ? stored.filter((machine) => lkConnection(machine).lane !== "retired") : stored
+  }, [revision])
   const [localRuntime, setLocalRuntime] = useState<DesktopLocalRuntimeState | null>(null)
   const machines = useMemo(() => {
     const local = localRuntimeMachine(localRuntime)

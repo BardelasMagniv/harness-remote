@@ -1,14 +1,16 @@
 import type { NativeSessionSurfaceTarget } from '../native-session-discovery'
 import type { MessageEnvelope, ServerConfig } from '../types'
+import type { LkLane, LkMachine } from './machines'
 
 export const HOME_REFRESH_MS = 10_000
 
-export type HomeMachine = { key: string; name: string; config: ServerConfig; state: 'loading' | 'online' | 'offline' }
+export type HomeMachine = { key: string; name: LkMachine; lane: LkLane; config: ServerConfig; state: 'loading' | 'online' | 'offline' }
 export type HomeAttention = { key: string; kind: 'question' | 'permission'; title: string; detail: string; decide?: (reply: 'once' | 'reject') => Promise<void> }
+export type HomeRequest = HomeAttention & { sessionTitle: string; subtitle: string; tag?: string; open: () => void; disabled?: boolean }
 export type HomeOutcome = 'finished' | 'stopped' | 'error'
 export type HomeChat = {
-  key: string; title: string; subtitle: string; updatedAt: number; open: () => void; disabled?: boolean
-  target?: NativeSessionSurfaceTarget; working?: boolean; failed?: boolean; attention?: readonly HomeAttention[]
+  key: string; connectionKey: string; title: string; subtitle: string; tag?: string; updatedAt: number; open: () => void; disabled?: boolean
+  target?: NativeSessionSurfaceTarget; working?: boolean; failed?: boolean; attention?: boolean
 }
 export type HomeActivity = { step?: string; startedAt?: number; operationToken?: string; outcome?: HomeOutcome }
 export type HomeStats = { cpuPct: number; memUsedGb: number; memTotalGb: number; diskFreeGb: number | null }
@@ -44,4 +46,24 @@ export function homeActivity(messages: readonly MessageEnvelope[], working: bool
 
 export function recentHomeChats(chats: readonly HomeChat[], limit = 8): HomeChat[] {
   return chats.filter((chat) => chat.updatedAt > 0).sort((a,b) => b.updatedAt - a.updatedAt || a.key.localeCompare(b.key)).slice(0,limit)
+}
+
+export type StandupTurn = { available: boolean; done?: string; doing?: string; blocked?: string }
+
+export function standupTurn(messages: readonly MessageEnvelope[] | undefined, chat: Pick<HomeChat, 'attention' | 'working' | 'failed'>, since: number, until: number): StandupTurn {
+  let done: string | undefined
+  if (messages) for (let i = messages.length - 1; i >= 0 && !done; i--) {
+    const { info, parts } = messages[i]
+    const completed = info.time.completed ?? 0
+    if (info.role !== 'assistant' || info.error || info.interrupted || completed <= since || completed > until) continue
+    for (let j = parts.length - 1; j >= 0 && !done; j--) {
+      if (parts[j].type === 'text') done = summary(parts[j].text)
+    }
+  }
+  return {
+    available: Boolean(messages),
+    done,
+    doing: chat.working ? (messages && homeActivity(messages, true).step) || 'An agent turn is running.' : undefined,
+    blocked: chat.attention ? 'Waiting for a question or permission.' : chat.failed ? 'The latest turn failed.' : undefined,
+  }
 }

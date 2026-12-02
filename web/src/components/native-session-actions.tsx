@@ -24,18 +24,16 @@ type Props = {
   /** Supplied by a shell with its own action menu; otherwise use the existing icon trigger. */
   deleteOpen?: boolean
   onDismissDelete?: () => void
-  archiveOtherAccounts?: () => Promise<void>
 }
 
-export function NativeSessionActions({ target, onDeleteStarted, onDeleteFailed, onDeleted, deleteOpen, onDismissDelete, archiveOtherAccounts }: Props) {
+export function NativeSessionActions({ target, onDeleteStarted, onDeleteFailed, onDeleted, deleteOpen, onDismissDelete }: Props) {
   const t = useTranslator()
   const [mode, setMode] = useState<"delete" | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const deleteRef = useRef<HTMLDivElement>(null)
   const showing = deleteOpen ?? mode === "delete"
-  const archiving = deleteOpen !== undefined && target.transport === "acp"
-  const action = archiving ? "Archive chat" : t("sf.deleteSession")
+  const action = t("sf.deleteSession")
 
   // Switching Session must never leave a primed deletion pointing at the Session the user just
   // navigated to.
@@ -68,7 +66,6 @@ export function NativeSessionActions({ target, onDeleteStarted, onDeleteFailed, 
     setError(null)
     onDeleteStarted?.(target.key)
     try {
-      if (archiving) await archiveOtherAccounts?.()
       await api.deleteSession(target.config, target.sessionID, target.directory)
       setMode(null)
       onDismissDelete?.()
@@ -103,10 +100,8 @@ export function NativeSessionActions({ target, onDeleteStarted, onDeleteFailed, 
         <div className="hr-session-action-panel" role="dialog" aria-modal="true" aria-label={action} ref={deleteRef}>
           <div className="hr-session-action-heading">
             <div>
-              <strong>{archiving ? `Archive “${target.title}”?` : t("sf.deleteSessionTitle", { title: target.title })}</strong>
-              <small>{archiving
-                ? `This hides the chat ${archiveOtherAccounts ? "on both accounts" : "on this machine"} and may stop an active turn. Native history is kept.`
-                : t(target.transport === "acp" ? "sf.hideSessionSubtitle" : "sf.deleteSubtitle", { agent: target.agentLabel })}</small>
+              <strong>{t("sf.deleteSessionTitle", { title: target.title })}</strong>
+              <small>{t(target.transport === "acp" ? "sf.hideSessionSubtitle" : "sf.deleteSubtitle", { agent: target.agentLabel })}</small>
             </div>
             <button type="button" className="tdw-icon-button" data-dismiss="session-actions" onClick={close} disabled={busy} aria-label={t("sf.closeDelete")}>×</button>
           </div>
@@ -115,7 +110,7 @@ export function NativeSessionActions({ target, onDeleteStarted, onDeleteFailed, 
             <button type="button" className="tdw-button secondary" data-autofocus onClick={close} disabled={busy}>{t("sf.keepSession")}</button>
             <button type="button" className="tdw-button danger" onClick={() => void deleteSession()} disabled={busy}>
               {busy ? <LoadingIcon size={15} /> : null}
-              {busy ? archiving ? "Archiving…" : t("sf.deleting") : action}
+              {busy ? t("sf.deleting") : action}
             </button>
           </div>
         </div>

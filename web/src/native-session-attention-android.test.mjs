@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { parseAndroidAttentionActivation, parseAndroidCompanyApprovalActivation } from "./native-session-attention-android.ts"
+import { parseAndroidAttentionActivation } from "./native-session-attention-android.ts"
 
 const moduleSource = readFileSync(new URL("./native-session-attention-android.ts", import.meta.url), "utf8")
 const homeSource = readFileSync(new URL("./components/native-session-home-attention.tsx", import.meta.url), "utf8")
@@ -35,17 +35,6 @@ assert.match(moduleSource, /App\.addListener\("appUrlOpen"/)
 assert.match(moduleSource, /App\.getLaunchUrl\(\)/)
 assert.match(moduleSource, /MAX_SEEN_ACTIVATIONS = 50/, "activation replay memory must stay bounded")
 assert.match(moduleSource, /attentionAuthority\(parsed\) !== "attention"/)
-
-assert.equal(parseAndroidCompanyApprovalActivation("harnessremote://company-approvals?event=1796072400000"), true)
-for (const invalid of [
-  "https://company-approvals?event=1796072400000",
-  "harnessremote://company-approvals/another?event=1796072400000",
-  "harnessremote://company-approvals?event=1796072400000&target=example.org",
-  "harnessremote://user@company-approvals?event=1796072400000",
-  "harnessremote://company-approvals?event=foo",
-]) {
-  assert.equal(parseAndroidCompanyApprovalActivation(invalid), null)
-}
 
 assert.match(homeSource, /subscribeAndroidAttentionActivation\(activateAttention\)/)
 assert.match(homeSource, /selectedNativeSessionFromKey\(props\.selectedKey\)[\s\S]*syncVisibleNativeSession\(visible\)/)
