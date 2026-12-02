@@ -48,7 +48,7 @@ For Android alerts and background setup see [Android notifications](ANDROID_NOTI
 4. **Start standup** moves through the room about every four seconds. Use **Pause**, **Resume** and **End standup**. **Recap** gives the room's updates in one place. Finishing the round opens the recap automatically.
 5. **Tree** connects participants to observed helper calls. The small portraits on a tile are from those calls, not a live list of children or proof they are still working.
 
-Use **Last 24 hours**, **Last 7 days** and **Refresh** to change what you review. The room checks active sessions about every 15 seconds, reads up to 24 messages per session and includes up to 12 recent idle sessions per connection. Unavailable connections or histories are reported. **Done today** counts seats with a recorded reply since midnight on your device, not assignments completed. Starting a round does not send anything or run a model.
+Use **Last 24 hours**, **Last 7 days** and **Refresh** to change what you review. Sessions appear as their connections become available; recent steps can fill in after the tiles appear. You can use **Refresh** while they load. The room checks active sessions about every 15 seconds, reads up to 24 messages per session and includes up to 12 recent idle sessions per connection. Unavailable connections or histories are reported. **Done today** counts seats with a recorded reply since midnight on your device, not assignments completed. Starting a round does not send anything or run a model.
 
 ## Voice and app settings
 

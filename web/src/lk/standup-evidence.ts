@@ -1,4 +1,4 @@
-import { api } from '../api'
+import { api, type MessagePage } from '../api'
 import type { HomeChat, HomeMachine } from './home-data'
 import { summarizeStandup, type StandupUpdate } from './standup-data'
 
@@ -9,12 +9,15 @@ export type StandupEvidence = {
   limited: boolean
   connected: number
   total: number
+  pending: number
 }
 
-export async function collectStandupEvidence({ machines, chats, since, until, signal, previous }: {
+export async function collectStandupEvidence({ machines, chats, since, until, signal, previous, publish, inFlight }: {
   machines: readonly HomeMachine[]; chats: readonly HomeChat[]; since: number; until: number; signal: AbortSignal
   previous?: StandupEvidence
-}): Promise<StandupEvidence> {
+  publish: (evidence: StandupEvidence) => void
+  inFlight: Map<string, Promise<MessagePage>>
+}): Promise<void> {
   const online = new Set(machines.filter(({ state }) => state === 'online').map(({ key }) => key))
   const counts = new Map<string, number>()
   const cached = new Map(previous?.seats.map((seat) => [seat.chat.key, seat] as const))
@@ -32,23 +35,38 @@ export async function collectStandupEvidence({ machines, chats, since, until, si
       counts.set(connectionKey, count + 1)
       return true
     })
-  const seats = new Array<StandupEvidence['seats'][number]>(selected.length)
+  const seats: StandupEvidence['seats'] = []
+  const reads: number[] = []
+  for (const chat of selected) {
+    const prior = cached.get(chat.key)
+    const same = prior?.update.available && chat.updatedAt === prior.chat.updatedAt && chat.connectionKey === prior.chat.connectionKey
+      && chat.failed === prior.chat.failed && chat.working === prior.chat.working && chat.attention === prior.chat.attention
+    if (!same || chat.working || chat.attention) reads.push(seats.length)
+    seats.push(same ? { ...prior, chat } : { chat, update: summarizeStandup(undefined, chat, window), model: prior?.model })
+  }
+  let pending = reads.length
+  const report = () => {
+    if (!signal.aborted) publish({ seats: seats.slice(), pending, limited, connected: online.size, total: machines.length })
+  }
+  report()
   let next = 0
-  await Promise.all(Array.from({ length: Math.min(3, selected.length) }, async () => {
-    while (!signal.aborted && next < selected.length) {
-      const index = next++
+  await Promise.all(Array.from({ length: Math.min(3, reads.length) }, async () => {
+    while (!signal.aborted && next < reads.length) {
+      const index = reads[next++]
       const chat = selected[index]
       const target = chat.target!
-      const prior = cached.get(chat.key)
-      if (prior?.update.available && !chat.working && !chat.attention && !prior.chat.working && !prior.chat.attention
-        && chat.updatedAt === prior.chat.updatedAt && chat.failed === prior.chat.failed && chat.connectionKey === prior.chat.connectionKey) {
-        seats[index] = { ...prior, chat }
-        continue
+      const key = JSON.stringify([chat.connectionKey, target.agentID, target.sessionID, target.directory])
+      let reading = inFlight.get(key)
+      if (!reading) {
+        reading = api.loadMessagePage(target.config, target.sessionID, target.directory, undefined, TAIL_SIZE, true, true)
+        inFlight.set(key, reading)
+        void reading.finally(() => inFlight.delete(key)).catch(() => undefined)
       }
-      const tail = await api.loadMessagePage(target.config, target.sessionID, target.directory, undefined, TAIL_SIZE, true, true).catch(() => null)
-      const model = tail?.model?.modelID
-      seats[index] = { chat, update: summarizeStandup(tail?.messages, chat, window), model }
+      const tail = await reading.catch(() => null)
+      const model = tail?.model?.modelID ?? seats[index].model
+      seats[index] = { chat, update: summarizeStandup(Array.isArray(tail?.messages) ? tail.messages : undefined, chat, window), model }
+      pending--
+      report()
     }
   }))
-  return { seats, limited, connected: online.size, total: machines.length }
 }
