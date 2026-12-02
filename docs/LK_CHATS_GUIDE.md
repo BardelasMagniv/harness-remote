@@ -42,7 +42,7 @@ For Android alerts and background setup see [Android notifications](ANDROID_NOTI
 
 ![Standup Call with the original illustrated rooms, session tiles and meeting controls](lk-screenshots/standup-call.png)
 
-1. Open **Standup → Call**. Active sessions type at their desks and a raised hand means a native request needs you. Each tile gives you its latest step; desktop also has a roster.
+1. Open **Standup → Call**. Active sessions type at their desks and a raised hand means a native request needs you. Each tile shows its machine, lane tag, model when reported, and latest step. The desktop roster shortens long titles at the end; open a tile to read its full title.
 2. Tap a tile to open **Spotlight** for **Done**, **Doing**, **Blocked** and **Recent steps**. Swipe the portrait on a phone, or use the arrows, to see the next participant.
 3. **Open session** goes to the conversation. **Answer** opens the pending request; if it cannot be matched to the seat, it goes to **Needs you**. **Stop** appears only when the app can target a current turn and asks for confirmation.
 4. **Start standup** moves through the room about every four seconds. Use **Pause**, **Resume** and **End standup**. **Recap** gives the room's updates in one place. Finishing the round opens the recap automatically.

@@ -10,8 +10,27 @@ const DAY_MS = 86_400_000
 const POLL_MS = 15_000
 
 function displayTitle(title: string, tag?: string) {
-  return (tag ? title.replace(/^CTO\s*·\s*(?:code|ops|coding)\s*·\s*/i, '') : title)
-    .replace(/\s*·?\s*#[a-f\d]{6,}$/i, '').trim() || 'Untitled session'
+  const parts = title.split(/\s*·\s*/).filter((part) => !/^job-[a-f\d]{8,}$/i.test(part.trim()))
+  if (tag && /^cto$/i.test(parts[0]?.trim())) {
+    parts.shift()
+    if (/^(?:code|ops|coding)$/i.test(parts[0]?.trim())) parts.shift()
+  }
+  return parts.join(' · ').replace(/\s*·?\s*#[a-f\d]{6,}$/i, '').trim() || 'Untitled session'
+}
+
+function displayModel(id?: string) {
+  if (!id) return 'Model not reported'
+  const claude = /^(?:anthropic\/)?claude-(opus|sonnet|haiku)-(\d+)[.-](\d+)(?:-(?:\d{8}|latest))?$/i.exec(id)
+  if (claude) {
+    const [, family, major, minor] = claude
+    return `Claude ${family[0].toUpperCase()}${family.slice(1)} ${major}.${minor}`
+  }
+  const gpt = /^(?:openai(?:-codex)?\/)?gpt-(\d+(?:\.\d+)?)(?:-(sol|terra|luna))?$/i.exec(id)
+  if (gpt) {
+    const [, version, name] = gpt
+    return `GPT-${version}${name ? ` ${name[0].toUpperCase()}${name.slice(1)}` : ''}`
+  }
+  return id
 }
 
 export function LkStandup({ home, openNeedsYou }: { home: LkHomeData; openNeedsYou: () => void }) {
@@ -23,9 +42,9 @@ export function LkStandup({ home, openNeedsYou }: { home: LkHomeData; openNeedsY
   const [loadError, setLoadError] = useState(false)
   const [period, setPeriod] = useState(1)
   const [refresh, setRefresh] = useState(0)
-  const online = new Set(home.machines.filter(({ state }) => state === 'online').map(({ key }) => key))
+  const machines = new Map(home.machines.map((machine) => [machine.key, machine] as const))
   // One paired daemon can be ready while the global machine/session discovery is still running.
-  const waitingForDiscovery = home.loading && !home.chats.some(({ disabled, target, connectionKey }) => target && !disabled && online.has(connectionKey))
+  const waitingForDiscovery = home.loading && !home.chats.some(({ disabled, target, connectionKey }) => target && !disabled && machines.get(connectionKey)?.state === 'online')
   const connection = JSON.stringify(home.machines.map(({ key, state }) => [key, state]))
   const stateKey = JSON.stringify(home.chats.filter((chat) => chat.working || chat.attention).map(({ key, connectionKey, working, attention }) => [key, connectionKey, working, attention]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))))
   useEffect(() => {
@@ -72,8 +91,9 @@ export function LkStandup({ home, openNeedsYou }: { home: LkHomeData; openNeedsY
     const token = update.token
     const open = current?.disabled ? undefined : current?.open
     return {
-      ...update, key: chat.key, title: displayTitle(current?.title ?? chat.title, chat.tag), context: [chat.subtitle, chat.tag].filter(Boolean).join(' · '),
-      model: model || 'Model not reported', open, answer: request ? request.open : undefined,
+      ...update, key: chat.key, title: displayTitle(current?.title ?? chat.title, chat.tag),
+      context: [machines.get(chat.connectionKey)?.name, chat.tag].filter(Boolean).join(' · '),
+      model: displayModel(model || chat.target?.model?.modelID), open, answer: request ? request.open : undefined,
       stop: current?.working && !current.disabled && !current.attention && target?.canStop && token && chat.connectionKey === current.connectionKey ? async () => {
         const live = () => latest.current.chats.find((item) => item.key === chat.key && item.connectionKey === chat.connectionKey)
         const state = live()

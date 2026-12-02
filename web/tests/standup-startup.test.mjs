@@ -42,6 +42,32 @@ try {
   await waitFor(() => window.standupRequests.includes('fast'), 'foregrounding wakes Standup without waiting for the poll interval')
   assert.deepEqual(issues, [])
   console.log('PASS: Standup loads before global startup settles, keeps available seats during a slow read, refreshes, and wakes on visibility')
+
+  await page.setViewport({ width: 1264, height: 840 })
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
+  await page.goto(`${url}?layout`)
+  await page.waitForSelector('.call-roster .rr:nth-of-type(2)')
+  if (process.env.STANDUP_SCREENSHOT) await page.screenshot({ path: process.env.STANDUP_SCREENSHOT })
+  const layout = await page.$eval('.call-roster', (roster) => ({
+    overflow: roster.scrollWidth - roster.clientWidth,
+    rows: [...roster.querySelectorAll('.rr')].map((row) => {
+      const title = row.querySelector('.n')
+      const box = title.getBoundingClientRect(), slot = row.getBoundingClientRect(), css = getComputedStyle(title)
+      return { left: box.left - slot.left, right: slot.right - box.right, clipped: title.scrollWidth > title.clientWidth,
+        ellipsis: css.textOverflow, dir: css.direction, align: css.textAlign, title: title.textContent }
+    }),
+    context: document.querySelector('.everyone-state').textContent,
+  }))
+  assert.equal(layout.overflow, 0, 'the roster never scrolls horizontally')
+  for (const [index, row] of layout.rows.entries()) {
+    assert.ok(row.left >= 6 && row.right >= 6, 'the name fits inside its button rather than centering an over-wide text box')
+    assert.ok(row.clipped && row.ellipsis === 'ellipsis' && row.align === 'start', 'overflow truncates at the end of the text')
+    assert.equal(row.dir, index === 0 ? 'ltr' : 'rtl')
+  }
+  assert.match(layout.rows[0].title, /^Deployment · Verify PR/)
+  assert.equal(layout.context, 'Server · CTO · Claude Opus 5.5')
+  assert.deepEqual(issues, [])
+  console.log('PASS: 1264px roster clipping, mixed-direction titles, and machine/tag/model captions')
 } finally {
   await browser?.close()
   await server.close()

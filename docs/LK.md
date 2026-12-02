@@ -30,8 +30,8 @@ The script prints the signed APK path:
 ~/opt/android-sdk/build-tools/36.0.0/aapt2 dump badging <apk>
 ```
 
-Look for package `ai.harness.remote.lk`, label `LK Chats`, and the release version (3.11.1 for
-the illustrated Standup room with progressive loading). The first successful build creates
+Look for package `ai.harness.remote.lk`, label `LK Chats`, and the release version (3.11.2 for
+the illustrated Standup room with improved roster and tile labels). The first successful build creates
 `~/.config/lk-chats/lk-chats.jks` and the mode-600 password file
 `~/.config/lk-chats/keystore.env`. Keep a secure backup of **both** files outside Git. Android only
 accepts an update signed by the original key.
@@ -123,12 +123,14 @@ LK Chats. The illustrated rooms and characters come from Agent Standup's built-i
 On Windows, daemon requests go through Electron's main process; the renderer's Network tab
 does not show those requests.
 
-To check Standup startup on ax42, run this from `web/`:
+To check Standup startup and the 1264-pixel desktop roster on ax42, run this from `web/`:
 
 ```sh
 PUPPETEER_CORE="$HOME/.local/lib/lkrec/node/node_modules/puppeteer-core" \
   heavy node tests/standup-startup.test.mjs
 ```
+
+Set `STANDUP_SCREENSHOT` to a new PNG path to save the 1264-pixel roster proof.
 
 ## Voice service
 

@@ -24,10 +24,10 @@
 .lk-standup-call .call-main { display:flex; flex:1; min-height:0; position:relative; }
 .lk-standup-call .call-roster { display:none; }
 @media (min-width:900px) {
-  .lk-standup-call .call-roster { display:flex; width:218px; flex:none; flex-direction:column; gap:5px; padding:10px 8px; overflow:auto; border-right:1px solid var(--line); background:var(--panel); }
+  .lk-standup-call .call-roster { display:flex; width:218px; flex:none; flex-direction:column; gap:5px; padding:10px 8px; overflow:hidden auto; border-right:1px solid var(--line); background:var(--panel); }
 }
 .lk-standup-call .call-roster h3 { margin:2px 6px 4px; font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); }
-.lk-standup-call .rr { display:flex; flex-direction:column; flex:none; gap:2px; padding:6px 9px; border:0; border-left:3px solid transparent; border-radius:9px; background:var(--panel2); cursor:pointer; min-width:0; text-align:start; }
+.lk-standup-call .rr { display:flex; flex-direction:column; align-items:stretch; flex:none; gap:2px; padding:6px 9px; border:0; border-left:3px solid transparent; border-radius:9px; background:var(--panel2); cursor:pointer; min-width:0; text-align:start; }
 .lk-standup-call .rr:hover { background:#2a2f45; }
 .lk-standup-call .rr .n { font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .lk-standup-call .rr .st { font-size:11.5px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
@@ -69,7 +69,7 @@
 .lk-standup-call .call-pip .everyone-art { height:100%; }
 .lk-standup-call .call-helpers b { font-size:10px; padding:2px 4px; border-radius:99px; background:rgba(14,15,24,.88); }
 .lk-standup-call .everyone-label { display:block; flex:none; width:100%; padding:6px 7px 7px; }
-.lk-standup-call .everyone-state { display:block; color:#aeb4c8; font-size:11.5px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.lk-standup-call .everyone-state { display:block; color:#aeb4c8; font-size:11.5px; white-space:normal; overflow-wrap:anywhere; }
 .lk-standup-call .call-caption { display:block; margin-top:2px; color:var(--text); font-size:12px; line-height:1.35; overflow-wrap:anywhere; }
 .lk-standup-call .fig { transform-origin:50px 76px; }
 .lk-standup-call .working .fig { animation:lk-standup-bob var(--bd,4.4s) ease-in-out infinite; animation-delay:var(--d,0s); }
@@ -113,7 +113,7 @@
 .lk-standup-call .call-spot-art { touch-action:pan-y; }
 .lk-standup-call .call-spot-art .everyone-art { height:clamp(155px,30dvh,280px); }
 .lk-standup-call .call-spot-art .call-helpers .everyone-art { height:100%; }
-.lk-standup-call .call-spot-art .tag b { font-size:14px; }
+.lk-standup-call .call-spot-art .tag b { font-size:14px; white-space:normal; overflow-wrap:anywhere; }
 .lk-standup-call .call-context { margin:5px 0; }
 .lk-standup-call .meeting-turn section { display:grid; grid-template-columns:87px minmax(0,1fr); gap:7px; padding:5px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
 .lk-standup-call .meeting-turn h3,.lk-standup-call .meeting-turn section p { margin:0; font-size:13.5px; }
