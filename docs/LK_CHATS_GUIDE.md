@@ -13,6 +13,14 @@ Open **Chats** to see coding sessions and company agents together. Use the magni
 - The same OMP chat does not show twice just because both server accounts can open it. If different chats share a title, a short ID distinguishes them.
 - Empty OMP startup chats are hidden when browsing. **Search** can still find one by title or session ID. Once the first prompt of an **Untitled chat** is loaded, its short title appears in the header and the list.
 
+## Follow Company work
+
+Open **Chats → Company** to see native OMP task chats. Tap **Paperclip runs** there or under **Team → Company** for read-only history. Runs are grouped by agent, newest first. Each title shows the LEA issue, task and goal when reported. Tap a run for its status, timestamps and messages, in order from oldest to newest. Transcripts show plain text only; you cannot reply or open links from them. LK Chats shows when a transcript is missing or truncated. Tap **Load older runs** to see more, or **Retry** if loading fails. If Paperclip reports that history is limited, some older runs may not be available.
+
+Use **Home → Pinned → Chat with CEO** or **Chats → Company → Chat with CEO** to open the current native CEO chat. This requires Tailscale and the paired ax42 server on port 4900. If the current chat cannot be found, retry after the handoff; LK Chats does not open the retired Paperclip CEO instead.
+
+## Continue a coding chat
+
 Open a session from a paired computer in **Chats** to read its transcript. **Live in terminal — view only** means another OMP process still owns that chat. Reply or stop it in the terminal, or close the terminal session and wait for LK Chats to restore Send and model controls. A chat also stays view only when LK Chats cannot verify who owns it.
 
 Tap **+ New chat** from Chats. Pick a project first, then choose an available **Machine** and **Assistant** and tap **Start chat**. Oh My Pi (OMP) is the default when available. Type your first message and tap **Send**. On Home, **Ask an agent…** lets you send the first message and open the new chat in one step. Use **+** inside the chat to attach an image when supported, or **Stop** to cancel a running turn.
@@ -42,18 +50,17 @@ Tap the title to rename a coding chat. Tap the model name below the message line
 - **Team → Call** opens **Everyone**, with one character per server coding session or company agent. Tap a coding session to see its live stage. Choose **Tree** for its sub-agents, **Replay** for the timeline, **Recap** for episode details, or **Open chat** to reply. Tap **‹ Everyone** to go back. Tap a company agent in Everyone to open its chat. The room and call start silent.
 - **Team → Standup**: tap **Start standup**. Below the button you’ll see **Last 24 hours** or, after you finish a standup on this device, **Since last standup** (up to 7 days). Tap **Change period**, then pick another period if needed; there’s no confirmation step. Read the first available **Blocked**, **Done**, and **Doing** captions while Server, PC and Company are checked. New updates can join without moving the one you’re reading. Participants with blockers go first among updates you haven’t opened. Tap **Listen** if your device has a local voice, **Next participant** to move on, or **Open chat / Open task** to check a source. After each source has responded or been marked unavailable, **Finish standup → Copy recap** gives you the recap and draft follow-ups. It does not wake agents, send messages, or post decisions.
 - Standup labels missing or slow sources. The PC must be paired and reachable in LK Chats. The Company view includes current runs and pending board items, not historical completed runs. If the standup screen or all evidence fails to load, check Tailscale and choose **Retry**.
-- **Team → Org** opens the Paperclip org view. **Team → Company** opens Overview, Goals, Projects, Routines, Approvals, Costs & budgets, Activity, Skills, Apps and Company settings.
+- **Team → Org** opens the Paperclip org view. **Team → Company** opens Paperclip runs, Overview, Goals, Projects, Routines, Approvals, Costs & budgets, Activity, Skills, Apps and Company settings.
 
 ## Home and app settings
 
 In **Home → Ask an agent…**, tap the project and machine chip to choose **Project**, **Machine** and **Assistant**. Type a message and tap **Send**. The app remembers your route on this device; it won’t send to a different machine if that route is unavailable.
 
-![LK Chats Home with its composer, pending items and working runs](lk-screenshots/home-grid.png)
-
 - **Needs you** is hidden when nothing is pending. Tap **Answer** to open a chat question. For a native permission, choose **Allow once** or **Deny**. For a pending Company approval, use **Details** or select and confirm **Approve** or **Reject**. If Company actions are unavailable on your connection, use **Open in Company**.
-- **Working now** shows active chats and Company runs. Tap one to open its chat. When the machine reports enough information to stop that specific run, tap **Stop** and confirm. The current step and elapsed time appear when available.
+- **Working now** shows active chats and Paperclip runs, with the task and goal for Company work when reported. Tap a native task to open its chat; tap a Paperclip run to open that run’s transcript when it has a valid Paperclip run ID, or the run history otherwise. Where **Stop** is available, tap it and confirm to stop that specific run. The current step and elapsed time appear when reported.
+- **CEO alerts** appears on Home when the company reports alerts. It shows the alert text and time, newest first.
 - **Machines & limits** shows CPU, RAM, free disk space and reported Claude or Codex subscription limits. Offline machines are dimmed. The dashboard refreshes about every ten seconds while visible. A missing quota window is shown as unavailable, not as zero.
-- **Pinned** shows the chats you saved on this device. **Recent** shows the eight latest chats and their outcomes when known. Tap **Continue** beside a stopped chat to send `continue` and reopen it. The Company line at the bottom opens **Team → Company**.
+- **Pinned** shows **Chat with CEO** and the chats you saved on this device. **Recent** shows the eight latest chats and their outcomes when known. Tap **Continue** beside a stopped chat to send `continue` and reopen it. The Company line at the bottom opens **Team → Company**.
 
 Tap the **App settings** gear in the Home header to open **Appearance**, **Machines**, **Notifications**, **Plugins**, and **About** on one page. **Theme** is dark by default; choose **Light** to change the app and its embedded views. In **Appearance → Text size**, choose **Small**, **Medium**, or **Large** for chat messages. To pair a phone, open **App settings → Machines** on the computer, tap the phone icon beside a machine, and scan the QR from **App settings → Machines** on the phone. **Add machine** accepts manual connection details.
 

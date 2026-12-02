@@ -6,8 +6,10 @@ import { AgentIcon, ChatIcon, CloseIcon, PinIcon, PlusIcon, TaskListIcon } from 
 import { useDialogDismiss } from "../useDialogDismiss"
 import type { LkLiveOptions } from "./voice-live-screen"
 import { LK_COMPANY_AREAS, LkHomeDashboard, type LkHomeData } from "./home-dashboard"
-import { collectStandupEvidence } from "./standup-evidence"
 import { frameMessage, lkPath, LK_BACK_REQUEST, PAPERCLIP_ORIGIN, TEAM_ORIGIN, type BoardInboxItem, type CompanySummary, type LkTextSize, type LkTheme, type StandupSession } from "./unified"
+import { companyRunId } from "./company-operations"
+import { LkCompanyRunBrowser, type CompanyRunView } from "./company-run-browser"
+import type { LkCeoAction } from "./chat-list-view"
 
 export type LkTab = "chats" | "inbox" | "tasks" | "team" | "home"
 export type LkDetail = "continue" | "lineage" | "outcome"
@@ -68,11 +70,15 @@ type ShellProps = {
   waiting: { key: string; title: string; open: () => void }[]
   teamFocus: StandupSession | null
   onTeamOpenChat: (session: StandupSession) => void
+  onStartWeekly: () => Promise<boolean>
   settings?: ReactNode
   onOpenSettings: () => void
   summary: CompanySummary | null
   summaryState: "loading" | "ready" | "offline"
   companyChat: (Page & { key: string }) | null
+  companyRuns: CompanyRunView | null
+  onCompanyRunsChange: (view: CompanyRunView | null) => void
+  ceo: LkCeoAction
   home: LkHomeData
   pins: readonly string[]
   onTogglePin: (key: string) => void
@@ -82,7 +88,7 @@ type ShellProps = {
   textSize: LkTextSize
 }
 
-export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, teamFocus, onTeamOpenChat, settings, onOpenSettings, summary, summaryState, companyChat, onOpenAgent, onCloseAgent, theme, textSize, home, pins, onTogglePin }: ShellProps) {
+export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, teamFocus, onTeamOpenChat, onStartWeekly, settings, onOpenSettings, summary, summaryState, companyChat, companyRuns, onCompanyRunsChange, ceo, onOpenAgent, onCloseAgent, theme, textSize, home, pins, onTogglePin }: ShellProps) {
   const team = useRef<HTMLIFrameElement>(null)
   const paperclip = useRef<HTMLIFrameElement>(null)
   const [teamView, setTeamView] = useState<"call" | "standup" | "org" | "company">("call")
@@ -98,9 +104,11 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
   const [slowFrame, setSlowFrame] = useState(false)
   const lastNav = useRef("")
   const pendingBack = useRef<{ frame: FrameKey; timer: number; fallback: () => void } | null>(null)
-  const standupSources = useRef<{ request: string; routes: (() => void)[]; cancel: AbortController } | null>(null)
+  const [weeklyConfirmation, setWeeklyConfirmation] = useState<string | null>(null)
+  const [weeklySending, setWeeklySending] = useState(false)
 
-  const page = settings || chatOpen ? null : companyChat ?? (
+  const runView = settings || chatOpen || companyChat ? null : companyRuns
+  const page = settings || chatOpen || runView ? null : companyChat ?? (
     tab === "inbox" || tab === "home" ? inboxPage && { section: inboxPage.path, title: inboxPage.title }
       : tab === "tasks" ? { section: createTask ? "issues?lk-new-task=1" : "issues", title: "Tasks" }
         : tab === "team" ? teamView === "org" ? { section: "org", title: "Org" } : teamPage : null
@@ -109,7 +117,7 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
   const showTeam = !settings && !chatOpen && !companyChat && !teamPage && tab === "team" && (teamView === "call" || teamView === "standup")
   const teamMode = teamView === "standup" ? "standup" : "roster"
   const standupConnecting = teamMode === "standup" && standupFrame !== "ready"
-  const fullScreen = chatOpen || Boolean(companyChat)
+  const fullScreen = chatOpen || Boolean(companyChat) || Boolean(runView)
 
   const post = useCallback((frame: FrameKey, message: Record<string, unknown>) => {
     const target = frame === "team" ? team.current : paperclip.current
@@ -136,6 +144,7 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
   function appBack() {
     if (companyMenu) setCompanyMenu(false)
     else if (companyChat) onCloseAgent()
+    else if (runView) onCompanyRunsChange(runView.run && !runView.direct ? {} : null)
     else if ((tab === "inbox" || tab === "home") && inboxPage) setInboxPage(null)
     else if (tab === "team" && teamPage) setTeamPage(null)
     else if (tab === "team" && teamView !== "call") setTeamView("call")
@@ -144,6 +153,7 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
   }
 
   function back() {
+    if (weeklyConfirmation) { cancelWeekly(); return }
     const frame = page && ready.paperclip ? "paperclip" : showTeam && ready.team ? "team" : null
     if (!frame) { appBack(); return }
     if (pendingBack.current) return
@@ -161,34 +171,29 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
     setStandupAttempt(attempt => attempt + 1)
   }
 
-  function standupCommand(message: Extract<NonNullable<ReturnType<typeof frameMessage>>, { type: `lk-standup-${string}` }>) {
-    if (!showTeam || teamView !== "standup") return
-    if (message.type === "lk-standup-exit") { setTeamView("call"); return }
-    if (message.type === "lk-standup-source") {
-      const current = standupSources.current
-      if (current?.request === message.request) current.routes[message.ref]?.()
-      return
-    }
-    if (standupSources.current?.request === message.request) return
-    standupSources.current?.cancel.abort()
-    const cancel = new AbortController()
-    const { routes, pc, company } = collectStandupEvidence({
-      machines: home.machines, chats: home.chats, since: message.since, until: message.until,
-      openAgent: onOpenAgent, openPage: setTeamPage, signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(2500)]),
-    })
-    const current = { request: message.request, routes, cancel }
-    standupSources.current = current
-    for (const [key, source] of [["pc", pc], ["company", company]] as const) {
-      void source.catch(() => ({
-        note: `${key === "pc" ? "PC" : "Company"}: evidence unavailable`, available: false, turns: [],
-      })).then(({ note, ...payload }) => {
-        if (standupSources.current !== current || cancel.signal.aborted) return
-        post("team", { type: "lk-standup-evidence", request: current.request, [key]: note, ...payload })
-      })
-    }
+  function weeklyResult(request: string, status: "accepted" | "unconfirmed" | "cancelled") {
+    post("team", { type: "lk-weekly-result", request, status })
   }
-  const actions = useRef({ onOpenAgent, onTeamOpenChat, back, theme, textSize, standupCommand })
-  actions.current = { onOpenAgent, onTeamOpenChat, back, theme, textSize, standupCommand }
+  function requestWeekly(request: string) {
+    if (showTeam && teamView === "standup" && !weeklySending && !weeklyConfirmation) setWeeklyConfirmation(request)
+  }
+  function closeStandup() {
+    if (showTeam && teamView === "standup" && !weeklyConfirmation) setTeamView("call")
+  }
+  async function confirmWeekly() {
+    if (!weeklyConfirmation || weeklySending) return
+    setWeeklySending(true)
+    try { weeklyResult(weeklyConfirmation, await onStartWeekly() ? "accepted" : "unconfirmed") }
+    catch { weeklyResult(weeklyConfirmation, "unconfirmed") }
+    finally { setWeeklySending(false); setWeeklyConfirmation(null) }
+  }
+  function cancelWeekly() {
+    if (!weeklyConfirmation || weeklySending) return
+    weeklyResult(weeklyConfirmation, "cancelled")
+    setWeeklyConfirmation(null)
+  }
+  const actions = useRef({ onOpenAgent, onTeamOpenChat, back, theme, textSize, requestWeekly, closeStandup })
+  actions.current = { onOpenAgent, onTeamOpenChat, back, theme, textSize, requestWeekly, closeStandup }
   useEffect(() => {
     const receive = (event: MessageEvent<unknown>) => {
       const frame = event.source && event.source === paperclip.current?.contentWindow && event.origin === PAPERCLIP_ORIGIN
@@ -218,9 +223,8 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
         case "lk-open-chat": actions.current.onTeamOpenChat(message); break
         case "lk-open-agent": actions.current.onOpenAgent(message.chatRef); break
         case "lk-open-chat-agent": actions.current.onOpenAgent(message.agentRef); break
-        case "lk-standup-request":
-        case "lk-standup-source":
-        case "lk-standup-exit": actions.current.standupCommand(message); break
+        case "lk-weekly-start": actions.current.requestWeekly(message.request); break
+        case "lk-standup-exit": actions.current.closeStandup(); break
       }
     }
     const nativeBack = (event: Event) => { event.preventDefault(); actions.current.back() }
@@ -239,10 +243,6 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
     post("team", { type: "lk-theme", theme })
   }, [post, theme])
   useEffect(() => { post("paperclip", { type: "lk-text-size", size: textSize }) }, [post, textSize])
-  useEffect(() => () => {
-    standupSources.current?.cancel.abort()
-    standupSources.current = null
-  }, [teamMode, standupAttempt])
   useEffect(() => {
     if (!showTeam || teamMode !== "standup" || standupFrame !== "loading") return
     const timer = window.setTimeout(() => setStandupFrame(value => value === "loading" ? "unavailable" : value), 6_000)
@@ -266,18 +266,27 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
   }, [Boolean(page), ready.paperclip])
 
   const inboxCount = waiting.length + (summary?.inbox.count ?? 0)
-  const homeRoot = !settings && !companyChat && !chatOpen && tab === "home" && !inboxPage
+  const homeRoot = !settings && !companyChat && !runView && !chatOpen && tab === "home" && !inboxPage
   const sectionHeader = page && (tab !== "team" || companyChat || teamPage)
   const externalPath = framePath || paperPath
   return <div className="lk-shell" data-lk-tab={tab} data-chat-open={fullScreen || undefined} data-settings-open={Boolean(settings) || undefined}>
-    <div className="lk-chats" hidden={tab !== "chats" || Boolean(settings) || Boolean(companyChat)}>
+    <div className="lk-chats" hidden={tab !== "chats" || Boolean(settings) || Boolean(companyChat) || Boolean(runView)}>
       <aside className="lk-list" aria-label="Chats list">{list}</aside>
       <main className="lk-chat" aria-label="Chat">{chatOpen ? chat : <div className="lk-empty lk-desktop-empty"><ChatIcon size={25} /><strong>Open a chat</strong><span>Choose a chat or start a new one.</span></div>}</main>
     </div>
     {settings}
-    {homeRoot ? <LkHomeDashboard home={home} summary={summary} state={summaryState} onSettings={onOpenSettings}
+    {runView ? <LkCompanyRunBrowser view={runView} onSelect={(run) => onCompanyRunsChange({ run })} header={
+      <header className="lk-section-header">
+        <button className="lk-icon" type="button" onClick={appBack}
+          aria-label={runView.run && !runView.direct ? "Back to Paperclip runs" : tab === "home" ? "Back to Home" : tab === "team" ? "Back to Company" : "Back to chats"}><LkBackIcon /></button>
+        <h1>{runView.run ? "Run transcript" : "Paperclip runs"}</h1>
+      </header>
+    } /> : null}
+    {homeRoot ? <LkHomeDashboard home={home} summary={summary} state={summaryState} ceo={ceo} onSettings={onOpenSettings}
+      onOpenRun={(run) => onCompanyRunsChange(companyRunId(run.runId) ? { run, direct: true } : {})}
       onTeam={() => { pickTab("team"); setTeamView("company") }} onApprovalDetails={setInboxPage} onOpenAgent={onOpenAgent} /> : null}
-    {!settings && !companyChat && !chatOpen && tab === "team" && !teamPage ? <header className="lk-section-header lk-team-header"><h1>Team</h1><div className="lk-segments" role="group" aria-label="Team view">
+    {!settings && !companyChat && !runView && tab === "team" && ceo.error ? <p className="lk-inline-error" role="alert">{ceo.error}</p> : null}
+    {!settings && !companyChat && !runView && !chatOpen && tab === "team" && !teamPage ? <header className="lk-section-header lk-team-header"><h1>Team</h1><div className="lk-segments" role="group" aria-label="Team view">
       <button type="button" aria-pressed={teamView === "call"} onClick={() => setTeamView("call")}>Call</button>
       <button type="button" aria-pressed={teamView === "standup"} onClick={() => {
         if (teamView !== "standup") { reloadStandup(); setTeamView("standup") }
@@ -285,8 +294,11 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
       <button type="button" aria-pressed={teamView === "org"} onClick={() => setTeamView("org")}>Org</button>
       <button type="button" aria-pressed={teamView === "company"} onClick={() => setTeamView("company")}>Company</button>
     </div></header> : null}
-    {!settings && !companyChat && !chatOpen && tab === "team" && teamView === "company" && !teamPage ? <main className="lk-home" aria-label="Company">
+    {!settings && !companyChat && !runView && !chatOpen && tab === "team" && teamView === "company" && !teamPage ? <main className="lk-home" aria-label="Company">
       <div className="lk-home-scroll lk-company-links">
+        <button type="button" onClick={() => onCompanyRunsChange({})}>
+          <ChatIcon size={19} /><span><strong>Paperclip runs</strong><small>Read-only agent transcripts</small></span><span aria-hidden="true">›</span>
+        </button>
         {LK_COMPANY_AREAS.map(([title, section, description, Icon]) => <button key={section} type="button" onClick={() => setTeamPage({ section, title })}>
           <Icon size={19} /><span><strong>{title}</strong><small>{description}</small></span><span aria-hidden="true">›</span>
         </button>)}
@@ -341,6 +353,15 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, waiting, t
         else setCreateTask(true)
       }}><PlusIcon size={18} /> New task</button> : null}
     </div>
+    {weeklyConfirmation ? <LkSheet title="Start a team meeting?" busy={weeklySending} onClose={cancelWeekly}>
+      <p>The CEO will ask each available department to report in Paperclip. This can start agent runs.</p>
+      <div className="lk-ops-actions">
+        <button type="button" className="lk-secondary" disabled={weeklySending} onClick={cancelWeekly}>Cancel</button>
+        <button type="button" className="lk-primary" disabled={weeklySending} onClick={() => void confirmWeekly()}>
+          {weeklySending ? "Asking the CEO…" : "Ask the CEO"}
+        </button>
+      </div>
+    </LkSheet> : null}
     <nav className="lk-tabs" aria-label="Main navigation">
       {TABS.map(({ tab: item, label, Icon }) => {
         const count = item === "chats" ? waiting.length : item === "inbox" ? inboxCount : 0

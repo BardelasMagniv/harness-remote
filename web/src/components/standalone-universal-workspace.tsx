@@ -51,6 +51,7 @@ import {
 } from "../machine-live-refresh"
 import { discoverMachine, listMachineProjects, machineAgentStateLabel } from "../machineClient"
 import {
+  discoverAgentNativeSessionPage,
   discoverAgentNativeSessions,
   nativeSessionSurfaceTarget,
   type NativeSessionLink,
@@ -58,7 +59,7 @@ import {
   type NativeSessionSurfaceTarget
 } from "../native-session-discovery"
 import { migrateNativeSessionMachineStorage } from "../native-session-machine-id-migration"
-import { nativeSessionTransferredContext } from "../native-session-prompt"
+import { nativeSessionTransferredContext, sendNativeSessionPrompt } from "../native-session-prompt"
 import type { NativeSessionRouteMachine } from "../native-session-routing"
 import type { MachineSnapshot, Session, SessionWriteAccess } from "../types"
 import { subscribeTaskDeskLiveEvents } from "../taskdesk-live-events"
@@ -93,6 +94,8 @@ import { LkBackIcon, LkChatShell, LkSheet, type LkDetail, type LkTab } from "../
 import { LkStatus, type LkChatGroup, type LkChatListOptions } from "../lk/chat-list-view"
 import { chatTitle, LK_CHAT_TITLES_CHANGED, loadPromptTitles, UNTITLED_CHAT } from "../lk/chat-list"
 import { chatPinKey, partitionPinned, readChatPins, togglePin, writeChatPins } from "../lk/chat-pins"
+import { isCompanyCeo, isPrimaryCeoBridge, readCompanyLive } from "../lk/company-operations"
+import type { CompanyRunView } from "../lk/company-run-browser"
 import type { HomeChat } from "../lk/home-data"
 import { LK_BACK_REQUEST, LK_TEXT_SIZE_STORAGE, loadLkTextSize, standupAgent, standupSessionId, type CompanyChat, type LkTextSize, type LkTheme, type StandupSession } from "../lk/unified"
 import { useCompanySummary } from "../lk/use-company-summary"
@@ -1043,6 +1046,17 @@ function NativeSessionsWorkspace({
   const [lkTeamFocus, setLkTeamFocus] = useState<StandupSession | null>(null)
   const [lkTeamRequest, setLkTeamRequest] = useState<StandupSession | null>(null)
   const [lkAgentChat, setLkAgentChat] = useState<{ section: string; title: string; key: string } | null>(null)
+  const [lkCompanyRuns, setLkCompanyRuns] = useState<CompanyRunView | null>(null)
+  const [lkCeoOpening, setLkCeoOpening] = useState(false)
+  const [lkCeoError, setLkCeoError] = useState("")
+  const lkCeoRequest = useRef<AbortController | null>(null)
+  useEffect(() => () => lkCeoRequest.current?.abort(), [])
+  const cancelLkCeoOpen = useCallback(() => {
+    lkCeoRequest.current?.abort()
+    lkCeoRequest.current = null
+    setLkCeoOpening(false)
+    setLkCeoError("")
+  }, [])
   const [lkPins, setLkPins] = useState(() => lkShell ? readChatPins() : [])
   const [lkHomeComposerSlot, setLkHomeComposerSlot] = useState<HTMLDivElement | null>(null)
   const toggleLkPin = useCallback((key: string) => setLkPins((pins) => togglePin(pins, key)), [])
@@ -1050,6 +1064,16 @@ function NativeSessionsWorkspace({
   const [lkTheme, setLkTheme] = useState<LkTheme>(() => loadThemePreference() === "light" ? "light" : "dark")
   const [lkTextSize, setLkTextSize] = useState<LkTextSize>(loadLkTextSize)
   const { summary, state: summaryState } = useCompanySummary(lkShell, lkTab === "home" && !settings)
+  const retiredCeoRefs = useMemo(() => {
+    const refs = new Set<string>()
+    for (const agent of summary?.agents ?? []) {
+      if (isCompanyCeo({ agentRef: agent.chatRef, name: agent.name, role: agent.role })) refs.add(agent.chatRef)
+    }
+    for (const chat of summary?.chats ?? []) {
+      if (isCompanyCeo({ agentRef: chat.agentRef, name: chat.agentName, title: chat.title })) refs.add(chat.agentRef)
+    }
+    return refs
+  }, [summary])
   const workingCompanyRefs = useMemo(() => new Set(summary?.agents.filter(({ status }) => status === "running").map(({ chatRef }) => chatRef)), [summary])
   const companyChats = useMemo<CompanyChat[]>(() => {
     if (!summary) return []
@@ -1059,8 +1083,8 @@ function NativeSessionsWorkspace({
         agentRef: agent.chatRef, agentName: agent.name, title: agent.name, updatedAt: agent.lastActiveAt, unread: false
       })
     }
-    return [...listed.values()]
-  }, [summary])
+    return [...listed.values()].filter((chat) => !retiredCeoRefs.has(chat.agentRef))
+  }, [summary, retiredCeoRefs])
   useEffect(() => {
     if (!lkShell) return
     const update = () => {
@@ -1097,6 +1121,11 @@ function NativeSessionsWorkspace({
   const [selectedLinks, setSelectedLinks] = useState<NativeSessionLink[]>([])
   const [lineageError, setLineageError] = useState<string | null>(null)
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false)
+  const changeLkCompanyRuns = useCallback((view: CompanyRunView | null) => {
+    cancelLkCeoOpen()
+    setLkCompanyRuns(view)
+    if (view) setMobileDetailOpen(false)
+  }, [cancelLkCeoOpen])
   // A native metadata mutation happens outside the discovery cycle. Machine polling can legitimately
   // return an identical snapshot, so the Session list needs an explicit signal to re-read its
   // Sessions after a rename or delete instead of waiting up to 30s for its own refresh.
@@ -1516,6 +1545,8 @@ function NativeSessionsWorkspace({
     setSessionViewRevision((value) => value + 1)
     setMobileDetailOpen(true)
     if (lkShell) {
+      cancelLkCeoOpen()
+      setLkCompanyRuns(null)
       setLkAutoRead(autoReadReplies(target.key))
       setLkLiveKey(null)
       onCloseSettings?.()
@@ -1530,20 +1561,82 @@ function NativeSessionsWorkspace({
       setLkModelRequest(0)
       setLkFocusComposer(false)
     }
-  }, [lkShell, onCloseSettings])
+  }, [lkShell, onCloseSettings, cancelLkCeoOpen])
   const focusLkComposer = useCallback(() => setLkFocusComposer(true), [])
+  const resolveLkCeo = useCallback(async (signal: AbortSignal) => {
+    // Look up the current handoff; never guess from a title or try retired Paperclip chat.
+    const live = await readCompanyLive(AbortSignal.any([signal, AbortSignal.timeout(8_000)]))
+    signal.throwIfAborted()
+    const sessionId = live?.ceo.sessionId
+    if (!sessionId) throw new Error("The current CEO chat is not available yet. Try again after the handoff.")
+    const runtime = runtimesRef.current.find(({ machine, state }) => state === "online" && isPrimaryCeoBridge(machine.config))
+    const snapshot = runtime?.snapshot
+    const agent = snapshot?.agents.find(({ backend }) => backend === "omp")
+    if (!runtime || !snapshot || !agent) throw new Error("Pair or reconnect the ax42 server (port 4900) in App settings.")
+    const config = runtime.machine.config
+    const deadline = Date.now() + 8_000
+    const seen = new Set<string>()
+    let cursor: string | undefined
+    do {
+      signal.throwIfAborted()
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) break
+      const page = await discoverAgentNativeSessionPage(config, agent, cursor, undefined, remaining)
+      signal.throwIfAborted()
+      const record = page.records.find(({ session }) => session.id === sessionId)
+      if (record) {
+        const stillOnline = runtimesRef.current.some((current) => current.state === "online"
+          && current.snapshot?.machine.id === snapshot.machine.id && sameMachineConnection(current.machine.config, config))
+        if (stillOnline) return nativeSessionSurfaceTarget(snapshot.machine.id, config, record)
+        break
+      }
+      cursor = page.nextCursor
+      if (!cursor || seen.has(cursor)) break
+      seen.add(cursor)
+    } while (true)
+    throw new Error("The current CEO chat was not found on ax42. Try again after the handoff.")
+  }, [])
+  const openLkCeo = useCallback(async () => {
+    if (lkCeoRequest.current) return
+    const request = new AbortController()
+    lkCeoRequest.current = request
+    setLkCeoOpening(true)
+    setLkCeoError("")
+    const unavailable = (message: string) => { if (!request.signal.aborted) setLkCeoError(message) }
+    try {
+      const target = await resolveLkCeo(request.signal)
+      request.signal.throwIfAborted()
+      openSession(target)
+    } catch (error) {
+      unavailable(error instanceof Error ? error.message : "Could not open the current CEO chat. Check Tailscale and try again.")
+    } finally {
+      if (lkCeoRequest.current === request) {
+        lkCeoRequest.current = null
+        setLkCeoOpening(false)
+      }
+    }
+  }, [openSession, resolveLkCeo])
+  const startLkWeeklyMeeting = useCallback(async () => {
+    const target = await resolveLkCeo(AbortSignal.timeout(12_000))
+    const result = await sendNativeSessionPrompt(target, "[LK Chats · Start a team meeting]\nStart or continue today's weekly company meeting. Collect reports in the Paperclip meeting threads and post the CEO summary there.")
+    return result.status === "accepted"
+  }, [resolveLkCeo])
   const openCompanyChat = useCallback((agentRef: string) => {
+    if (retiredCeoRefs.has(agentRef) || isCompanyCeo({ agentRef })) { void openLkCeo(); return }
     const companyChat = companyChats.find((chat) => chat.agentRef === agentRef)
     if (!companyChat) return
+    cancelLkCeoOpen()
+    setLkCompanyRuns(null)
     onCloseSettings?.()
     setLkTab("chats")
     setMobileDetailOpen(false)
     setLkTeamRequest(null)
     const key = chatPinKey(companyChat)
     setLkAgentChat({ section: `chats/${companyChat.agentRef}`, title: companyChat.agentName, key })
-  }, [companyChats, onCloseSettings])
+  }, [companyChats, onCloseSettings, retiredCeoRefs, openLkCeo, cancelLkCeoOpen])
+  const lkCeoAction = useMemo(() => ({ open: openLkCeo, opening: lkCeoOpening, error: lkCeoError }), [openLkCeo, lkCeoOpening, lkCeoError])
   const lkList = useMemo<LkChatListOptions | undefined>(() => lkShell ? {
-    onSettings: () => { setLkTab("home"); onManageSettings() },
+    onSettings: () => { cancelLkCeoOpen(); setLkTab("home"); onManageSettings() },
     onRefresh: requestRefresh,
     onGroups: setLkGroups,
     onTeamError: setLkTeamError,
@@ -1551,8 +1644,9 @@ function NativeSessionsWorkspace({
     onCreated: focusLkComposer,
     promptTitles: lkPromptTitles,
     companyChats, workingCompanyRefs, onOpenCompanyChat: openCompanyChat,
+    onOpenCompanyRuns: () => changeLkCompanyRuns({}), ceo: lkCeoAction,
     pins: lkPins, onTogglePin: toggleLkPin, homeComposerSlot: lkHomeComposerSlot
-  } : undefined, [lkShell, lkTeamRequest, onManageSettings, requestRefresh, focusLkComposer, lkPromptTitles, companyChats, workingCompanyRefs, openCompanyChat, lkPins, toggleLkPin, lkHomeComposerSlot])
+  } : undefined, [lkShell, lkTeamRequest, onManageSettings, requestRefresh, focusLkComposer, lkPromptTitles, companyChats, workingCompanyRefs, openCompanyChat, changeLkCompanyRuns, lkCeoAction, cancelLkCeoOpen, lkPins, toggleLkPin, lkHomeComposerSlot])
 
   const markSessionDeleting = useCallback((key: string) => {
     setDeletingSessionKeys((current) => {
@@ -1780,6 +1874,8 @@ function NativeSessionsWorkspace({
       tab={lkTab}
       settings={settings}
       onTabChange={(tab) => {
+        cancelLkCeoOpen()
+        setLkCompanyRuns(null)
         closeLkLive()
         onCloseSettings?.()
         setLkTab(tab)
@@ -1801,14 +1897,18 @@ function NativeSessionsWorkspace({
         key: group.key, title: group.title, open: () => group.open(group.title)
       }))}
       teamFocus={lkTeamFocus}
+      onStartWeekly={startLkWeeklyMeeting}
       summary={summary}
       summaryState={summaryState}
       companyChat={lkAgentChat}
+      companyRuns={lkCompanyRuns}
+      onCompanyRunsChange={changeLkCompanyRuns}
+      ceo={lkCeoAction}
       onOpenAgent={openCompanyChat}
       onCloseAgent={() => setLkAgentChat(null)}
       theme={lkTheme}
       textSize={lkTextSize}
-      onOpenSettings={onManageSettings}
+      onOpenSettings={() => { cancelLkCeoOpen(); onManageSettings() }}
       onTeamOpenChat={(session) => {
         backToChats()
         setLkAgentChat(null)

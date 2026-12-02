@@ -70,6 +70,12 @@ installation.
 
 ## Chat and bridge compatibility
 
+Company history and alerts use the private Paperclip gate over Tailscale. The gate needs to serve
+`GET /lk/runs` (opaque `before` cursor and `historyLimited` flag), `GET /lk/runs/<uuid>/transcript` (chronological text), and
+`GET /lk/live` with task goal numbers, the current CEO session ID and alerts. These reads use
+the same app origins as `/lk/live` and require no new app secret. The CEO chat itself requires
+the separately paired ax42 OMP bridge on port 4900. See the [Company walkthrough](LK_CHATS_GUIDE.md#follow-company-work).
+
 For terminal-owned OMP chats, use a bridge with the writer guard and OMP 19.3.0 or later. The
 guard checks OMP's local write lease and live Collab hosts without opening the session in ACP.
 Terminal-owned chats stay readable, but LK Chats cannot send, stop, or change their model or

@@ -6,7 +6,8 @@ import { api } from '../api'
 import { LkSheet } from './chat-shell'
 import { homeActivity, type HomeAttention, type HomeChat, type HomeMachine, recentHomeChats } from './home-data'
 import { useHomeSnapshot } from './use-home-snapshot'
-import { actOnCompanyResource } from './company-operations'
+import { actOnCompanyResource, companyRunTitle, isCompanyCeo, nativeCompanyTask, type CompanyRun } from './company-operations'
+import type { LkCeoAction } from './chat-list-view'
 import type { BoardInboxItem, CompanySummary } from './unified'
 
 export type LkHomeData = { loading: boolean; machines: HomeMachine[]; pinned: HomeChat[]; chats: HomeChat[]; setComposerSlot: (element: HTMLDivElement | null) => void }
@@ -30,6 +31,7 @@ const percent = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
 const quotas = [['anthropic', 'Claude'], ['codex', 'Codex']] as const
 const windows = [['fiveHour', '5-hour'], ['weekly', 'Weekly']] as const
 const outcomeLabels = { finished: '✓ Finished', stopped: '⏸ Stopped', error: '⚠ Error' }
+const alertDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 type Action = { key: string; title: string; label: 'Stop' | 'Approve' | 'Reject'; scope?: 'company'; token?: string; run: () => Promise<void> }
 function elapsed(start: number, now: number) {
@@ -38,14 +40,16 @@ function elapsed(start: number, now: number) {
   return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`
 }
 
-export function LkHomeDashboard({ home, summary, state, onSettings, onTeam, onApprovalDetails, onOpenAgent }: {
+export function LkHomeDashboard({ home, summary, state, ceo, onSettings, onTeam, onApprovalDetails, onOpenAgent, onOpenRun }: {
   home: LkHomeData
   summary: CompanySummary | null
   state: 'loading' | 'ready' | 'offline'
+  ceo: LkCeoAction
   onSettings: () => void
   onTeam: () => void
   onApprovalDetails: (item: BoardInboxItem) => void
   onOpenAgent: (agentRef: string) => void
+  onOpenRun: (run: CompanyRun) => void
 }) {
   const recent = recentHomeChats(home.chats)
   const running = home.chats.filter((chat) => chat.working)
@@ -60,7 +64,9 @@ export function LkHomeDashboard({ home, summary, state, onSettings, onTeam, onAp
   const board = summary?.inbox.items?.filter((item) => item.kind === 'approval') ?? []
   const workingRuns = company?.runs.filter(({ status }) => status === 'running') ?? []
   const activeCompanyAgentIds = new Set(workingRuns.map(({agentId}) => agentId))
-  const workingAgents = summary?.agents.filter(({ id, status }) => status === 'running' && !activeCompanyAgentIds.has(id)) ?? []
+  const workingAgents = summary?.agents.filter((agent) => agent.status === 'running' && !activeCompanyAgentIds.has(agent.id)
+    && !isCompanyCeo({ agentRef: agent.chatRef, name: agent.name, role: agent.role })) ?? []
+  const alerts = company?.ceo.alerts ?? []
   const hasWorking = running.length + workingRuns.length + workingAgents.length > 0
   const [now, setNow] = useState(Date.now)
   const [confirmation, setConfirmation] = useState<Action | null>(null)
@@ -130,15 +136,23 @@ export function LkHomeDashboard({ home, summary, state, onSettings, onTeam, onAp
               </div>
             </article>})}{(summary?.approvals.pending ?? 0) > board.length ? <p className="lk-ops-hint">More company approvals are available in Team → Approvals.</p> : null}</div>
           </section> : null}
+          {alerts.length ? <section className="lk-ops-panel lk-ops-needs" aria-label="CEO alerts"><h2><AlertIcon size={17} /> CEO alerts</h2>
+            <div className="lk-ops-stack">{alerts.map((alert) => <article className="lk-ops-need" key={alert.id}>
+              <small><time dateTime={new Date(alert.at).toISOString()}>{alertDate.format(alert.at)}</time></small>
+              <p className="lk-run-text" dir="auto">{alert.text}</p>
+            </article>)}</div>
+          </section> : null}
           <section className="lk-ops-panel" aria-label="Working now"><h2><CommandIcon size={17} /> Working now</h2>
             {!hasWorking && (home.loading || company === undefined) ? <div className="lk-ops-skeleton" role="status" aria-label="Loading running chats" /> : null}
-            {!hasWorking && !home.loading && company !== undefined ? <p className="lk-ops-hint">No agents are working. Ask an agent to start.</p> : null}
+            {!hasWorking && !home.loading && company !== undefined ? <p className="lk-ops-hint">{company === null ? 'No active chats found.' : 'No agents are working. Ask an agent to start.'}</p> : null}
             <div className="lk-ops-stack">{running.map((chat) => {
               const observed = activity[chat.key]
               const target = chat.target
               const token = observed?.operationToken
+              const task = target?.backend === 'omp' ? nativeCompanyTask(chat.title, company?.tasks) : null
+              const context = task ? [task.department, task.issueKey, task.goalNumber === undefined ? 'Goal not reported' : `Goal ${task.goalNumber}`, chat.subtitle].filter(Boolean).join(' · ') : chat.subtitle
               return <article className="lk-ops-work" key={chat.key}>
-                <button type="button" className="lk-ops-open" disabled={chat.disabled} onClick={chat.open}><strong><bdi>{chat.title}</bdi></strong><small><bdi>{chat.subtitle}</bdi></small><p><bdi>{observed?.step || (observed === undefined ? 'Checking current step…' : 'Working · no step reported')}</bdi></p></button>
+                <button type="button" className="lk-ops-open" disabled={chat.disabled} onClick={chat.open}><strong><bdi>{task?.issueTitle ?? chat.title}</bdi></strong><small><bdi>{context}</bdi></small><p><bdi>{observed?.step || (observed === undefined ? 'Checking current step…' : 'Working · no step reported')}</bdi></p></button>
                 <div className="lk-ops-work-meta">{observed?.startedAt ? <time dir="ltr">{elapsed(observed.startedAt, now)}</time> : null}
                   {target?.canStop ? <button type="button" className="lk-icon lk-ops-stop" disabled={chat.disabled || !token} aria-label={`Stop ${chat.title}`} onClick={() => { if (token) setConfirmation({ key: chat.key, title: chat.title, label: 'Stop', token, run: async () => {
                     const latest = await api.loadMessagePage(target.config, target.sessionID, target.directory, undefined, 24, true, true)
@@ -149,11 +163,10 @@ export function LkHomeDashboard({ home, summary, state, onSettings, onTeam, onAp
                 </div>
               </article>
             })}{workingRuns.map((run) => {
-              const agent = summary?.agents.find(({id}) => id === run.agentId)
-              const title = run.title || run.agentName
+              const title = companyRunTitle(run)
               return <article className="lk-ops-work" key={`run:${run.runId}`}>
-                <button type="button" className="lk-ops-open" disabled={!agent} onClick={() => { if (agent) onOpenAgent(agent.chatRef) }}>
-                  <strong><bdi>{title}</bdi></strong><small><bdi>{[run.agentName, run.issueKey, 'Company'].filter(Boolean).join(' · ')}</bdi></small><p><bdi>{run.step || 'Working · no step reported'}</bdi></p></button>
+                <button type="button" className="lk-ops-open" onClick={() => onOpenRun(run)}>
+                  <strong><bdi>{title}</bdi></strong><small><bdi>{run.agentName} · Paperclip{run.goalNumber === undefined ? ' · Goal not reported' : ''}</bdi></small><p><bdi>{run.step || 'Working · no step reported'}</bdi></p></button>
                 <div className="lk-ops-work-meta">{run.startedAt ? <time dir="ltr">{elapsed(run.startedAt, now)}</time> : null}
                   <button type="button" className="lk-icon lk-ops-stop" aria-label={`Stop ${title}`} onClick={() => setConfirmation({key:`run:${run.runId}`,title,label:'Stop',scope:'company',run:()=>actOnCompanyResource(run.runId,'cancel')})}><StopCircleIcon size={19} /></button>
                 </div>
@@ -164,7 +177,8 @@ export function LkHomeDashboard({ home, summary, state, onSettings, onTeam, onAp
                 {!company ? <button type="button" className="lk-secondary" onClick={onTeam}>Open in Company</button> : null}
               </div>
             </article>)}</div>
-            {state === 'offline' ? <p className="lk-ops-hint">Company status offline{summary ? ' · last update shown' : ''}.</p> : null}
+            {state === 'offline' ? <p className="lk-ops-hint">Company status offline{summary ? ' · last update shown' : ''}.</p>
+              : company === null ? <p className="lk-ops-hint">Paperclip run status unavailable.</p> : null}
           </section>
           <section className="lk-ops-panel lk-ops-recent-panel" aria-label="Recent chats"><h2><RefreshIcon size={17} /> Recent</h2>
             {!recent.length ? <p className="lk-ops-hint">{home.loading ? 'Loading recent chats…' : 'Chats will appear here after you use them.'}</p> : null}
@@ -203,8 +217,11 @@ export function LkHomeDashboard({ home, summary, state, onSettings, onTeam, onAp
             </article></div>
           </section>
           <section className="lk-ops-panel" aria-label="Pinned chats"><h2><PinIcon size={17} pinned /> Pinned</h2>
-            {home.pinned.length ? <div className="lk-ops-pin-list">{home.pinned.map((chat) => <button type="button" key={chat.key} className="lk-secondary" disabled={chat.disabled} onClick={chat.open} title={chat.subtitle}><PinIcon pinned size={14} /><span>{chat.title}</span></button>)}</div>
-              : <p className="lk-ops-hint">{home.loading ? 'Loading pinned chats…' : 'Pin any chat to keep it one tap away.'}</p>}
+            <div className="lk-ops-pin-list">
+              <button type="button" className="lk-secondary" disabled={ceo.opening} onClick={ceo.open}><PinIcon pinned size={14} /><span>{ceo.opening ? 'Opening CEO…' : 'Chat with CEO'}</span></button>
+              {home.pinned.map((chat) => <button type="button" key={chat.key} className="lk-secondary" disabled={chat.disabled} onClick={chat.open} title={chat.subtitle}><PinIcon pinned size={14} /><span>{chat.title}</span></button>)}
+            </div>
+            {ceo.error ? <p className="lk-inline-error" role="alert">{ceo.error}</p> : null}
           </section>
         </div>
       </div>

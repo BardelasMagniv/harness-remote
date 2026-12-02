@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes } from "react"
-import { CloseIcon, LoadingIcon, PinIcon, PlusIcon, SearchIcon } from "../Icons"
+import { ChatIcon, CloseIcon, LoadingIcon, PinIcon, PlusIcon, SearchIcon } from "../Icons"
 import type { BackendKind, MachineAgentHost } from "../types"
 import { duplicateChatLabels, groupChats, withPromptTitle, type ChatStatus, type GroupedChat } from "./chat-list"
 import { LkSheet } from "./chat-shell"
@@ -8,6 +8,7 @@ import { LkRouteSheet, lkComposeRoutes } from "./home-composer"
 import type { HomeAttention } from "./home-data"
 import type { NativeSessionSurfaceTarget } from "../native-session-discovery"
 import type { CompanyChat, StandupSession } from "./unified"
+import { nativeCompanyTask } from "./company-operations"
 
 export type LkChatRow = {
   routeKey: string
@@ -34,6 +35,7 @@ export type LkChatRow = {
 export type LkChatGroup = GroupedChat<LkChatRow>
 export type LkMachineChoice = { id: string; label: string; agents: MachineAgentHost[] }
 export type LkProjectChoice = { id: string; label: string; path: string }
+export type LkCeoAction = { open: () => void; opening: boolean; error: string }
 export type LkChatListOptions = {
   onSettings: () => void
   onRefresh: () => void
@@ -45,6 +47,8 @@ export type LkChatListOptions = {
   companyChats: CompanyChat[]
   workingCompanyRefs: ReadonlySet<string>
   onOpenCompanyChat: (agentRef: string) => void
+  onOpenCompanyRuns: () => void
+  ceo: LkCeoAction
   pins: readonly string[]
   onTogglePin: (key: string) => void
   homeComposerSlot: HTMLDivElement | null
@@ -103,7 +107,7 @@ export function LkChatList(props: Props) {
   const filterIsSearch = query !== null
   const needle = (query || "").trim().toLowerCase()
   const visible = filteredGroups.filter((chat) =>
-    filter !== "company" &&
+    (filter !== "company" || (chat.backend === "omp" && nativeCompanyTask(chat.title) !== null)) &&
     (!chat.neverUsed || Boolean(needle)) &&
     (filter !== "needs" || chat.status === "needs") && (filter !== "working" || chat.status === "working") &&
     (!needle || [chat.title, chat.project, chat.agent, chat.sessionId, ...chat.accounts.map((account) => account.machine)].some((value) => value.toLowerCase().includes(needle))))
@@ -223,11 +227,20 @@ export function LkChatList(props: Props) {
     </div>
     <div className="lk-list-scroll" ref={listRef}>
       {error ? <p className="lk-inline-error" role="alert">{error}</p> : null}
+      {props.ceo.error ? <p className="lk-inline-error" role="alert">{props.ceo.error}</p> : null}
+      {filter === "company" && !needle ? <section className="lk-list-section" aria-label="Company shortcuts">
+        <button className="lk-chat-row" type="button" disabled={props.ceo.opening} onClick={props.ceo.open}>
+          <PinIcon pinned size={15} /><span className="lk-row-text"><strong>{props.ceo.opening ? "Opening CEO…" : "Chat with CEO"}</strong><small>Current native chat</small></span>
+        </button>
+        <button className="lk-chat-row" type="button" onClick={props.onOpenCompanyRuns}>
+          <ChatIcon size={16} /><span className="lk-row-text"><strong>Paperclip runs</strong><small>Read-only agent transcripts</small></span>
+        </button>
+      </section> : null}
       {section("Needs you", needs)}
       {section("Pinned", pinned)}
       {section("Recent", recent)}
       {!needs.length && !pinned.length && !recent.length ? <div className="lk-empty" role="status">
-        {filter === "company" ? <strong>{needle ? "No matching company chats" : "No company chats to show"}</strong>
+        {filter === "company" ? <strong>{needle ? "No matching company chats" : "No other company chats to show"}</strong>
           : connecting || loadingOlder ? <><LoadingIcon size={20} /><strong>Loading chats…</strong></>
           : !machineLabels.length ? <><strong>Connect a machine to see your chats.</strong><button className="lk-secondary" type="button" onClick={onSettings}>Open Settings</button></>
           : !machines.length ? <><strong>No machines available</strong><button className="lk-secondary" type="button" onClick={onRefresh}>Retry</button></>

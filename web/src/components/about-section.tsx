@@ -75,7 +75,14 @@ export function AboutSection({ t, skin, onSkinChange, lk = false }: { t: Transla
         <strong>{t("settings.aboutContributors")}</strong>
         <span>GitHub ›</span>
       </a>
-      {lk ? <details className="lk-font-license"><summary>Inter Variable font license</summary><pre>{interLicense}</pre></details> : null}
+      {lk ? <>
+        <details className="lk-font-license">
+          <summary>LK Chats guide: Company</summary>
+          <p>Open <strong>Chats → Company → Paperclip runs</strong> to find read-only transcripts by agent, newest first. Pick a run to see its task, goal, status and messages. Use <strong>Load older runs</strong> for more history. Paperclip may not retain every older run.</p>
+          <p>On <strong>Home → Working now</strong>, tap a native task to open its chat or a Paperclip run to read its transcript. <strong>Home → Pinned → Chat with CEO</strong> opens the current ax42 chat. Watch for <strong>CEO alerts</strong> on Home.</p>
+        </details>
+        <details className="lk-font-license"><summary>Inter Variable font license</summary><pre>{interLicense}</pre></details>
+      </> : null}
     </div>
   )
 }

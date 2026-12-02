@@ -188,6 +188,20 @@
 }
 .lk-inbox .lk-list-scroll { width: min(100%, 860px); margin-inline: auto; }
 .lk-inbox .lk-empty a { color: inherit; text-underline-offset: 3px; }
+.lk-run-history { width: min(100%, 860px); margin-inline: auto; }
+.lk-run-guide { padding: 12px var(--lk-pad) 4px; }
+.lk-run-row > svg { margin-block-start: 2px; color: var(--muted-strong); }
+.lk-run-row .lk-row-text strong { white-space: normal; overflow-wrap: anywhere; }
+.lk-run-history .lk-list-end { gap: 8px; justify-items: center; text-align: center; }
+.lk-run-summary { margin-block-end: 20px; padding-block-end: 14px; border-block-end: 1px solid var(--border); overflow-wrap: anywhere; }
+.lk-run-summary h2 { margin: 0 0 10px; font-size: 1.1rem; }
+.lk-run-summary dl { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
+.lk-run-summary dt, .lk-run-messages strong { color: var(--muted-strong); font-size: .82rem; }
+.lk-run-summary dd { margin: 0; }
+.lk-run-messages { display: grid; gap: 12px; padding: 0; margin: 14px 0 0; list-style: none; }
+.lk-run-messages li { padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); }
+.lk-run-messages p { margin: 5px 0 0; }
+.lk-run-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .lk-segments { display: flex; align-items: center; gap: 3px; padding: 2px; }
 .lk-segments button { min-height: 36px; border-color: transparent; }
 .lk-segments button[aria-pressed='true'] { border-color: var(--border); }
