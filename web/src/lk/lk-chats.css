@@ -371,6 +371,20 @@
 .lk-machine-group > .uw-machine-config-card { margin: 0; border: 0; border-radius: 0; border-top: 1px solid var(--border); }
 .lk-settings .lk-machine-group .uw-machine-config-card { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 0; }
 .lk-settings .lk-machine-group .uw-machine-config-actions { position: static; flex-wrap: wrap; justify-content: start; padding-inline-start: 0; }
+@media (max-width: 780px) {
+  /* The upstream compact skin floats these controls beside a shorter, icon-only row. */
+  :root[data-lk-app] .lk-settings .lk-machine-group .uw-machine-config-card {
+    display: flex !important; flex-direction: column; align-items: stretch !important;
+    padding: 10px !important; gap: 8px !important; border-radius: 8px !important;
+  }
+  :root[data-lk-app] .lk-settings .lk-machine-group .uw-machine-config-card::before { content: none; }
+  :root[data-lk-app] .lk-settings .lk-machine-group .uw-machine-card-header {
+    padding-inline: 0 !important; min-height: 0;
+  }
+  :root[data-lk-app] .lk-settings .lk-machine-group .uw-machine-config-actions {
+    position: static !important; width: 100% !important; flex-wrap: wrap !important;
+  }
+}
 
 @media (min-width: 840px) {
   .lk-shell:has(> .lk-tabs) { padding-inline-start: 72px; }
