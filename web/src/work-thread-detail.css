@@ -103,6 +103,29 @@
 }
 .tdw-conversation-event.error { color: var(--td3-red-text); border-color: var(--td3-red-border); background: var(--td3-red-soft); }
 
+.tdw-takeover-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  padding: 2px 4px 2px 12px;
+  font-size: 13px;
+  text-align: start;
+}
+.tdw-takeover-control span { overflow-wrap: anywhere; }
+.tdw-takeover-control button {
+  flex: none;
+  min-height: 44px;
+  padding-inline: 12px;
+  border: 1px solid var(--td3-border);
+  border-radius: 999px;
+  background: var(--td3-panel);
+  color: var(--td3-text);
+  font: inherit;
+  cursor: pointer;
+}
+.tdw-takeover-control button:disabled { cursor: wait; opacity: 0.6; }
+
 .tdw-attention {
   flex: none;
   max-height: 42%;

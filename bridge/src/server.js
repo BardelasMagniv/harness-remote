@@ -281,8 +281,6 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
     assistantMessageIDsSeparateReplies: profile.assistantMessageIDsSeparateReplies === true,
     midTurnPrompt: profile.capabilities?.midTurnPrompt
   })
-  const takeover = backend === "omp" ? createOwnerTakeoverBinding(service) : undefined
-  if (takeover) service.enableOwnerTakeover(takeover.policy)
   const hiddenSessionIDs = serviceOptions?.hiddenSessionIDs
   const terminalHost = async (id, directory) => {
     if (!terminal || hiddenSessionIDs?.has(id)) return undefined
@@ -441,7 +439,7 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
       }
     }
     const sessions = [...visible.values()]
-    if (!includeIndexMetadata) return { sessions }
+    if (!includeIndexMetadata) return { sessions, nextCursor: page.nextCursor }
     // Directory classification is additive metadata on this experimental route. Deduplicate by
     // native cwd and cap filesystem concurrency so a large native index cannot fan out stat calls.
     const directories = [...new Set(sessions.map((session) => session.directory).filter((value) => typeof value === "string" && value))]
@@ -453,6 +451,13 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
       ...(page.nextCursor ? { nextCursor: page.nextCursor } : {})
     }
   }
+
+  const takeover = backend === "omp" ? createOwnerTakeoverBinding(service, {
+    list: (cursor) => listVisibleSessionMetadata(undefined, cursor),
+    terminalHost,
+    hidden: (id) => hiddenSessionIDs?.has(id)
+  }) : undefined
+  if (takeover) service.enableOwnerTakeover(takeover.policy, takeover.manual)
 
   const server = http.createServer(guardRequestHandler(async (request, response) => {
     applyCorsHeaders(request, response, config)
@@ -612,12 +617,18 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
         return
       }
 
-      const sessionMatch = /^\/session\/([^/]+)(?:\/(message|prompt_async|abort|todo|diff|action|command|queue|mode|ownership|takeover-activity)(?:\/([^/]+))?)?$/.exec(url.pathname)
+      const sessionMatch = /^\/session\/([^/]+)(?:\/(message|prompt_async|abort|todo|diff|action|command|queue|mode|ownership|takeover-activity|takeover-back)(?:\/([^/]+))?)?$/.exec(url.pathname)
       if (sessionMatch) {
         const [, sessionID, operation, actionID] = sessionMatch
         if (operation === "takeover-activity" && request.method === "POST" && !actionID) {
+          service.ownerPresence(sessionID)
+          writeJSON(response, 200, { answeredAt: service.takeoverReceipt(sessionID),
+            controller: service.takeoverController(sessionID) })
+          return
+        }
+        if (operation === "takeover-back" && request.method === "POST" && !actionID && takeover) {
           service.ownerActivity(sessionID)
-          writeJSON(response, 200, { answeredAt: service.takeoverReceipt(sessionID) })
+          writeJSON(response, 200, { controller: null })
           return
         }
         if (request.method === "POST" || request.method === "PATCH" || request.method === "DELETE") {

@@ -664,6 +664,10 @@ export class AcpService {
   #takeover
   #takeoverRaw = new WeakMap()
   #takeoverReceipts = new Map()
+  #manualTakeover
+  #manualTurns = new Map()
+  #takeoverLiveText = new Map()
+  #manualSweep
   #askCalls = new Map()
   #mcpServers
   // Bounds come from TranscriptCache: the 24MB weight budget governs, and the entry cap only stops
@@ -968,7 +972,12 @@ export class AcpService {
   }
 
   #forgetOpenSessions(sessionIDs) {
-    for (const sessionID of sessionIDs) this.#takeover?.ended(sessionID)
+    for (const sessionID of sessionIDs) {
+      this.#takeover?.ended(sessionID)
+      this.#manualTakeover?.activity(sessionID)
+      this.#manualTurns.delete(sessionID)
+      this.#takeoverLiveText.delete(sessionID)
+    }
     for (const sessionID of sessionIDs) {
       this.#loaded.delete(sessionID)
       this.#acpOpenSessions.delete(sessionID)
@@ -1088,7 +1097,7 @@ export class AcpService {
   replyQuestion(id, answers, directory, takeover = false) {
     const question = this.#questions.get(id)
     if (!question || question.announceTimer || (directory && question.directory && !sameDirectory(question.directory, directory))) return false
-    if (!takeover) this.ownerActivity(question.sessionID)
+    if (!takeover) this.ownerActivity(question.sessionID, true)
     const result = answers === null ? { action: "decline" } : answerAcpQuestion(question.fields, answers)
     this.#acp.replyQuestion(question.rpcID, result)
     this.#questions.delete(id)
@@ -1145,7 +1154,7 @@ export class AcpService {
   async replyPermission(requestID, reply, directory, takeoverClaim) {
     const permission = this.#permissions.get(requestID)
     if (!permission || (directory && permission.directory && !sameDirectory(permission.directory, directory))) return false
-    if (!takeoverClaim) this.ownerActivity(permission.sessionID)
+    if (!takeoverClaim) this.ownerActivity(permission.sessionID, true)
     if (!permission.metadata.availableReplies.includes(reply)) throw new Error(`Permission reply ${reply} is not offered by the harness`)
     if (await this.#acp.replyPermission(permission.sessionID, permission.rpcID, reply, takeoverClaim) === false) return false
     this.#permissions.delete(requestID)
@@ -1154,26 +1163,45 @@ export class AcpService {
     return true
   }
 
-  enableOwnerTakeover(policy) {
+  enableOwnerTakeover(policy, manual) {
     this.#takeover = policy
+    this.#manualTakeover = manual
   }
 
-  ownerActivity(sessionID) {
+  ownerPresence(sessionID) {
     this.#takeover?.activity(sessionID)
   }
 
-  #observeTakeover(item, kind) {
+  ownerActivity(sessionID, retainTurn = false) {
+    this.ownerPresence(sessionID)
+    const released = this.#manualTakeover?.activity(sessionID)
+    if (retainTurn) this.#manualTurns.delete(sessionID)
+    else this.#stopManualTurn(sessionID)
+    if (released) this.takeoverChanged(sessionID)
+  }
+
+  takeoverController(sessionID) {
+    const state = this.#manualTakeover?.current(sessionID)
+    return state ? { reason: state.reason, expiresAt: state.expiresAt } : null
+  }
+
+  takeoverChanged(sessionID) {
+    this.#emit("session.updated", sessionID)
+  }
+
+  #observeTakeover(item, kind, manual = false) {
     if (!this.#takeover || !item || item.announceTimer) return
     const raw = this.#takeoverRaw.get(item)
     // Do not delegate opaque MCP elicitations: they can be authorization UI, not user questions.
-    if (!raw || (kind === "question" && (!item.callID || !raw.toolInput))) return
-    return this.#takeover.observe({ sessionID: item.sessionID, id: item.id, kind, raw: [item.directory, raw] })
+    if (!raw || (kind === "question" && (!item.callID || !raw.toolInput
+      || (manual && raw.params?.toolCallId !== item.callID)))) return
+    return this.#takeover.observe({ sessionID: item.sessionID, id: item.id, kind, raw: [item.directory, raw], manual })
   }
 
-  #locateTakeover(ref) {
+  #locateTakeover(ref, manual = false) {
     const item = this.#questions.get(ref.request_id)
-    if (item) return this.#observeTakeover(item, "question")
-    return this.#observeTakeover(this.#permissions.get(ref.request_id), "permission")
+    if (item) return this.#observeTakeover(item, "question", manual)
+    return this.#observeTakeover(this.#permissions.get(ref.request_id), "permission", manual)
   }
 
   takeoverInventory() {
@@ -1188,15 +1216,42 @@ export class AcpService {
   }
 
   takeoverRead(ref) {
-    if (!this.#locateTakeover(ref) || !this.#takeover.ready(ref)) return null
+    if (this.#manualTakeover?.current(ref.session) || !this.#locateTakeover(ref) || !this.#takeover.ready(ref)) return null
+    const pending = this.takeoverInventory().filter((item) => item.session === ref.session && this.#takeover.ready(item))
+    return this.#takeoverPacket(ref.session, pending)
+  }
+
+  takeoverTitle(sessionID) {
+    const session = this.#sessions.get(sessionID)
+    if (!session || this.#deletedSessions.has(sessionID) || !this.#acpOpenSessions.has(sessionID)
+      || this.#adoptedSessions.has(sessionID) || session.parentSessionId) return null
+    return (session.title || this.#titles.get(sessionID) || `Session ${sessionID.slice(0, 8)}`).slice(0, 160)
+  }
+
+  async takeoverObserve(sessionID, disabled) {
+    if (!this.takeoverTitle(sessionID) || disabled()) return null
+    const lease = this.#manualTakeover?.current(sessionID)
+    const pending = []
+    if (lease) {
+      for (const [kind, cards] of [["question", this.#questions], ["permission", this.#permissions]]) {
+        for (const item of cards.values()) {
+          if (item.sessionID !== sessionID) continue
+          const record = this.#observeTakeover(item, kind, true)
+          if (record) pending.push(record)
+          if (pending.length === 4) break
+        }
+        if (pending.length === 4) break
+      }
+      this.#manualTakeover.claim(sessionID, lease.id, "read")
+    }
+    return this.#takeoverPacket(sessionID, pending)
+  }
+
+  #takeoverPacket(sessionID, items) {
     const bounded = (value, max) => typeof value === "string" && value.length <= max ? value : null
     // In-memory live messages only. Never load journals or export tool input/output or reasoning.
-    const tail = (this.#messages.get(ref.session) ?? []).slice(-8).map(({ info, parts }) => {
-      const text = parts.find((part) => part.type === "text")?.text
-      return { role: info.role, text: bounded(text, 2000) }
-    })
-    const pending = this.takeoverInventory().filter((item) => item.session === ref.session && this.#takeover.ready(item))
-      .slice(0, 4).map((item) => {
+    const tail = (this.#takeoverLiveText.get(sessionID) ?? []).map(({ role, text }) => ({ role, text: bounded(text, 2000) }))
+    const pending = items.slice(0, 4).map((item) => {
         const permission = this.#permissions.get(item.request_id)
         if (permission) {
           const { toolName, toolKind, path } = permission.metadata
@@ -1215,10 +1270,21 @@ export class AcpService {
     return this.#takeoverReceipts.get(sessionID) ?? null
   }
 
-  async takeoverAnswer(ref, answer) {
-    const current = this.#locateTakeover(ref)
-    if (!current || !this.#takeover.authorize(ref, answer)) return false
-    const claim = () => this.#locateTakeover(ref) && this.#takeover.authorize(ref, answer) && this.#takeover.reserve(ref.session)
+  async takeoverAnswer(ref, answer, leaseID) {
+    const manual = leaseID !== undefined
+    const current = this.#locateTakeover(ref, manual)
+    if (!current || !this.#takeover.authorize(ref, answer, manual)) return false
+    const claim = () => {
+      if (!this.#locateTakeover(ref, manual) || !this.#takeover.authorize(ref, answer, manual)) return false
+      const lease = this.#manualTakeover?.current(ref.session)
+      if (manual ? lease?.id !== leaseID : Boolean(lease)) return false
+      if (!this.#takeover.reserve(ref.session)) return false
+      if (manual) {
+        if (!this.#manualTakeover.claim(ref.session, leaseID, "answer")) return false
+        this.#watchManualTurn(ref.session, leaseID)
+      }
+      return true
+    }
     // The provider may hand off to the underlying ACP client asynchronously. Repeat the check
     // inside that handoff, immediately before ACP synchronously claims its native rpc ID.
     const applied = current.kind === "question"
@@ -1233,10 +1299,66 @@ export class AcpService {
     return { answered_at: Math.floor(time / 1000) }
   }
 
+  #watchManualTurn(sessionID, leaseID) {
+    this.#manualTurns.set(sessionID, { leaseID, generation: this.#turnGenerations.get(sessionID) })
+    if (this.#manualSweep) return
+    this.#manualSweep = setInterval(() => {
+      for (const [id, { leaseID, generation }] of this.#manualTurns) {
+        if (!this.#active.has(id) || this.#turnGenerations.get(id) !== generation) this.#manualTurns.delete(id)
+        else if (this.#manualTakeover.current(id)?.id !== leaseID) this.#stopManualTurn(id)
+      }
+      if (!this.#manualTurns.size) {
+        clearInterval(this.#manualSweep)
+        this.#manualSweep = undefined
+      }
+    }, 250)
+    this.#manualSweep.unref?.()
+  }
+
+  #stopManualTurn(sessionID) {
+    const turn = this.#manualTurns.get(sessionID)
+    this.#manualTurns.delete(sessionID)
+    if (turn && this.#active.has(sessionID) && this.#turnGenerations.get(sessionID) === turn.generation) {
+      try { this.#abort(sessionID) } catch { /* The adapter may have already closed. */ }
+    }
+  }
+
+  takeoverAbort(sessionID, leaseID) {
+    if (!this.#active.has(sessionID) || !this.#acpOpenSessions.has(sessionID)
+      || !this.#manualTakeover.claim(sessionID, leaseID, "abort")) return false
+    this.#abort(sessionID)
+    return true
+  }
+
+  takeoverRelease(sessionID, leaseID) {
+    if (!this.#manualTakeover.claim(sessionID, leaseID, "release")) return false
+    this.#stopManualTurn(sessionID)
+    this.takeoverChanged(sessionID)
+    return true
+  }
+
+  async takeoverPrompt(sessionID, leaseID, text) {
+    if (typeof this.#acp.withSession === "function") return null
+    return this.#serializePrompt(sessionID, async () => {
+      if (this.#manualTakeover.current(sessionID)?.id !== leaseID || this.#isBusy(sessionID)
+        || !this.takeoverTitle(sessionID)) return null
+      await this.#requireSessionDirectory(this.#sessions.get(sessionID))
+      if (!this.takeoverTitle(sessionID) || this.#isBusy(sessionID)) return null
+      const messageID = this.#startTurn(sessionID, text, false, [], () => {
+        if (!this.#manualTakeover.claim(sessionID, leaseID, "prompt")) return false
+        this.#watchManualTurn(sessionID, leaseID)
+        return true
+      })
+      return messageID ? { message_id: messageID } : null
+    })
+  }
+
   /** Stop the idle/LRU sweep. The adapter close path owns the native Sessions themselves. */
   dispose() {
     if (this.#lifecycleTimer) clearInterval(this.#lifecycleTimer)
+    if (this.#manualSweep) clearInterval(this.#manualSweep)
     this.#lifecycleTimer = undefined
+    this.#manualSweep = undefined
   }
 
   #startLifecycleSweep() {
@@ -1546,6 +1668,7 @@ export class AcpService {
   }
 
   async renameSession(sessionID, title) {
+    this.ownerActivity(sessionID)
     await this.#restoreTitleIndex()
     const normalized = title.trim().replace(/\s+/g, " ")
     if (!normalized) throw new Error("A session title is required")
@@ -1692,6 +1815,7 @@ export class AcpService {
   }
 
   async deleteSession(sessionID) {
+    this.ownerActivity(sessionID)
     this.#deferredNativeRenames.delete(sessionID)
     await this.#restoreTitleIndex()
     // A Session deleted by a pre-index Harness Remote may already carry deleted:true only in its
@@ -2430,6 +2554,7 @@ export class AcpService {
    * `{ disposition: "started" | "queued" | "steered", messageID }`.
    */
   async prompt(sessionID, text, model, attachments = [], variant) {
+    this.ownerActivity(sessionID)
     return this.#serializePrompt(sessionID, () =>
       this.#withNativeSession(sessionID, () => this.#prompt(sessionID, text, model, attachments, variant)))
   }
@@ -2531,7 +2656,8 @@ export class AcpService {
   }
 
   /** Returns the id of the recorded prompt when this call records it. */
-  #startTurn(sessionID, text, recorded = false, attachments = []) {
+  #startTurn(sessionID, text, recorded = false, attachments = [], takeoverClaim) {
+    if (takeoverClaim && !takeoverClaim()) return null
     // From the first turn this bridge runs, its own stream is the live record for the session, the
     // same way taking ownership of an external session stops the journal being re-read for it.
     this.#adoptedSessions.delete(sessionID)
@@ -2539,6 +2665,8 @@ export class AcpService {
     this.#discardAdoptedTurn(sessionID)
     const generation = (this.#turnGenerations.get(sessionID) ?? 0) + 1
     this.#turnGenerations.set(sessionID, generation)
+    const manual = takeoverClaim && this.#manualTurns.get(sessionID)
+    if (manual) manual.generation = generation
     this.#cancelledSessions.delete(sessionID)
     this.#promptedSessions.add(sessionID)
     this.#turnResponseObserved.delete(sessionID)
@@ -2558,7 +2686,7 @@ export class AcpService {
     void this.#requestPromptWithRecovery(sessionID, {
       sessionId: sessionID,
       prompt: this.#promptBlocks(text, attachments)
-    }).then(async (result) => {
+    }, Boolean(takeoverClaim)).then(async (result) => {
       if (typeof result?.stopReason === "string") turnCompletion.stopReason = result.stopReason
       if (this.#requireAssistantResponse && !this.#turnResponseObserved.has(sessionID)) {
         await new Promise((resolve) => setTimeout(resolve, this.#promptSettleMs || 50))
@@ -2813,11 +2941,11 @@ export class AcpService {
     this.#adoptedTurnSweep.unref?.()
   }
 
-  async #requestPromptWithRecovery(sessionID, params) {
+  async #requestPromptWithRecovery(sessionID, params, noReplay = false) {
     try {
       return await this.#acp.request("session/prompt", params, 300_000)
     } catch (error) {
-      if (!this.#recoverMissingSessionOnPrompt || !missingAcpSession(error)) throw error
+      if (noReplay || !this.#recoverMissingSessionOnPrompt || !missingAcpSession(error)) throw error
       // The replay below rebuilds the transcript from what the harness stored, which does not yet
       // include this turn's prompt: the adapter refused it. Keep the turn as recorded, and start its
       // reply in a message of its own rather than in the last one the replay produced.
@@ -2936,6 +3064,7 @@ export class AcpService {
 
   /** Cancelling drops anything still queued, including the messages recorded for it. */
   abort(sessionID) {
+    this.ownerActivity(sessionID)
     if (this.#sessionOwnership && !this.#acpOpenSessions.has(sessionID)) {
       return this.#assertSessionWritable(sessionID).then(() => this.#abort(sessionID))
     }
@@ -3638,6 +3767,7 @@ export class AcpService {
     // on dequeue instead: set here, it replaced the running turn's and let that echo through as a
     // duplicate user row below the queued one.
     if (!queued) this.#promptAcknowledgements.set(sessionID, { text, received: "" })
+    if (!queued) this.#captureTakeoverText(sessionID, "user", text, false)
     this.#emit("message.updated", sessionID)
     this.#persistSnapshot(sessionID)
     return messageID
@@ -3683,6 +3813,19 @@ export class AcpService {
     return true
   }
 
+  #captureTakeoverText(sessionID, role, text, append) {
+    if (!this.#takeover || !this.#acpOpenSessions.has(sessionID) || typeof text !== "string" || !text) return
+    let tail = this.#takeoverLiveText.get(sessionID)
+    if (!tail) this.#takeoverLiveText.set(sessionID, tail = [])
+    const last = tail.at(-1)
+    if (append && last?.role === role) {
+      if (last.text !== null) last.text = last.text.length + text.length <= 2000 ? last.text + text : null
+    } else {
+      if (tail.length === 8) tail.shift()
+      tail.push({ role, text: text.length <= 2000 ? text : null })
+    }
+  }
+
   #handleNotification({ method, params }) {
     if (method !== "session/update" || !params?.sessionId || !params.update) return
     const { sessionId, update } = params
@@ -3714,6 +3857,10 @@ export class AcpService {
     }
     const replaying = this.#replaying.has(sessionId)
     const session = this.#sessions.get(sessionId)
+    if (!replaying && this.#active.has(sessionId) && !this.#cancelledSessions.has(sessionId)
+      && update.sessionUpdate === "agent_message_chunk" && update.content?.type === "text") {
+      this.#captureTakeoverText(sessionId, "assistant", update.content.text, true)
+    }
     if (!replaying) {
       const adoption = this.#adoptedTurns.get(sessionId)
       if (adoption) adoption.lastStreamAt = Date.now()

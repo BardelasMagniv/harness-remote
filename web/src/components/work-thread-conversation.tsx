@@ -38,6 +38,7 @@ import { ModelPicker, modelOptionKey } from "./model-picker"
 import { TaskDeskConversation } from "./taskdesk-conversation"
 import { TaskDeskMessageContent } from "./taskdesk-message-content"
 import { WorkThreadAttention } from "./work-thread-attention"
+import { TakeoverControl } from "./takeover-control"
 import { SessionModeList, SessionModeMenu, useSessionModes } from "./session-mode-control"
 import { harnessIconUrl } from "../harness-icons"
 import { useTranslator } from "../useTranslator"
@@ -498,6 +499,25 @@ export function WorkThreadConversation({
   const currentTarget = currentSessionID ? targets.find((target) => target.sessionID === currentSessionID) : undefined
   const activityTarget = lk && controlsEnabled && currentAgent?.backend === "omp" ? currentTarget : undefined
   const [takeoverReceipt, setTakeoverReceipt] = useState<{ sessionID: string; time: number }>()
+  const [takeoverControl, setTakeoverControl] = useState<{ target: typeof activityTarget; reason: string }>()
+  const takeBackInFlight = useRef(false)
+  const [takingBack, setTakingBack] = useState(false)
+  const ownerActivityVersion = useRef(0)
+  const takeoverReason = takeoverControl?.target === activityTarget ? takeoverControl?.reason : undefined
+  function takeBack() {
+    if (!activityTarget || !takeoverReason || takeBackInFlight.current) return
+    const target = activityTarget
+    takeBackInFlight.current = true
+    ownerActivityVersion.current++
+    setTakingBack(true)
+    void api.ownerTakeBack(target.config, target.sessionID, target.directory).then(() => {
+      setTakeoverControl((current) => current?.target === target ? undefined : current)
+    }).catch(() => setError("Couldn't take back this session. Try again.")).finally(() => {
+      takeBackInFlight.current = false
+      setTakingBack(false)
+    })
+  }
+
   useEffect(() => {
     if (!activityTarget) return
     const { config, sessionID, directory } = activityTarget
@@ -508,14 +528,17 @@ export function WorkThreadConversation({
       if (document.visibilityState !== "visible" || inFlight || Date.now() - lastSent < 1500) return
       inFlight = true
       lastSent = Date.now()
+      const requestVersion = ownerActivityVersion.current
       void api.ownerSessionActivity(config, sessionID, directory).then((reply) => {
-        if (active && Number.isFinite(reply?.answeredAt)) {
+        if (!active || takeBackInFlight.current || requestVersion !== ownerActivityVersion.current) return
+        setTakeoverControl(reply?.controller?.reason ? { target: activityTarget, reason: reply.controller.reason } : undefined)
+        if (Number.isFinite(reply?.answeredAt)) {
           setTakeoverReceipt({ sessionID, time: reply.answeredAt as number })
         }
       }).catch(() => { /* Older bridges do not advertise takeover. */ }).finally(() => { inFlight = false })
     }
     touch()
-    const timer = window.setInterval(touch, 25_000)
+    const timer = window.setInterval(touch, 5_000)
     document.addEventListener("visibilitychange", touch)
     return () => {
       active = false
@@ -1672,6 +1695,9 @@ ${current}` : text) : current)
 
   return (
     <div className="tdw-work-thread-conversation">
+      {takeoverReason ? (
+        <TakeoverControl reason={takeoverReason} takingBack={takingBack} onTakeBack={takeBack} />
+      ) : null}
       {activityTarget && takeoverReceipt?.sessionID === activityTarget.sessionID ? (
         <div className="tdw-conversation-event" role="status">
           <span>CTO answered at {new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" })
@@ -1759,7 +1785,7 @@ ${current}` : text) : current)
         loadingOlder={loadingOlder}
         onLoadOlder={loadOlder}
         draft={visibleDraft}
-        onDraftChange={setDraft}
+        onDraftChange={(next) => { setDraft(next); takeBack() }}
         commands={terminalControl ? [] : commands}
         attachments={attachments}
         attachmentsSupported={attachmentsSupported}

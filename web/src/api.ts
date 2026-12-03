@@ -468,8 +468,13 @@ export const api = {
   },
 
   ownerSessionActivity(config: ServerConfig, sessionID: string, directory: string | undefined) {
-    return request<{ answeredAt: number | null }>(config, withDirectory(
+    return request<{ answeredAt: number | null; controller?: { reason: string; expiresAt: number } | null }>(config, withDirectory(
       `/session/${encodeURIComponent(sessionID)}/takeover-activity`, directory), { method: "POST" })
+  },
+
+  ownerTakeBack(config: ServerConfig, sessionID: string, directory: string | undefined) {
+    return request<{ controller: null }>(config, withDirectory(
+      `/session/${encodeURIComponent(sessionID)}/takeover-back`, directory), { method: "POST" })
   },
 
   async listNativeSessionLinks(config: ServerConfig, identity: NativeSessionIdentityPayload) {

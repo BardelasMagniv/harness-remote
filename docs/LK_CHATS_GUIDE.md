@@ -43,9 +43,18 @@ The guide screenshots hide private session and machine details.
 
 **Needs you** counts pending native questions and permissions from all paired connections, including Server's CTO and ops lanes. Choose **Answer** to open the question card. Enter or select the answer and tap **Send answer**. For an OMP form you can leave fields blank or choose **Skip**. For a permission, choose **Allow once** or **Deny** in the tab or in the conversation. The response goes to the daemon that issued the request. The composer and its draft return after the request is resolved.
 
-When the operator enables founder takeover, it applies only to new, enrolled founder OMP chats created in LK Chats 3.12.4 or later on **Server**. Existing chats, fleet, ops, PC and terminal sessions are not eligible. After more than two hours on the same supported request, the server queues an **Owner alerts** warning, then waits another 15 minutes before takeover can become eligible. An offline phone can show the warning later. Tap the warning, then choose **Needs you → Answer**. Opening the chat while connected, or sending your reply, cancels takeover of that request. A confirmed CTO reply appears as **CTO answered at hh:mm (takeover)** in the conversation. The CTO can answer OMP questions and deny native permissions; approval stays with you. Finished turns never count.
+When automatic takeover is enabled, new enrolled OMP chats on **Server → Main**, **Account 2**, and **Timed** can use it. After more than two hours on the same supported request, the server queues an **Owner alerts** warning and waits another 15 minutes. Tap the warning, then **Needs you → Answer**. Opening the chat while connected, or sending your reply, cancels automatic takeover of that request. An offline device can show the warning later. The CTO can answer an OMP question or deny a native permission; only you can approve a permission. Finished turns, PC, Fleet, Ops and terminal sessions are not eligible for automatic takeover.
 
 ![A Server conversation showing the CTO answered (takeover) receipt](lk-screenshots/takeover-receipt.png)
+
+### Review and take back a CTO-controlled session
+
+1. Open **Needs you** and review the card that says **CTO gets your full authority in this session**. Check the exact Server session and the reason. To grant access, choose **15 min**, **1 h**, **4 h**, or **8 h** and tap **Send answer**; choose **Deny** if you don't want to share control. Access is not active until the CTO takes it.
+2. Go to **Sessions → Server** and open the approved chat. While the CTO holds it, the conversation shows **CTO controlling · [reason]** and an Owner alert confirms the takeover. Just viewing this chat doesn't end manual takeover.
+3. Select **Take back** to reclaim it. Sending a message, answering a request, or stopping the turn also returns control. The banner disappears after the server confirms. A confirmed CTO answer remains marked **CTO answered at hh:mm (takeover)**. You can also revoke the grant under **Needs you → Stop now → Send answer**.
+4. Control expires at the earlier of the approved end time or four hours without CTO activity. Returning control cannot undo an action already completed. The CTO can list server terminal sessions, but cannot control them or any session on your PC.
+
+![The CTO controlling reason and Take back button in a sample Timed conversation](lk-screenshots/manual-takeover.png)
 
 For a **PC terminal request**, reply directly in **Needs you** or choose **Open session**. OMP Collab presents a form one field at a time. For a list with checkboxes, send one choice to toggle it; select **Next** and send to continue. An escalated approval shows OMP's actual recap and choices. The first response in LK Chats or the PC terminal wins; the other card then closes. If OMP doesn't share a follow-up dialog, finish it in the PC terminal.
 
@@ -81,7 +90,7 @@ to CTO or ops sessions.
 
 ## Notifications on this device
 
-Open **App settings → Notifications on this device** on your phone or PC. In LK Chats 3.12.6,
+Open **App settings → Notifications on this device** on your phone or PC. In LK Chats 3.12.7,
 **Notify for CTO sessions** starts off, including after an update. Fleet, ops and CTO-marked jobs
 stay visible in LK Chats and **Needs you**, but don't send session alerts, even after you take one
 over. Turn the switch on to receive those alerts on this device. This does not change the settings
