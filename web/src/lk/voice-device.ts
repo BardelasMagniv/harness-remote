@@ -13,6 +13,7 @@ const nativeVoice = registerPlugin<{
   endDictation(input: { id: string }): Promise<void>
   renewDictation(input: { id: string }): Promise<void>
   listVoices(): Promise<{ voices: ZoomVoice[] }>
+  saveZoomVideo(input: { format: "mp4" | "webm"; base64: string }): Promise<{ saved: boolean }>
   speak(input: { chunks: string[]; language: VoiceLanguage; id?: string; voice?: string; rate?: number; volume?: number }): Promise<void>
   stopSpeaking(input?: { id: string }): Promise<void>
   addListener(event: "speechStarted", callback: (event: { id: string }) => void): Promise<PluginListenerHandle>
@@ -20,6 +21,10 @@ const nativeVoice = registerPlugin<{
 
 const android = Capacitor.getPlatform() === "android"
 let finishBrowserSpeech: (() => void) | undefined
+
+export async function saveAndroidZoomVideo(format: "mp4" | "webm", base64: string) {
+  return (await nativeVoice.saveZoomVideo({ format, base64 })).saved
+}
 
 const webSpeech = () => typeof speechSynthesis !== "undefined" && typeof SpeechSynthesisUtterance === "function" ? speechSynthesis : undefined
 

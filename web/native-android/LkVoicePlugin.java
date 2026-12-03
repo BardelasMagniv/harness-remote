@@ -1,6 +1,7 @@
 package ai.harness.remote;
 
 import android.Manifest;
+import android.app.Activity;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
@@ -16,6 +17,9 @@ import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
 import android.util.Log;
+import android.util.Base64;
+
+import androidx.activity.result.ActivityResult;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -24,6 +28,7 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
@@ -31,6 +36,7 @@ import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.io.OutputStream;
 
 @CapacitorPlugin(name = "LkVoice", permissions = {
     @Permission(alias = "mic", strings = { Manifest.permission.RECORD_AUDIO })
@@ -256,6 +262,46 @@ public final class LkVoicePlugin extends Plugin {
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
             .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+    }
+
+    @PluginMethod
+    public void saveZoomVideo(PluginCall call) {
+        final String format = call.getString("format", "");
+        final String encoded = call.getString("base64", "");
+        if ((!format.equals("mp4") && !format.equals("webm")) || encoded.length() < 16 || encoded.length() > 21_333_336) {
+            call.reject("Invalid Zoom recording."); return;
+        }
+        final String mime = format.equals("mp4") ? "video/mp4" : "video/webm";
+        main.post(() -> {
+            if (!foreground) { call.reject("Open LK Chats to save the video."); return; }
+            startActivityForResult(call, new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(mime).putExtra(Intent.EXTRA_TITLE, "lk-zoom." + format), "zoomVideoPicked");
+        });
+    }
+
+    @ActivityCallback
+    private void zoomVideoPicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        final Intent data = result.getData();
+        if (result.getResultCode() != Activity.RESULT_OK || data == null || data.getData() == null) {
+            call.resolve(new JSObject().put("saved", false)); return;
+        }
+        getBridge().execute(() -> {
+            try {
+                final byte[] bytes = Base64.decode(call.getString("base64", ""), Base64.DEFAULT);
+                final boolean mp4 = "mp4".equals(call.getString("format"));
+                if (bytes.length < 12 || bytes.length > 16_000_000 || (mp4
+                    ? bytes[4] != 'f' || bytes[5] != 't' || bytes[6] != 'y' || bytes[7] != 'p'
+                    : bytes[0] != 0x1a || bytes[1] != 0x45 || bytes[2] != (byte)0xdf || bytes[3] != (byte)0xa3)) {
+                    call.reject("Invalid Zoom recording."); return;
+                }
+                try (OutputStream stream = getContext().getContentResolver().openOutputStream(data.getData(), "w")) {
+                    if (stream == null) { call.reject("The selected file could not be opened."); return; }
+                    stream.write(bytes);
+                }
+                call.resolve(new JSObject().put("saved", true));
+            } catch (Exception error) { call.reject("The video could not be saved."); }
+        });
     }
 
     @PluginMethod

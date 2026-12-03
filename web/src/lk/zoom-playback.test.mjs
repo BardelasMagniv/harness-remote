@@ -86,3 +86,13 @@ test('a device error leaves the same caption visible before advancing', () => {
   advance()
   assert.equal(state().active.key, seats[1].key)
 })
+
+test('a generated speech engine can play without an installed device voice', () => {
+  const engine = [], player = createZoomPlayback({ speak(text, options) { engine.push({ text, ...options }); return () => {} }, publish() {} })
+  player.configure({ engine: 'babble' })
+  player.start(seats, [])
+  assert.equal(engine[0].engine, 'babble')
+  assert.equal(engine[0].voice, '')
+  assert.equal(engine[0].key, seats[0].key)
+  player.dispose()
+})

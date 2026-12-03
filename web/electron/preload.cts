@@ -40,6 +40,7 @@ const IPC_CHANNELS = Object.freeze({
   openUpdate: "desktop:update:open",
   notifyCompletion: "desktop:completion:notify",
   notifyAttention: "desktop:attention:notify",
+  saveZoomVideo: "desktop:zoom-video:save",
   attentionActivated: "desktop:attention:activated",
   event: "desktop:events:event",
   menuCommand: "desktop:menu:command",
@@ -79,6 +80,9 @@ const harnessDesktop = Object.freeze({
   },
   request(profileId: string, request: DesktopRequest): Promise<DesktopRequestResult> {
     return ipcRenderer.invoke(IPC_CHANNELS.request, profileId, request)
+  },
+  saveZoomVideo(format: 'mp4' | 'webm', bytes: ArrayBuffer): Promise<boolean> {
+    return ipcRenderer.invoke(IPC_CHANNELS.saveZoomVideo, format, bytes)
   },
   getLocalRuntimeState(): Promise<DesktopLocalRuntimeState> {
     return ipcRenderer.invoke(IPC_CHANNELS.getLocalRuntime)

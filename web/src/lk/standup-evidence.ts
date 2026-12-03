@@ -22,7 +22,7 @@ export async function collectStandupEvidence({ machines, chats, since, until, si
   const counts = new Map<string, number>()
   const cached = new Map(previous?.seats.map((seat) => [seat.chat.key, seat] as const))
   const midnight = new Date(until); midnight.setHours(0, 0, 0, 0)
-  const window = { today: midnight.getTime(), until }
+  const window = { today: midnight.getTime(), since, until }
   let limited = false
   const selected = [...chats].sort((a, b) => Number(Boolean(b.attention)) - Number(Boolean(a.attention))
     || Number(Boolean(b.working)) - Number(Boolean(a.working)) || b.updatedAt - a.updatedAt)

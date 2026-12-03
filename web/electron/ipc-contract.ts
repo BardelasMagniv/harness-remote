@@ -17,11 +17,18 @@ export const IPC_CHANNELS = Object.freeze({
   openUpdate: "desktop:update:open",
   notifyCompletion: "desktop:completion:notify",
   notifyAttention: "desktop:attention:notify",
+  saveZoomVideo: "desktop:zoom-video:save",
   attentionActivated: "desktop:attention:activated",
   event: "desktop:events:event",
   menuCommand: "desktop:menu:command",
   setMenu: "desktop:menu:set"
 })
+
+export function validZoomVideo(format: unknown, bytes: unknown): bytes is ArrayBuffer {
+  if ((format !== 'mp4' && format !== 'webm') || !(bytes instanceof ArrayBuffer) || bytes.byteLength < 12 || bytes.byteLength > 16_000_000) return false
+  const header = new DataView(bytes)
+  return format === 'mp4' ? header.getUint32(4) === 0x66747970 : header.getUint32(0) === 0x1a45dfa3
+}
 
 export type DesktopProfileSyncResult = {
   revision: number

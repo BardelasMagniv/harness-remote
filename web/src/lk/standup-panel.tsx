@@ -131,7 +131,7 @@ export function LkStandup({ home, openNeedsYou }: { home: LkHomeData; openNeedsY
   ].filter(Boolean).join(' ') : t('Reading session activity…')
   return <StandupCall seats={seats} notice={notice} onAnswerFallback={openNeedsYou} preferences={preferences} onPreferences={changePreferences} locale={locale} onRoundComplete={complete} toolbar={<>
     <label>{t('Period')} <select value={period.since ? 'last' : period.days} onChange={(event) => {
-      setSnapshot(undefined)
+      setSnapshot(undefined); cache.current = undefined
       setPeriod(event.target.value === 'last' ? { days: 1, since: previousRound } : { days: Number(event.target.value) })
     }}>{previousRound ? <option value="last">{t('Since last Zoom')}</option> : null}<option value={1}>{t('Last 24 hours')}</option><option value={7}>{t('Last 7 days')}</option></select></label>
     <button className="btn" type="button" onClick={() => { cache.current = undefined; setRefresh((value) => value + 1) }}>{t('Refresh')}</button>

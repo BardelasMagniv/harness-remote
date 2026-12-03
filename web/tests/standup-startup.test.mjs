@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
+import { writeFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import { createRequire } from 'node:module'
 
@@ -242,6 +244,63 @@ try {
   await page.waitForSelector('.tile.speaking')
   await button('המשתתף הבא', '.call-footer')
   await waitFor(() => window.nativeSpeech.length === 2 && window.nativeSpeech[0].cancelled === true, 'skip targets only the old Android utterance')
+
+  await page.evaluateOnNewDocument(() => {
+    if (!new URLSearchParams(location.search).has('export')) return
+    const save = URL.createObjectURL.bind(URL)
+    URL.createObjectURL = (blob) => { if (blob.type.startsWith('video/')) window.zoomRecording = blob; return save(blob) }
+    window.harnessDesktop = undefined
+  })
+  await page.evaluate(() => localStorage.removeItem('lk.zoom.v1'))
+  await page.setViewport({ width: 1440, height: 900 })
+  await openZoom('zoom&export')
+  await button('Transcript', '.seg')
+  await page.waitForSelector('.zoom-gantt .zoom-bar')
+  await picture('zoom-timeline-1440.png')
+  await button('Replay activity', '.zoom-history-toolbar')
+  await waitFor(() => window.testSpeech.length === 1, 'activity replay speaks ordered events')
+  assert.equal((await speech())[0].text, 'Calling in a helper.')
+  await button('End Zoom', '.call-footer')
+  await button('Zoom settings', '.call-tools')
+  await page.select('.zoom-settings label:nth-child(5) select', 'grove')
+  await page.click('.zoom-settings label:has(input[type=checkbox]):last-of-type input')
+  await picture('zoom-settings-1440.png')
+  await button('Close', 'dialog[open]')
+  await page.waitForSelector('.zoom-grove .zoom-theme')
+  await button('Transcript', '.seg')
+  await button('Replay activity', '.zoom-history-toolbar')
+  await waitFor(() => window.testSpeech.length === 2, 'activity replay restarted')
+  await button('Next participant', '.call-footer')
+  await page.waitForSelector('.zoom-shared-screen [data-diff=add]')
+  assert.equal(await page.$eval('.zoom-shared-screen [data-diff=add]:last-child', (node) => node.textContent), '+updated example')
+  await picture('zoom-shared-1440.png')
+  await button('End Zoom', '.call-footer')
+  await page.click('.tile.everyone-card')
+  {
+    const dot = fileURLToPath(new URL('../src/lk/zoom-cats/lead.png', import.meta.url))
+    const input = await page.$('dialog input[type=file]'); await input.uploadFile(dot)
+    await waitFor(() => Boolean(document.querySelector('dialog .zoom-custom-avatar')), 'valid local image replaces the portrait')
+    await button('Remove avatar', 'dialog[open]')
+    assert.equal(await page.$('dialog .zoom-custom-avatar'), null)
+  }
+  await button('Close', 'dialog[open]')
+  await button('Zoom settings', '.call-tools')
+  await page.select('.zoom-settings select:has(option[value=babble])', 'babble')
+  await page.select('.zoom-settings label:nth-child(5) select', 'haunt')
+  await page.select('.zoom-settings label:nth-child(2) select', '2')
+  await button('Close', 'dialog[open]')
+  await page.waitForSelector('.zoom-haunt .zoom-theme')
+  await button('Recap', '.call-header')
+  await button('Export video', 'dialog[open]')
+  await page.waitForFunction(() => window.zoomRecording?.size > 1_000 || document.querySelector('dialog[open]')?.textContent.includes('Video recording failed.'), { timeout: 16_000 })
+  assert.ok(await page.evaluate(() => window.zoomRecording?.size > 1_000), 'local Zoom export produced a video')
+  if (proofDir) {
+    const video = await page.evaluate(async () => {
+      const data = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(window.zoomRecording) })
+      return { type: window.zoomRecording.type, data: data.split(',', 2)[1] }
+    })
+    await writeFile(join(proofDir, `zoom-proof.${video.type === 'video/mp4' ? 'mp4' : 'webm'}`), Buffer.from(video.data, 'base64'))
+  }
   assert.deepEqual(issues, [])
   console.log('PASS: Zoom navigation, Web Speech and Android bridge routing, voice/ring/captions, pause/mute/skip, Replay, Tree, Transcript, skins, 390px controls and captions-only fallback')
 } finally {

@@ -31,6 +31,7 @@ export type DesktopBridgeAPI = {
   readonly platform: Readonly<{ readonly isDesktop: true; readonly os: string; readonly usesNativeMenu?: boolean }>
   replaceProfiles(profiles: DesktopProfile[], revision: number): Promise<DesktopProfileSyncResult>
   request(profileId: string, request: DesktopRequest): Promise<DesktopRequestResult>
+  saveZoomVideo(format: 'mp4' | 'webm', bytes: ArrayBuffer): Promise<boolean>
   getLocalRuntimeState(): Promise<DesktopLocalRuntimeState>
   retryLocalRuntime(): Promise<DesktopLocalRuntimeState>
   probeMachineConfiguration(profile: DesktopProfile, path: "/v1/machine" | "/v1/projects", language?: string): Promise<DesktopRequestResult>

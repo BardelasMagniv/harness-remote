@@ -1,0 +1,22 @@
+[Unit]
+Description=LK Chats Zoom offline speech synthesis
+
+[Service]
+DynamicUser=yes
+EnvironmentFile=/etc/lkzoom-tts.conf
+ExecStart=/opt/lkzoom-tts/node /opt/lkzoom-tts/server.mjs
+RuntimeDirectory=lkzoom-tts
+RuntimeDirectoryMode=0700
+UMask=0077
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=3G
+CPUQuota=250%
+Nice=10
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

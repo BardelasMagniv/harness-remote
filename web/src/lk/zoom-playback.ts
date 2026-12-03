@@ -1,9 +1,10 @@
 export type ZoomLanguage = 'auto' | 'en' | 'he'
 export type SpeechLanguage = 'en-US' | 'he-IL'
-export type ZoomLine = { key: string; text: string; title?: string; localized?: Readonly<Record<'en' | 'he', string>> }
+export type ZoomEngine = 'device' | 'kokoro' | 'supertonic' | 'babble'
+export type ZoomLine = { key: string; text: string; title?: string; localized?: Readonly<Record<'en' | 'he', string>>; at?: number; screen?: string; diff?: boolean; highlight?: boolean }
 export type ZoomVoice = { id: string; language: string }
-export type ZoomAudio = { muted: boolean; rate: number; volume: number; language: ZoomLanguage }
-export type ZoomSpeechOptions = { voice: string; language: SpeechLanguage; rate: number; volume: number }
+export type ZoomAudio = { muted: boolean; rate: number; volume: number; language: ZoomLanguage; engine?: ZoomEngine }
+export type ZoomSpeechOptions = { voice: string; language: SpeechLanguage; rate: number; volume: number; engine?: Exclude<ZoomEngine, 'device'>; key?: string }
 export type ZoomSpeechEvents = { start(): void; done(): void; unavailable(): void }
 export type ZoomSpeak = (text: string, options: ZoomSpeechOptions, events: ZoomSpeechEvents) => () => void
 export type ZoomPlaybackState = {
@@ -31,7 +32,10 @@ export function assignZoomVoices(lines: readonly ZoomLine[], voices: readonly Zo
     if (!pool.length) continue
     const remaining = new Set(pool)
     const ordered = lines.filter((line) => zoomLanguage(lineText(line, preference), preference) === language).sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+    const used = new Set<string>()
     for (const line of ordered) {
+      if (used.has(line.key)) continue
+      used.add(line.key)
       const seed = zoomHash(line.key) % pool.length
       let choice = pool[seed]
       for (let probe = 0; probe < pool.length && remaining.size; probe++) {
@@ -84,12 +88,13 @@ export function createZoomPlayback({ speak, publish, schedule = (fn, ms) => {
       stopClock = schedule(() => { if (caption === generation) { index++; play() } }, Math.max(2_000, Math.min(5_000, 850 + text.length * 42)) / audio.rate)
     }
     if (audio.muted || audio.volume === 0) { captionOnly(false); return }
-    const voice = assigned.get(line.key)
-    if (!voice) { captionOnly(true); return }
+    const voice = assigned.get(line.key) ?? ''
+    const engine = audio.engine && audio.engine !== 'device' ? audio.engine : undefined
+    if (!voice && !engine) { captionOnly(true); return }
     const options = { voice, language: zoomLanguage(text, audio.language), volume: audio.volume, rate: audio.rate }
-    stopClock = schedule(() => captionOnly(true), 4_000)
+    stopClock = schedule(() => captionOnly(true), engine ? 12_000 : 4_000)
     try {
-      const cancel = speak(text, options, {
+      const cancel = speak(text, engine ? { ...options, engine, key: line.key } : options, {
         start() {
           if (current !== generation) return
           stopClock?.()
@@ -112,7 +117,7 @@ export function createZoomPlayback({ speak, publish, schedule = (fn, ms) => {
     },
     configure(changes: Partial<ZoomAudio>) {
       const next = { ...audio, ...changes }
-      if (next.muted === audio.muted && next.volume === audio.volume && next.rate === audio.rate && next.language === audio.language) return
+      if (next.muted === audio.muted && next.volume === audio.volume && next.rate === audio.rate && next.language === audio.language && next.engine === audio.engine) return
       if (next.language !== audio.language) assigned = assignZoomVoices(order, voices, next.language)
       audio = next
       if (running) play()

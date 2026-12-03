@@ -24,7 +24,7 @@ api.loadMessagePage = (async (_config, sessionID) => {
   if (zoom && sessionID === 'slow') return { hasMore: false, messages: [{
     info: { id: 'synthetic-working', role: 'assistant', sessionID, time: { created } },
     parts: [
-      { id: 'helper-call', type: 'tool', tool: 'task', state: { status: 'completed', title: 'synthetic-task', input: { tasks: [{ task: 'test A' }, { task: 'test B' }] } } },
+      { id: 'helper-call', type: 'tool', tool: 'task', state: { status: 'completed', title: 'synthetic-task', input: { tasks: [{ task: 'test A' }, { task: 'test B' }] }, time: { start: created - 520, end: created - 240 }, output: '--- a/example.txt\n+++ b/example.txt\n@@ -1 +1 @@\n-old example\n+updated example' } },
       { id: 'masked-tool', type: 'tool', tool: 'read', state: { status: 'running', title: '/private/example/update.txt' } },
     ],
   }] }

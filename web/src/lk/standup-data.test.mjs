@@ -31,3 +31,14 @@ test('an idle text ending is done without an ACP completed timestamp, but interr
   const interrupted=[messages[0], {...messages[1],info:{...messages[1].info,interrupted:true}}]
   assert.equal(summarizeStandup(interrupted, {}, window).doneToday,false)
 })
+
+test('event replay keeps tool starts and completions, and Gantt never guesses durations', () => {
+  const recorded = { ...tool('Patch', {}, 'completed', 'edit'), state: { status: 'completed', time: { start: 14, end: 20 }, output: '--- a/f.txt\n+++ b/f.txt\n@@ -1 +1 @@\n-old\n+new' } }
+  const untimed = tool('fetch', {}, 'completed', 'fetch')
+  const row = summarizeStandup([msg('user', 11, [text('private prompt')]), msg('assistant', 13, [recorded, untimed, text('private reply')], { time: { created: 13, completed: 24 } })], {}, { ...window, since: 12 })
+  assert.deepEqual(row.events.map(({ at, label }) => [at, label]), [[13, 'Looked up information'], [14, 'Making a change'], [20, 'Made a change'], [24, 'Posted a reply']])
+  assert.deepEqual(row.spans.map(({ start, end }) => [start, end]), [[14, 20]])
+  assert.match(row.events[2].screen, /\+new/)
+  assert.equal(row.events[2].diff, true)
+  assert.doesNotMatch(JSON.stringify(row), /private prompt|private reply/)
+})

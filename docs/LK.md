@@ -30,8 +30,8 @@ The script prints the signed APK path:
 ~/opt/android-sdk/build-tools/36.0.0/aapt2 dump badging <apk>
 ```
 
-Look for package `ai.harness.remote.lk`, label `LK Chats`, and the release version (3.12.0 for
-Zoom with on-device voices and captions). The first successful build creates
+Look for package `ai.harness.remote.lk`, label `LK Chats`, and the release version (3.12.1 for
+Zoom with event replay, an activity timeline, natural voices and local video export). The first successful build creates
 `~/.config/lk-chats/lk-chats.jks` and the mode-600 password file
 `~/.config/lk-chats/keystore.env`. Keep a secure backup of **both** files outside Git. Android only
 accepts an update signed by the original key.
@@ -120,10 +120,13 @@ root filesystem. The native Needs you and Zoom panels do not need a separate ser
 uses the same paired daemon session, attention and message routes as the rest of LK Chats.
 The illustrated rooms and Two-ink print come from Agent Standup's built-in cast
 ([MIT license notice](../web/src/lk/standup-art.ts)); its Cats pack is CC0. No Agent Standup
-server, translation provider or transcription request is involved in Zoom. Windows uses
-Electron Web Speech with installed local voices; Android uses its native offline text-to-speech
-engine. Install English or Hebrew text-to-speech voices in device settings if Zoom shows
-captions only. Zoom never speaks session identifiers, titles, commands, or paths.
+server, translation provider or transcription request is involved in Zoom. Device speech uses
+Electron Web Speech on Windows and Android's native offline text-to-speech engine on phones.
+Optional Kokoro and Supertonic English audio comes from the owner-only tailnet Zoom endpoint
+on port `8452`, which accepts only the app's generic status captions. Neither model supports
+Hebrew, so Zoom falls back to the device. Cartoon babble is synthesized on-device. Radio
+uses Radio France streams only when selected. Zoom never speaks identifiers, titles, commands,
+or paths. Local video export excludes raw shared tool output, session names, custom pictures, and radio.
 On Windows, daemon requests go through Electron's main process; the renderer's Network tab
 does not show those requests.
 
@@ -137,6 +140,7 @@ PUPPETEER_CORE="$HOME/.local/lib/lkrec/node/node_modules/puppeteer-core" \
 Set `ZOOM_PROOF_DIR` to an existing directory to save the redacted 390, 1264 and 1440 pixel
 captures. The browser test instruments Web Speech and the Android bridge; it is not a check of audible sound on
 Windows or Android. For playback logic alone, run `heavy node --test src/lk/zoom-playback.test.mjs`.
+For export proof, the same browser test saves a synthetic `zoom-proof.mp4` or `.webm` to the proof directory; inspect its video and audio tracks with `ffprobe` on ax42.
 
 ## Voice service
 

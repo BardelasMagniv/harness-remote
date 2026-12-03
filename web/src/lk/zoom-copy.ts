@@ -1,4 +1,12 @@
 const hebrew: Readonly<Record<string, string>> = {
+  'Voice engine': 'מנוע קריינות', 'Device voices': 'קולות המכשיר', 'Cartoon babble': 'פטפוט מצויר', 'Radio': 'רדיו', 'Radio volume': 'עוצמת רדיו', 'Off': 'כבוי', 'Radio could not play.': 'לא ניתן לנגן את הרדיו.',
+  'Woodland': 'חורש', 'Spooky Night': 'לילה מסתורי', 'Import avatar': 'ייבוא דמות', 'Remove avatar': 'הסרת דמות', 'Avatar saved on this device.': 'הדמות נשמרה במכשיר זה.', 'Avatar removed.': 'הדמות הוסרה.', 'Choose a PNG, JPEG or WebP under 3 MB.': 'בחרו תמונת PNG, JPEG או WebP עד 3 מגה־בייט.',
+  'Shared diff': 'שינויים משותפים', 'Shared tool output': 'פלט כלי משותף', 'Show shared tool output': 'הצגת פלט כלי משותף',
+  'Replay activity': 'ניגון חוזר של הפעילות', 'Activity timeline': 'ציר זמן של הפעילות', 'No recorded tool durations.': 'לא תועד משך הפעולות.', 'Next / previous highlight': 'רגע בולט הבא או הקודם',
+  'Using a tool': 'משתמש בכלי', 'Ran a tool': 'הפעיל כלי', 'Export video': 'ייצוא וידאו', 'Cancel export': 'ביטול ייצוא', 'Preparing private video…': 'מכין וידאו פרטי…', 'Recording video…': 'מקליט וידאו…', 'Video saved.': 'הווידאו נשמר.', 'Video not saved.': 'הווידאו לא נשמר.', 'Video recording failed.': 'הקלטת הווידאו נכשלה.',
+  'Natural voices use the private Zoom service for English. Hebrew and unavailable natural voices use device speech.': 'הקולות הטבעיים באנגלית משתמשים בשירות הפרטי של זום. בעברית או כשאין קול טבעי זמין, יופעל קול במכשיר.',
+  'Shared output can contain private paths, commands, or secrets. It stays out of speech and exported video.': 'פלט משותף עשוי לכלול נתיבים, פקודות או סודות. הוא לא יוקרא ולא יופיע בווידאו המיוצא.',
+  'Video includes captions and generated audio, not session names, custom pictures, shared output, or radio.': 'הווידאו כולל כתוביות וקול מסונתז, ללא שמות סשנים, תמונות אישיות, פלט משותף או רדיו.',
   'Call': 'שיחה', 'Tree': 'עץ', 'Recap': 'סיכום', 'Transcript': 'תמלול', 'Zoom views': 'תצוגות זום',
   'Room at a glance': 'מבט על החדר', 'Everyone': 'כולם', 'Participants': 'משתתפים', 'Helper tree': 'עץ עוזרים',
   'Working': 'בעבודה', 'Needs you': 'נדרשת תגובתך', 'Replied': 'השיב', 'Idle': 'ממתין',

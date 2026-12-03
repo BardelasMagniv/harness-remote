@@ -59,6 +59,17 @@
 .lk-standup-call .call-camera { display:block; flex:none; width:100%; position:relative; min-width:0; }
 .lk-standup-call .everyone-art { position:relative; display:block; height:clamp(101px,13.8vw,162px); }
 .lk-standup-call .zoom-room-art { position:absolute; inset:0; display:block; }
+.lk-standup-call .zoom-theme { position:absolute; inset:0; pointer-events:none; }
+.lk-standup-call .zoom-grove .zoom-room-art { filter:hue-rotate(22deg) saturate(.78); }
+.lk-standup-call .zoom-haunt .zoom-room-art { filter:hue-rotate(316deg) brightness(.8); }
+.lk-standup-call .zoom-custom :is(.fig,.hands) { display:none !important; }
+.lk-standup-call .zoom-custom-avatar { position:absolute; width:auto; height:68%; left:50%; bottom:14%; transform:translateX(-50%); border-radius:16px; object-fit:contain; }
+.lk-standup-call .zoom-shared-screen { position:absolute; z-index:2; inset:26px 5px 23px; color:#e0e6f4; background:#131925; border:1px solid #62708b; border-radius:7px; overflow:hidden; display:grid; grid-template-rows:auto minmax(0,1fr); }
+.lk-standup-call .zoom-shared-screen strong { padding:3px 6px; background:#263047; font-size:10px; }
+.lk-standup-call .zoom-shared-screen code { display:block; min-height:0; padding:3px 5px; overflow:auto; text-align:left; font:10px/1.35 ui-monospace,monospace; }
+.lk-standup-call .zoom-shared-screen code span { display:block; white-space:pre; }
+.lk-standup-call .zoom-shared-screen [data-diff=add] { color:#8ae1a5; background:#233a2b; }
+.lk-standup-call .zoom-shared-screen [data-diff=del] { color:#ffa9a2; background:#492e34; }
 .lk-standup-call .everyone-art svg { display:block; width:100%; height:100%; }
 .lk-standup-call .zoom-cats :is(.fig,.hands) { display:none !important; }
 .lk-standup-call .zoom-cat { position:absolute; inline-size:auto; block-size:78%; inset-inline-start:50%; inset-block-end:12%; translate:-50% 0; image-rendering:pixelated; }
@@ -151,6 +162,20 @@
 .lk-standup-call .zoom-transcript { list-style:none; margin:0; padding:0; }
 .lk-standup-call .zoom-transcript li { grid-template-columns:55px minmax(0,1fr) minmax(0,1fr); overflow-wrap:anywhere; }
 .lk-standup-call .zoom-transcript time { color:var(--dim); }
+.lk-standup-call .zoom-transcript li { grid-template-columns:minmax(88px,auto) minmax(0,1fr) minmax(0,1fr); }
+.lk-standup-call .zoom-history-toolbar { margin-block-end:8px; }
+.lk-standup-call .zoom-gantt { margin-block-end:12px; padding:9px 11px; background:var(--panel); border:1px solid var(--line); border-radius:8px; }
+.lk-standup-call .zoom-gantt h3 { margin:0 0 7px; }
+.lk-standup-call .zoom-gantt-axis { display:flex; justify-content:space-between; gap:7px; color:var(--dim); }
+.lk-standup-call .zoom-gantt-row { display:grid; grid-template-columns:minmax(90px,24%) minmax(0,1fr); gap:8px; align-items:center; margin-block:4px; }
+.lk-standup-call .zoom-gantt-row > button { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lk-standup-call .zoom-gantt-bars { position:relative; min-height:30px; background:var(--bg); border-radius:5px; }
+.lk-standup-call .zoom-bar { position:absolute; top:4px; bottom:4px; min-width:7px; border:1px solid var(--line); border-radius:4px; background:var(--accent); cursor:pointer; }
+.lk-standup-call .zoom-avatar-actions { display:flex; flex-wrap:wrap; align-items:center; gap:7px; padding-block:7px; }
+.lk-standup-call .zoom-avatar-actions label { position:relative; display:grid; align-items:center; }
+.lk-standup-call .zoom-avatar-actions label:focus-within { outline:2px solid var(--accent); }
+.lk-standup-call .zoom-avatar-actions input { position:absolute; inset:0; width:100%; opacity:0; cursor:pointer; }
+.lk-standup-call .call-recap > .btn + .btn { margin-inline-start:7px; }
 .lk-standup-call .call-recap textarea { width:100%; min-height:6rem; box-sizing:border-box; color:var(--text); background:var(--bg); }
 .lk-standup-call.call-dialog { width:min(650px,calc(100% - 22px)); max-height:min(760px,calc(100dvh - 22px)); padding:0; overflow:auto; overscroll-behavior:contain; background:var(--panel); border:1px solid var(--line); border-radius:14px; box-shadow:0 20px 60px rgba(0,0,0,.6); }
 .lk-standup-call.call-dialog::backdrop { background:rgba(5,6,12,.86); }

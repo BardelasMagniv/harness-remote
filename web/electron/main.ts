@@ -1,5 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, Menu, Notification, nativeImage, net, powerSaveBlocker, protocol, screen, session, shell, Tray, ipcMain, type IpcMainInvokeEvent } from "electron"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -13,7 +14,7 @@ import { ActiveTurnSleepBlocker, readActiveAcpTurns } from "./active-turn-sleep-
 import { loadOrCreateEmbeddedDaemonAuth, type EmbeddedDaemonAuth } from "./embedded-daemon-auth.js"
 import { DesktopEventTransport } from "./event-transport.js"
 import { externalLinkUrl } from "./external-link.js"
-import { IPC_CHANNELS, parseDesktopAttentionNotification, parseDesktopMenuTemplate, type DesktopNetworkSettingsState, type DesktopProjectRootsState } from "./ipc-contract.js"
+import { IPC_CHANNELS, parseDesktopAttentionNotification, parseDesktopMenuTemplate, validZoomVideo, type DesktopNetworkSettingsState, type DesktopProjectRootsState } from "./ipc-contract.js"
 import { NetworkSettingsStore } from "./network-settings.js"
 import { DesktopProfileError, ProfileRegistry } from "./profile-registry.js"
 import { effectiveProjectRoots, ProjectRootsError, ProjectRootsStore, validateProjectRoots } from "./project-roots.js"
@@ -438,6 +439,14 @@ function createTray(): void {
 }
 
 function installIPC(): void {
+  ipcMain.handle(IPC_CHANNELS.saveZoomVideo, async (event, format: 'mp4' | 'webm', bytes: unknown) => {
+    ensureTrustedSender(event)
+    if (!desktopIdentity || !mainWindow || !validZoomVideo(format, bytes)) throw new Error('Invalid Zoom recording')
+    const result = await dialog.showSaveDialog(mainWindow, { defaultPath: `lk-zoom.${format}`, filters: [{ name: 'Zoom video', extensions: [format] }] })
+    if (result.canceled || !result.filePath) return false
+    await writeFile(result.filePath, Buffer.from(bytes))
+    return true
+  })
   ipcMain.handle(IPC_CHANNELS.checkForUpdate, (event, force: unknown) => {
     ensureTrustedSender(event)
     if (force !== undefined && typeof force !== "boolean") throw new Error("Invalid update check request")
