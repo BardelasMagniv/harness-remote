@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from "@capacitor/core"
 import { machineBaseUrl } from "./serverConfig.ts"
 import { isDesktopLocalMachine, type WorkspaceMachine } from "./workspaceMachines.ts"
+import type { NotificationPreferences } from "./notification-preferences"
 
 export type BackgroundAttentionMachine = {
   id: string
@@ -34,10 +35,8 @@ export type BackgroundAttentionNativePlugin = {
   status(): Promise<BackgroundAttentionStatus>
   restoreNotification(): Promise<BackgroundAttentionStatus>
   setVisibleSession(options: { machineID?: string; agentID?: string; sessionID?: string }): Promise<BackgroundAttentionStatus>
-  setNotificationKinds?(options: { ready: boolean; failed: boolean; attention: boolean; ownerAlerts: boolean }): Promise<BackgroundAttentionStatus>
+  setNotificationKinds?(options: Omit<NotificationPreferences, "enabled">): Promise<BackgroundAttentionStatus>
 }
-
-export type BackgroundNotificationPreferences = { enabled: boolean; ready: boolean; failed: boolean; attention: boolean; ownerAlerts: boolean }
 
 const MAX_BACKGROUND_MACHINES = 6
 
@@ -98,7 +97,7 @@ export async function syncBackgroundAttention(
     prompt?: boolean
     plugin?: BackgroundAttentionNativePlugin
     /** Settings → Notifications. Off stops the service: it exists only to deliver notifications. */
-    preferences?: BackgroundNotificationPreferences
+    preferences?: NotificationPreferences
   } = {}
 ): Promise<BackgroundAttentionStatus | null> {
   const platform = options.platform ?? Capacitor.getPlatform()
@@ -107,7 +106,7 @@ export async function syncBackgroundAttention(
   const preferences = options.preferences
   const targets = preferences && !preferences.enabled ? [] : backgroundAttentionMachines(machines)
   if (preferences && plugin.setNotificationKinds) {
-    await plugin.setNotificationKinds({ ready: preferences.ready, failed: preferences.failed, attention: preferences.attention, ownerAlerts: preferences.enabled && preferences.ownerAlerts })
+    await plugin.setNotificationKinds({ ready: preferences.ready, failed: preferences.failed, attention: preferences.attention, ownerAlerts: preferences.enabled && preferences.ownerAlerts, ctoSessions: preferences.ctoSessions })
   }
   await plugin.configure({ machines: targets })
   if (targets.length === 0) return plugin.stop()

@@ -143,6 +143,7 @@ final class BackgroundAttentionConfig {
     static final String KEY_NOTIFY_FAILED = "notify_failed";
     static final String KEY_NOTIFY_ATTENTION = "notify_attention";
     static final String KEY_NOTIFY_OWNER_ALERTS = "notify_owner_alerts";
+    static final String KEY_NOTIFY_CTO = "notify_cto_sessions";
 
     static synchronized String ownerAlertDevice(Context context) {
         android.content.SharedPreferences preferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -156,24 +157,25 @@ final class BackgroundAttentionConfig {
 
     /**
      * Settings → Notifications on this device. Stored natively because the service posts while the
-     * WebView is suspended or gone. Every kind defaults to on, matching the app's defaults.
+     * WebView is suspended or gone. CTO sessions are opt-in.
      */
     static void setNotificationKinds(Context context, boolean ready, boolean failed, boolean attention) {
-        setNotificationKinds(context, ready, failed, attention, true);
+        setNotificationKinds(context, ready, failed, attention, true, false);
     }
 
-    static void setNotificationKinds(Context context, boolean ready, boolean failed, boolean attention, boolean ownerAlerts) {
+    static void setNotificationKinds(Context context, boolean ready, boolean failed, boolean attention, boolean ownerAlerts, boolean ctoSessions) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_NOTIFY_READY, ready)
             .putBoolean(KEY_NOTIFY_FAILED, failed)
             .putBoolean(KEY_NOTIFY_ATTENTION, attention)
             .putBoolean(KEY_NOTIFY_OWNER_ALERTS, ownerAlerts)
+            .putBoolean(KEY_NOTIFY_CTO, ctoSessions)
             .apply();
     }
 
     static boolean notificationKindEnabled(Context context, String key) {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(key, true);
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(key, !KEY_NOTIFY_CTO.equals(key));
     }
 
     static boolean notificationPrompted(Context context) {

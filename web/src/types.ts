@@ -165,6 +165,7 @@ export type Session = {
   id: string
   title: string
   directory: string
+  origin?: string
   time: {
     created: number
     updated: number
@@ -299,6 +300,8 @@ export type QuestionInfo = {
   options: QuestionOption[]
   multiple?: boolean
   custom?: boolean
+  detailsUrl?: string
+  decisionDeclined?: boolean
 }
 
 export type AcpQuestionField = {
@@ -319,6 +322,7 @@ export type AcpQuestionAnswer = { values: (string | boolean)[]; other?: string }
 export type QuestionRequest = {
   id: string
   sessionID: string
+  sessionTitle?: string
   questions: QuestionInfo[]
   form?: { message: string; html?: string; fields: AcpQuestionField[]; _meta?: unknown }
   tool?: {

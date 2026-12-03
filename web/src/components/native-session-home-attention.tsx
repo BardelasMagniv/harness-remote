@@ -3,7 +3,7 @@ import { selectedNativeSessionFromKey, syncVisibleNativeSession } from "../backg
 import { subscribeDesktopAttentionActivation } from "../desktopBridge"
 import { LK_OWNER_ALERT_TARGET } from "../../electron/ipc-contract"
 import { api } from "../api"
-import { notificationKindEnabled, notificationPlatform, useNotificationPreferences } from "../notification-preferences"
+import { loadNotificationPreferences, notificationKindEnabled, notificationPlatform, useNotificationPreferences } from "../notification-preferences"
 import { SessionOutcomeTracker, type SessionOutcome } from "../session-outcome-tracker"
 import { showSessionNotification, subscribeWebNotificationActivation, windowIsInFront } from "../user-notifications"
 import { useTranslator } from "../useTranslator"
@@ -21,6 +21,7 @@ import {
 import type { MachineAgentHost, PermissionRequest, ServerConfig } from "../types"
 import type { LkPendingRow } from "../lk/chat-list-view"
 import { HOME_REFRESH_MS } from "../lk/home-data"
+import { ctoNotificationSource, muteCtoNotification, type CtoNotificationSource } from "../lk/cto-notifications"
 import { NativeSessionHome as NativeSessionHomeBase } from "./native-session-home-base"
 import "../native-session-attention-inbox.css"
 
@@ -30,6 +31,7 @@ type Props = Omit<BaseProps, "attentionSessionKeys" | "onAttentionKeysChange" | 
 type AttentionTarget = NativeSessionAttentionLiveTarget & {
   machineID: string
   machineName: string
+  notificationSource?: CtoNotificationSource
 }
 
 type AttentionScope = {
@@ -161,6 +163,9 @@ async function loadAttentionNotificationContext(
       const projectLabel = record.session.project?.name?.trim()
       return {
         sessionTitle: surface.title,
+        origin: record.session.origin,
+        directory: record.session.directory,
+        metadataLoaded: true,
         ...(projectLabel ? { projectLabel } : {})
       }
     }
@@ -178,6 +183,7 @@ async function loadAttentionNotificationContext(
  * desktop notification performs one bounded metadata lookup for task identity.
  */
 export function NativeSessionHome(props: Props) {
+  const lk = Boolean(props.lk)
   const [scopes, setScopes] = useState<Record<string, AttentionScope>>({})
   const [knownTargets, setKnownTargets] = useState<Record<string, NativeSessionSurfaceTarget>>({})
   const [openingKey, setOpeningKey] = useState<string | null>(null)
@@ -201,9 +207,10 @@ export function NativeSessionHome(props: Props) {
         baseConfig: machine.config as ServerConfig,
         agent,
         machineID: snapshot.machine.id,
-        machineName: snapshot.machine.name || machine.name
+        machineName: snapshot.machine.name || machine.name,
+        notificationSource: lk ? ctoNotificationSource(machine, snapshot.machine) : undefined
       }))
-  }), [props.sources])
+  }), [props.sources, lk])
 
   const targetSignature = attentionTargets.map((target) => [
     target.key,
@@ -234,9 +241,10 @@ export function NativeSessionHome(props: Props) {
         baseConfig: machine.config as ServerConfig,
         agent,
         machineID: snapshot.machine.id,
-        machineName: snapshot.machine.name || machine.name
+        machineName: snapshot.machine.name || machine.name,
+        notificationSource: lk ? ctoNotificationSource(machine, snapshot.machine) : undefined
       }))
-  }), [props.sources])
+  }), [props.sources, lk])
   const sessionTargetSignature = sessionTargets.map((target) => [
     target.key, target.machineID, target.baseConfig.host, target.baseConfig.port,
     target.baseConfig.username, target.baseConfig.password, target.agent.processID ?? ""
@@ -257,6 +265,7 @@ export function NativeSessionHome(props: Props) {
     const existingContext = notificationContextRef.current.get(target.key)
     notificationContextRef.current.set(target.key, {
       ...existingContext,
+      directory: target.directory,
       sessionTitle: target.title
     })
     props.onOpen(target)
@@ -278,6 +287,9 @@ export function NativeSessionHome(props: Props) {
           const projectLabel = record.session.project?.name?.trim()
           notificationContextRef.current.set(key, {
             sessionTitle: surface.title,
+            origin: record.session.origin,
+            directory: record.session.directory,
+            metadataLoaded: true,
             ...(projectLabel ? { projectLabel } : {})
           })
           rememberAndOpen(surface)
@@ -301,6 +313,13 @@ export function NativeSessionHome(props: Props) {
         lastAndroidOwnerAlert.current = activation.sessionID
         onOwnerAlert?.()
       }
+      return
+    }
+    if ([...targetsRef.current.values()].some((target) =>
+      target.machineID === activation.machineID && target.notificationSource === "approvals"
+    )) {
+      pendingActivationRef.current = null
+      onOwnerAlert?.()
       return
     }
     const target = findSessionTarget(activation.machineID, activation.agentID)
@@ -328,13 +347,20 @@ export function NativeSessionHome(props: Props) {
   useEffect(() => {
     const pending = pendingActivationRef.current
     if (!pending) return
+    if (attentionTargets.some((target) =>
+      target.machineID === pending.machineID && target.notificationSource === "approvals"
+    )) {
+      pendingActivationRef.current = null
+      onOwnerAlert?.()
+      return
+    }
     const target = sessionTargets.find((candidate) =>
       candidate.machineID === pending.machineID && candidate.agent.id === pending.agentID
     )
     if (!target) return
     pendingActivationRef.current = null
     void openAttentionSession(target, pending.sessionID)
-  }, [sessionTargets, openAttentionSession])
+  }, [attentionTargets, sessionTargets, openAttentionSession, onOwnerAlert])
 
   const notifyAttention = useCallback(async (
     notification: NativeSessionAttentionNotificationEvent,
@@ -342,9 +368,10 @@ export function NativeSessionHome(props: Props) {
   ) => {
     // Android posts these from its native service; desktop and web follow the device preferences.
     if (notificationPlatform() === "android" || !notificationKindEnabled("attention")) return
+    if (target.notificationSource && muteCtoNotification(loadNotificationPreferences().ctoSessions, target.notificationSource, notification.sessionID)) return
     const key = sessionKey(target, notification.sessionID)
     let context = notificationContextRef.current.get(key)
-    if (!context) {
+    if (!context || target.notificationSource === "ordinary" && !context.metadataLoaded) {
       try {
         context = await loadAttentionNotificationContext(target, notification.sessionID)
         if (context) notificationContextRef.current.set(key, context)
@@ -352,16 +379,20 @@ export function NativeSessionHome(props: Props) {
         // Notification safety is more important than metadata enrichment. Keep the proven fallback.
       }
     }
+    const current = loadNotificationPreferences()
+    if (!notificationKindEnabled("attention", current)
+        || target.notificationSource && muteCtoNotification(current.ctoSessions, target.notificationSource, notification.sessionID, context)) return
     showSessionNotification(desktopAttentionNotification(notification, context))
   }, [])
 
   const notifyOutcome = useCallback(async (outcome: SessionOutcome, target: AttentionTarget) => {
     if (!notificationKindEnabled(outcome.kind)) return
+    if (target.notificationSource && muteCtoNotification(loadNotificationPreferences().ctoSessions, target.notificationSource, outcome.sessionID)) return
     const key = sessionKey(target, outcome.sessionID)
     // The Session on screen in a focused window needs no notification: its transcript already shows it.
     if (key === selectedKeyRef.current && windowIsInFront()) return
     let context = notificationContextRef.current.get(key)
-    if (!context) {
+    if (!context || target.notificationSource === "ordinary" && !context.metadataLoaded) {
       try {
         context = await loadAttentionNotificationContext(target, outcome.sessionID)
         if (context) notificationContextRef.current.set(key, context)
@@ -369,6 +400,9 @@ export function NativeSessionHome(props: Props) {
         // The title is enrichment; the notification still names the machine and harness.
       }
     }
+    const current = loadNotificationPreferences()
+    if (!notificationKindEnabled(outcome.kind, current)
+        || target.notificationSource && muteCtoNotification(current.ctoSessions, target.notificationSource, outcome.sessionID, context)) return
     const title = t(outcome.kind === "ready" ? "notify.sessionReady" : "notify.sessionFailed")
     const where = `${target.machineName} · ${target.agent.label}`
     const sessionTitle = context?.sessionTitle?.trim() || `Session ${shortSessionID(outcome.sessionID)}`
@@ -448,18 +482,7 @@ export function NativeSessionHome(props: Props) {
     })
   }, [notifyAttention])
 
-  useEffect(() => subscribeDesktopAttentionActivation((activation) => {
-    if (activation.agentID === LK_OWNER_ALERT_TARGET) {
-      onOwnerAlert?.()
-      return
-    }
-    const target = findSessionTarget(activation.machineID, activation.agentID)
-    if (!target) {
-      setOpenError("The machine or harness for this notification is not currently available.")
-      return
-    }
-    void openAttentionSession(target, activation.sessionID)
-  }), [findSessionTarget, openAttentionSession, onOwnerAlert])
+  useEffect(() => subscribeDesktopAttentionActivation(activateAttention), [activateAttention])
 
   const lkAttentionVisible = Boolean(props.lk?.attentionVisible)
   useEffect(() => {
@@ -571,13 +594,14 @@ export function NativeSessionHome(props: Props) {
       machineId,
       project: known?.directory.split(/[\\/]/).filter(Boolean).pop() || "",
       agent: target.agent.label,
-      title: known?.title || "",
+      title: known?.title || (target.notificationSource === "approvals" ? item.questions[0]?.sessionTitle : undefined) || "",
       attention: [
         ...item.questions.map((request) => ({
           key: `question:${request.id}`, kind: "question" as const,
           title: request.questions[0]?.question || request.questions[0]?.header || "Question from the agent",
           detail: request.questions.slice(1).map((question) => question.question || question.header).filter(Boolean).join(" · "),
-          ...(request.id.startsWith("collab-") ? { terminalQuestion: {
+          ...(target.notificationSource === "approvals" || request.id.startsWith("collab-") ? { inlineQuestion: {
+            source: target.notificationSource === "approvals" ? "elevation" as const : "terminal" as const,
             request, config: nativeSessionConfig(target.baseConfig, target.agent), directory: known?.directory,
             refresh: () => refreshAttentionTarget(target, generationRef.current)
           } } : {})

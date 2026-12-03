@@ -78,6 +78,10 @@ export function NotificationSettingsGroup({ t, ownerAlerts }: { t: Translator; o
         <strong>{t("settings.notificationsAttention")}</strong>
         <input type="checkbox" data-notifications-attention checked={preferences.attention} disabled={kindsDisabled} onChange={(event) => void change({ attention: event.target.checked })} />
       </label>
+      {ownerAlerts && platform !== "web" ? <label data-icon="notifications">
+        <strong>{t("settings.notificationsCtoSessions")}</strong>
+        <input type="checkbox" data-notifications-cto-sessions checked={preferences.ctoSessions} disabled={kindsDisabled} onChange={(event) => void change({ ctoSessions: event.target.checked })} />
+      </label> : null}
       {ownerAlerts && platform !== "web" ? <label data-icon="attention">
         <strong>{t("settings.notificationsOwnerAlerts")}</strong>
         <input type="checkbox" data-notifications-owner-alerts checked={preferences.ownerAlerts} disabled={kindsDisabled} onChange={(event) => void change({ ownerAlerts: event.target.checked })} />

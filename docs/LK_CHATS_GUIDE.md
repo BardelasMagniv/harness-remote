@@ -16,6 +16,19 @@ The guide screenshots hide private session and machine details.
 - Tap **⋮ → Pin**, or hold a row and choose **Pin**. Pins stay on this device and keep their place in the Pinned section even when an agent needs you.
 - To take over an existing CTO session, send a message in its chat. Reading alone does not take over the job. Send `/release` in that chat to hand it back. For a direct request to the server operator, search for **Main · server**.
 
+### Start a Timed Server session
+
+1. With Tailscale connected, go to **App settings → Machines → Add connection**.
+   Use `http://100.113.127.95:5906` and the credentials issued for **Server · Timed**. Choose
+   **Test connection → Save machine**. **Server · Timed** appears under **Server**. Repeat
+   separately on each device you use.
+2. Choose **Sessions → + New**, select your **Project**, then choose **Server · Timed** under
+   **Machine**. **Provider** selects OMP. Check the folder, tap **Open composer**, and send your message.
+3. A Timed session starts without admin access; requests for temporary admin appear in **Needs you**.
+   Use **Server · Main** for an existing full-admin Server session or to start one with full admin.
+
+![New session on a phone with Server · Timed and OMP selected](lk-screenshots/timed-session-picker.png)
+
 ## Use the conversation
 
 - With LK Chats running on the paired PC, run `/collab` in the OMP terminal to share control. Open the session in LK Chats to read live replies, send messages, stop a turn, and answer a shared request. Set `collab.autoStart` to `control` in OMP only if you want all new terminal sessions to share control automatically.
@@ -40,14 +53,48 @@ For a **PC terminal request**, reply directly in **Needs you** or choose **Open 
 
 For Android alerts and background setup see [Android notifications](ANDROID_NOTIFICATION_GUIDE.md#lk-chats-alerts).
 
+### Elevated permissions
+
+Use **App settings → Machines → Add connection** with
+`http://100.113.127.95:5905` and the approvals login. Choose **Test connection → Save machine**.
+**Approvals** appears under **Server**.
+When a request arrives, open **Needs you** (or tap the notification) and read the **Elevated
+permissions** card. Read the independent AI review and CTO decision when shown. **Details** opens
+a private browser page with the exact action; use the approvals login if prompted.
+
+Return to LK Chats, select a displayed option, then tap **Send answer**. For temporary SSH,
+server admin, or access to the PC or phone, the approval choices are **15 min**, **1 h**, **4 h**,
+and **8 h**. **Deny** does not grant access. **AI review unavailable** means the request was not
+assessed. On an active grant, select **Stop now → Send answer** to withdraw access; this does not
+undo an action already taken.
+
+![An elevated permissions card in Needs you showing the temporary approval durations](lk-screenshots/elevation-card.png)
+
+#### Approve temporary access to your PC or phone
+
+After device access has been set up, ask your **Server · Timed** OMP session to connect to the PC
+(`pc-ssh`) or phone (`phone-adb`). Keep Tailscale connected on the target. In **Needs you** check
+the target and reason before approving. The session reports whether it connected; approving
+doesn't prove it did. **Stop now → Send answer** closes the managed connection, not phone
+debugging or direct ADB on your PC. Device access adds no machine to LK Chats and isn't available
+to CTO or ops sessions.
+
+## Notifications on this device
+
+Open **App settings → Notifications on this device** on your phone or PC. In LK Chats 3.12.6,
+**Notify for CTO sessions** starts off, including after an update. Fleet, ops and CTO-marked jobs
+stay visible in LK Chats and **Needs you**, but don't send session alerts, even after you take one
+over. Turn the switch on to receive those alerts on this device. This does not change the settings
+for your own sessions, elevation cards, or Owner alerts.
+
+![LK Chats notification settings with CTO sessions off and Owner alerts on](lk-screenshots/owner-alert-settings.png)
+
 ## Owner alerts
 
 1. In LK Chats 3.12.5 or later, pair **Server → Main** on each device and keep Tailscale connected.
 2. Open **App settings → Notifications on this device**. Keep the main switch and **Owner alerts** on (the default). The switch is per device; it does not affect ordinary session alerts.
 3. On Android, allow notifications and leave **Background connection** running. On Windows, keep LK Chats running, including in the tray. These alerts are not available in a browser tab.
 4. Tap or click a notification to open **Needs you**. For releases and other operational notices there may be no session to answer; the summary is in the notification itself.
-
-![LK Chats notification settings showing the Owner alerts switch](lk-screenshots/owner-alert-settings.png)
 
 Owner alerts include CTO warnings and confirmed takeovers, release failures and rollbacks, and gateway operational notices. The server keeps alerts for 30 days; a device still offline after that can miss them. A notification posted by the device does not mean someone has read it.
 

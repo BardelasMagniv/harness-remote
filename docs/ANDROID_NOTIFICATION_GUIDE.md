@@ -58,6 +58,11 @@ permissions from all paired connections, including CTO and ops. **Needs attentio
 and permission alerts. Once answered, the request's notification is removed. Opening the same
 session suppresses its completion alerts while you're looking at it. **Failed** includes stopped turns.
 
+In LK Chats 3.12.6, **Notify for CTO sessions** is off by default under
+**App settings → Notifications on this device**. It silences alerts from fleet, ops, and
+CTO-marked jobs, even after you take over a job. **Needs you** still lists their pending
+requests. This setting does not mute your sessions, Owner alerts, or the Approvals connection.
+
 LK Chats 3.12.5 adds an **Owner alerts** switch under **App settings → Notifications on this device**
 and a separate high-priority Android **Owner alerts** channel. Keep both enabled and pair
 **Server → Main**. The native Background connection checks the server about once a minute even

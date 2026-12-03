@@ -2012,7 +2012,8 @@ export function NativeSessionHome({
       return nativeCreateAgents(snapshot).filter((agent) => canCreateNativeSession(agent) && lkCanCreate(topology, agent.backend))
         .flatMap((agent) => projectsByRecentUse(catalog, records.filter((item) => item.machine.id === machine.id), snapshot.machine.id, agent.id)
           .map((project) => ({
-            machine: topology.machine, machineId: machine.id, agentId: agent.id, backend: agent.backend,
+            machine: topology.lane === "timed" ? "Server · Timed" : topology.machine,
+            machineId: machine.id, agentId: agent.id, backend: agent.backend,
             agent: lkProviderLabel(agent.backend, agent.label, topology.lane), projectId: project.id, project: project.name, path: project.path,
           })))
     })

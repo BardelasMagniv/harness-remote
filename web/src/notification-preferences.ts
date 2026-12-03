@@ -17,6 +17,8 @@ export type NotificationPreferences = {
   attention: boolean
   /** Server operations and founder takeover warnings. */
   ownerAlerts: boolean
+  /** Allow notifications from CTO-started sessions in LK Chats. */
+  ctoSessions: boolean
 }
 
 export type NotificationPlatform = "desktop" | "android" | "web"
@@ -35,7 +37,7 @@ export function notificationPlatform(): NotificationPlatform {
  * the user turns notifications on, never as a surprise on page load.
  */
 export function defaultNotificationPreferences(platform: NotificationPlatform = notificationPlatform()): NotificationPreferences {
-  return { enabled: platform !== "web", ready: true, failed: true, attention: true, ownerAlerts: true }
+  return { enabled: platform !== "web", ready: true, failed: true, attention: true, ownerAlerts: true, ctoSessions: false }
 }
 
 export function normalizeNotificationPreferences(value: unknown, platform?: NotificationPlatform): NotificationPreferences {
@@ -43,7 +45,7 @@ export function normalizeNotificationPreferences(value: unknown, platform?: Noti
   if (!value || typeof value !== "object") return defaults
   const candidate = value as Partial<Record<keyof NotificationPreferences, unknown>>
   const flag = (key: keyof NotificationPreferences) => typeof candidate[key] === "boolean" ? candidate[key] as boolean : defaults[key]
-  return { enabled: flag("enabled"), ready: flag("ready"), failed: flag("failed"), attention: flag("attention"), ownerAlerts: flag("ownerAlerts") }
+  return { enabled: flag("enabled"), ready: flag("ready"), failed: flag("failed"), attention: flag("attention"), ownerAlerts: flag("ownerAlerts"), ctoSessions: flag("ctoSessions") }
 }
 
 export function loadNotificationPreferences(): NotificationPreferences {

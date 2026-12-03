@@ -3,6 +3,8 @@ import { api } from "../api"
 import { discoverMachine, recordApprovalDecision, type ApprovalDecisionIdentity } from "../machineClient"
 import { permissionExecutionContext } from "../native-session-attention-notifications"
 import { classifyNativeSessionAttention } from "../native-session-attention"
+import { isLkApprovalsConnection } from "../lk/machines"
+import { Capacitor } from "@capacitor/core"
 import type { AcpQuestionAnswer, PermissionRequest, QuestionRequest, ServerConfig } from "../types"
 import { AcpQuestionForm } from "./acp-question-form"
 
@@ -19,6 +21,7 @@ type AnswerMap = Record<string, string[]>
 type CustomMap = Record<string, string>
 
 const ATTENTION_RESOLUTION_SETTLE_MS = 900
+const ELEVATION_DETAILS = /^http:\/\/100\.113\.127\.95:5905\/details\/(elev-[a-f0-9]{32})\/([a-f0-9]{64})$/
 
 function answerKey(requestID: string, index: number): string {
   return `${requestID}:${index}`
@@ -226,10 +229,22 @@ export function WorkThreadAttention({ config, directory, questions, permissions,
           {request.questions.map((question, index) => {
             const key = answerKey(request.id, index)
             const selected = answers[key] ?? []
+            const detailsUrl = question.detailsUrl
+            const match = typeof detailsUrl === "string" && isLkApprovalsConnection(config) ? detailsUrl.match(ELEVATION_DETAILS) : null
+            const elevationDetails = match && match[0] === detailsUrl && request.id === `acp-${match[1]}-${match[2]}`
             return (
               <fieldset key={key}>
                 <legend>{question.header || "Question"}</legend>
-                <p>{question.question}</p>
+                <p style={elevationDetails ? { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } : undefined}>
+                  {question.question}
+                </p>
+                {elevationDetails ? (
+                  <div>
+                    {question.decisionDeclined === true ? <strong style={{ color: "var(--bui-danger, #c2413b)" }}>CTO declined</strong> : null}
+                    {" "}
+                    <a href={detailsUrl} target={Capacitor.getPlatform() === "android" ? undefined : "_blank"} rel="noopener noreferrer">Details</a>
+                  </div>
+                ) : null}
                 {question.options?.length ? (
                   <div className="tdw-attention-options">
                     {question.options.map((option) => (

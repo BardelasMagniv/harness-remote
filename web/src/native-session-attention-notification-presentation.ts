@@ -4,6 +4,9 @@ import type { NativeSessionAttentionNotificationEvent } from "./native-session-a
 export type NativeSessionAttentionNotificationContext = {
   sessionTitle?: string
   projectLabel?: string
+  origin?: string
+  directory?: string
+  metadataLoaded?: true
 }
 
 function title(event: NativeSessionAttentionNotificationEvent): string {

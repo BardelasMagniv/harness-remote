@@ -434,11 +434,13 @@ public final class BackgroundAttentionService extends Service {
         volatile int capableAgents;
         volatile String nativeMachineID;
         volatile String nativeMachineName;
+        volatile CtoSessionNotifications.Source notificationSource;
 
         MachineRuntime(BackgroundAttentionConfig.Machine machine) {
             this.machine = machine;
             this.nativeMachineID = machine.id;
             this.nativeMachineName = machine.name;
+            this.notificationSource = CtoSessionNotifications.source(machine.baseUrl, null, null, machine.name);
         }
 
         void start() {
@@ -555,6 +557,7 @@ public final class BackgroundAttentionService extends Service {
                     String status = sessionStatus(session);
                     if (status.isEmpty()) continue;
                     if (isWorkingStatus(status)) keepAwakeForWork();
+                    if (muteCtoSession(sessionID, session, null)) continue;
                     String key = agent.id + "\u0000" + sessionID;
                     String previous;
                     synchronized (observedStatuses) { previous = observedStatuses.put(key, status); }
@@ -608,6 +611,7 @@ public final class BackgroundAttentionService extends Service {
                     if (!nativeID.isEmpty()) nativeMachineID = nativeID;
                     String nativeName = cleanDisplay(machineInfo.optString("name", ""));
                     if (!nativeName.isEmpty()) nativeMachineName = nativeName;
+                    notificationSource = CtoSessionNotifications.source(machine.baseUrl, nativeID, nativeName, machine.name);
                 }
                 JSONArray agents = snapshot.optJSONArray("agents");
                 if (agents == null) {
@@ -712,6 +716,52 @@ public final class BackgroundAttentionService extends Service {
                     Thread.currentThread().interrupt();
                 }
             }
+        }
+
+        private boolean filterCtoNotifications() {
+            return notificationSource != CtoSessionNotifications.Source.APPROVALS
+                && "ai.harness.remote.lk".equals(getPackageName())
+                && !BackgroundAttentionConfig.notificationKindEnabled(BackgroundAttentionService.this, BackgroundAttentionConfig.KEY_NOTIFY_CTO);
+        }
+
+        private boolean muteCtoSession(String id, JSONObject session, String directory) {
+            return filterCtoNotifications() && CtoSessionNotifications.mute(false, notificationSource, id,
+                session == null ? null : session.optString("title", null),
+                session == null ? null : session.optString("origin", null),
+                session == null ? directory : session.optString("directory", directory));
+        }
+
+        /**
+         * Streams and pending requests may lack a title. Check the lightweight index only for a
+         * new notification with unknown origin, and never try to restore a full transcript.
+         */
+        private boolean muteCtoNotification(AgentInfo agent, String id, String directory) {
+            if (muteCtoSession(id, null, directory)) return true;
+            if (!filterCtoNotifications()) return false;
+            String base = machine.baseUrl + "/v1/agents/" + encode(agent.id) + "/experimental/session";
+            String cursor = null;
+            for (int page = 0; page < 4; page++) {
+                HttpURLConnection poll = null;
+                try {
+                    poll = openJson(cursor == null ? base : base + "?cursor=" + encode(cursor));
+                    if (poll.getResponseCode() != HttpURLConnection.HTTP_OK) return false;
+                    JSONArray sessions = new JSONArray(readBody(poll.getInputStream(), 4_000_000));
+                    for (int index = 0; index < sessions.length(); index++) {
+                        JSONObject session = sessions.optJSONObject(index);
+                        if (session != null && id.equals(session.optString("id", ""))) {
+                            return muteCtoSession(id, session, directory);
+                        }
+                    }
+                    String next = poll.getHeaderField("X-Next-Cursor");
+                    if (next == null || next.isEmpty() || next.equals(cursor)) return false;
+                    cursor = next;
+                } catch (IOException | org.json.JSONException ignored) {
+                    return false; // Missing session metadata must not hide the owner's alerts.
+                } finally {
+                    if (poll != null) poll.disconnect();
+                }
+            }
+            return false;
         }
 
         private boolean ownerAlertsEnabled() {
@@ -913,8 +963,8 @@ public final class BackgroundAttentionService extends Service {
                         payload
                     );
                     if (request != null) {
-                        if (request.transition == AttentionRequest.Transition.ASKED) center.show(request);
-                        else center.resolve(request);
+                        if (request.transition == AttentionRequest.Transition.RESOLVED) center.resolve(request);
+                        else if (!muteCtoNotification(agent, request.sessionID, request.directory)) center.show(request);
                     } else if (payload.optJSONObject("properties") == null) {
                         String type = payload.optString("type", "");
                         if (type.startsWith("question.") || type.startsWith("permission.")) refreshPending(true);
@@ -930,7 +980,8 @@ public final class BackgroundAttentionService extends Service {
                     payload
                 );
                 if (outcome != null) {
-                    outcomes.onEvent(outcome);
+                    if (outcome.kind == SessionOutcomeEvent.Kind.WORKING
+                        || !muteCtoNotification(agent, outcome.sessionID, null)) outcomes.onEvent(outcome);
                 } else {
                     scheduleOutcomePoll(payload);
                 }
@@ -988,10 +1039,17 @@ public final class BackgroundAttentionService extends Service {
                             attentionNotifications.resolve(entry.getValue().resolved());
                             previous.remove();
                         }
-                        for (Map.Entry<String, AttentionRequest> entry : current.entrySet()) {
-                            if (pendingRequests.put(entry.getKey(), entry.getValue()) == null) {
-                                attentionNotifications.show(entry.getValue());
-                            }
+                    }
+                    for (Map.Entry<String, AttentionRequest> entry : current.entrySet()) {
+                        synchronized (this) {
+                            if (stopped.get() || shuttingDown) return;
+                            if (pendingRequests.put(entry.getKey(), entry.getValue()) != null) continue;
+                        }
+                        AttentionRequest request = entry.getValue();
+                        if (muteCtoNotification(agent, request.sessionID, request.directory)) continue;
+                        synchronized (this) {
+                            if (stopped.get() || shuttingDown) return;
+                            attentionNotifications.show(request);
                         }
                     }
                 } catch (IOException | org.json.JSONException ignored) {
@@ -1049,6 +1107,7 @@ public final class BackgroundAttentionService extends Service {
                     for (int index = 0; index < sessions.length(); index++) {
                         JSONObject session = sessions.optJSONObject(index);
                         if (session == null || !sessionID.equals(session.optString("id", ""))) continue;
+                        if (muteCtoSession(sessionID, session, null)) return;
                         String status = sessionStatus(session);
                         SessionOutcomeCenter center = sessionOutcomes;
                         if (center == null) return;

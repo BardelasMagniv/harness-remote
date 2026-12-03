@@ -7,7 +7,7 @@ export const HOME_REFRESH_MS = 10_000
 export type HomeMachine = { key: string; name: LkMachine; lane: LkLane; config: ServerConfig; state: 'loading' | 'online' | 'offline' }
 export type HomeAttention = {
   key: string; kind: 'question' | 'permission'; title: string; detail: string; decide?: (reply: 'once' | 'reject') => Promise<void>
-  terminalQuestion?: { request: QuestionRequest; config: ServerConfig; directory?: string; refresh: () => Promise<void> }
+  inlineQuestion?: { source: "terminal" | "elevation"; request: QuestionRequest; config: ServerConfig; directory?: string; refresh: () => Promise<void> }
 }
 export type HomeRequest = HomeAttention & { chatKey?: string; sessionTitle: string; subtitle: string; tag?: string; open: () => void; disabled?: boolean }
 export type HomeOutcome = 'finished' | 'stopped' | 'error'

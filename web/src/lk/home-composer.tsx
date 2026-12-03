@@ -3,7 +3,7 @@ import { LkSheet } from "./chat-shell"
 import type { LkMachine } from "./machines"
 
 export type LkComposeRoute = {
-  machineId: string; machine: LkMachine; agentId: string; agent: string; backend: string
+  machineId: string; machine: LkMachine | "Server · Timed"; agentId: string; agent: string; backend: string
   projectId: string; project: string; path: string
 }
 
@@ -11,7 +11,7 @@ export function LkRouteSheet({ routes, onPick, onClose }: {
   routes: readonly LkComposeRoute[]; onPick: (route: LkComposeRoute) => Promise<void>; onClose: () => void
 }) {
   const [projectKey, setProjectKey] = useState("")
-  const [machine, setMachine] = useState<LkMachine | "">("")
+  const [machine, setMachine] = useState<LkComposeRoute["machine"] | "">("")
   const [provider, setProvider] = useState("")
   const [query, setQuery] = useState("")
   const [busy, setBusy] = useState(false)
@@ -55,8 +55,9 @@ export function LkRouteSheet({ routes, onPick, onClose }: {
         }}><strong dir="auto">{project}</strong>{ambiguous.has(project.toLowerCase()) ? <small dir="auto">{path}</small> : null}</button>) : <span>{needle ? "No matching projects" : "No projects available on connected machines"}</span>}
       </div>
       <label>Machine<select value={machine} disabled={busy || !machines.length} onChange={(event) => { setMachine(machines.find((name) => name === event.target.value) ?? ""); setProvider(""); setError("") }}>
-        <option value="">{machines.length ? "Choose a machine" : "Choose a project first"}</option>{machines.map((name) => <option key={name}>{name}</option>)}
+        <option value="">{machines.length ? "Choose a machine" : "Choose a project first"}</option>{machines.map((name) => <option key={name} value={name}>{name === "Server" && machines.includes("Server · Timed") ? "Server · Main" : name}</option>)}
       </select></label>
+      {machines.includes("Server · Timed") ? <small className="lk-ops-hint">Main = full admin; Timed = asks you for admin.</small> : null}
       <label>Provider<select value={selected?.agent ?? ""} disabled={busy || !selected} onChange={(event) => { setProvider(event.target.value); setError("") }}>
         {!selected ? <option value="">Choose a machine first</option> : null}{[...providers.keys()].map((label) => <option key={label}>{label}</option>)}
       </select></label>

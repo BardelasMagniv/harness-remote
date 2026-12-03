@@ -661,6 +661,7 @@ export type TranslationKey =
   | 'settings.notificationsFailed'
   | 'settings.notificationsAttention'
   | 'settings.notificationsOwnerAlerts'
+  | 'settings.notificationsCtoSessions'
   | 'settings.notificationsHintDesktop'
   | 'settings.notificationsHintWeb'
   | 'settings.notificationsHintAndroid'
@@ -1500,6 +1501,7 @@ const translations: Record<LanguageCode, Partial<Record<TranslationKey, string>>
     'settings.notificationsFailed': 'Session failed',
     'settings.notificationsAttention': 'Needs attention',
     'settings.notificationsOwnerAlerts': 'Owner alerts',
+    'settings.notificationsCtoSessions': 'Notify for CTO sessions',
     'settings.notificationsHintDesktop': 'You can also turn them off in the system notification settings for {app}.',
     'settings.notificationsHintWeb': 'Shown while a Harness Remote tab is open in this browser.',
     'settings.notificationsHintAndroid': 'Shown by the background connection, even with the app closed.',
@@ -2339,6 +2341,7 @@ const translations: Record<LanguageCode, Partial<Record<TranslationKey, string>>
     'settings.notificationsFailed': 'Session fallita',
     'settings.notificationsAttention': 'Serve attenzione',
     'settings.notificationsOwnerAlerts': 'Avvisi per il proprietario',
+    'settings.notificationsCtoSessions': 'Notifiche per le sessioni del CTO',
     'settings.notificationsHintDesktop': 'Puoi anche disattivarle dalle impostazioni notifiche del sistema per {app}.',
     'settings.notificationsHintWeb': 'Mostrate finché una scheda di Harness Remote è aperta in questo browser.',
     'settings.notificationsHintAndroid': 'Mostrate dalla connessione in background, anche con l’app chiusa.',
@@ -3178,6 +3181,7 @@ const translations: Record<LanguageCode, Partial<Record<TranslationKey, string>>
     'settings.notificationsFailed': '工作階段失敗',
     'settings.notificationsAttention': '需要注意',
     'settings.notificationsOwnerAlerts': '擁有者提醒',
+    'settings.notificationsCtoSessions': '接收 CTO 工作階段通知',
     'settings.notificationsHintDesktop': '你也可以在系統的 {app} 通知設定中關閉。',
     'settings.notificationsHintWeb': '在此瀏覽器開著 Harness Remote 分頁時顯示。',
     'settings.notificationsHintAndroid': '由背景連線顯示，即使應用程式已關閉。',
@@ -4017,6 +4021,7 @@ const translations: Record<LanguageCode, Partial<Record<TranslationKey, string>>
     'settings.notificationsFailed': '会话失败',
     'settings.notificationsAttention': '需要注意',
     'settings.notificationsOwnerAlerts': '所有者提醒',
+    'settings.notificationsCtoSessions': '接收 CTO 会话通知',
     'settings.notificationsHintDesktop': '你也可以在系统的 {app} 通知设置中关闭。',
     'settings.notificationsHintWeb': '在此浏览器打开 Harness Remote 标签页时显示。',
     'settings.notificationsHintAndroid': '由后台连接显示，即使应用已关闭。',
@@ -4856,6 +4861,7 @@ const translations: Record<LanguageCode, Partial<Record<TranslationKey, string>>
     'settings.notificationsFailed': 'Sessão falhou',
     'settings.notificationsAttention': 'Precisa de atenção',
     'settings.notificationsOwnerAlerts': 'Alertas do proprietário',
+    'settings.notificationsCtoSessions': 'Notificar sobre sessões do CTO',
     'settings.notificationsHintDesktop': 'Você também pode desativá-las nas configurações de notificação do sistema para o {app}.',
     'settings.notificationsHintWeb': 'Exibidas enquanto uma aba do Harness Remote estiver aberta neste navegador.',
     'settings.notificationsHintAndroid': 'Exibidas pela conexão em segundo plano, mesmo com o app fechado.',
