@@ -117,6 +117,7 @@ export function WorkThreadAttention({ config, directory, questions, permissions,
   }, [config.host, config.port, config.backend, config.agentId, permissions.length])
 
   if (questions.length === 0 && permissions.length === 0) return null
+  const elevationConnection = isLkApprovalsConnection(config)
 
   async function persistSuccessfulPermissionDecision(request: PermissionRequest, reply: "once" | "always" | "reject") {
     let identity = approvalIdentity
@@ -230,7 +231,7 @@ export function WorkThreadAttention({ config, directory, questions, permissions,
             const key = answerKey(request.id, index)
             const selected = answers[key] ?? []
             const detailsUrl = question.detailsUrl
-            const match = typeof detailsUrl === "string" && isLkApprovalsConnection(config) ? detailsUrl.match(ELEVATION_DETAILS) : null
+            const match = typeof detailsUrl === "string" && elevationConnection ? detailsUrl.match(ELEVATION_DETAILS) : null
             const elevationDetails = match && match[0] === detailsUrl && request.id === `acp-${match[1]}-${match[2]}`
             return (
               <fieldset key={key}>
@@ -276,7 +277,8 @@ export function WorkThreadAttention({ config, directory, questions, permissions,
             )
           })}
           <div className="tdw-attention-actions">
-            {request.id.startsWith("acp-") ?
+            {/* The approvals bridge handles a generic ACP skip as an explicit Deny. */}
+            {!elevationConnection && request.id.startsWith("acp-") ?
               <button type="button" className="tdw-button secondary" disabled={submitting === request.id}
                 onClick={() => void respondQuestion(request, null)}>Skip</button> : null}
             <button type="button" className="tdw-button primary" disabled={submitting === request.id} onClick={() => void respondQuestion(request)}>
