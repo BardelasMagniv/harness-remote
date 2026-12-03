@@ -47,7 +47,8 @@ OMP's read-only usage command. Configure `LK_GROK_USAGE_CREDENTIAL_ID` and
 `LK_CURSOR_USAGE_CREDENTIAL_ID` on that bridge if OMP has more than one account for either provider.
 Use the matching local IDs shown by `omp usage accounts`; if the configured account is missing,
 its limits are **Unavailable**, not taken from a different account. Credentials and Collab links
-stay on the machine. Install 3.12.4 on each founder device used to open enrolled chats.
+stay on the machine. Use LK Chats 3.12.4 or later on any founder device that opens enrolled chats,
+and 3.12.5 or later to receive Owner alerts.
 
 The Android build copies the native notification sources from `web/native-android` using
 `web/scripts/sync-native-live-events.mjs`; add new native notification sources to that list.

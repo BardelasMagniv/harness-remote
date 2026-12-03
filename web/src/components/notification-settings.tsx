@@ -51,7 +51,7 @@ export function NotificationSettingsGroup({ t, ownerAlerts }: { t: Translator; o
     ? t("settings.notificationsHintWeb")
     : platform === "android"
       ? t("settings.notificationsHintAndroid")
-      : t("settings.notificationsHintDesktop")
+      : t("settings.notificationsHintDesktop", { app: ownerAlerts ? "LK Chats" : "Harness Remote" })
 
   return (
     <div className="hr-mobile-settings-group" data-settings-notifications>
