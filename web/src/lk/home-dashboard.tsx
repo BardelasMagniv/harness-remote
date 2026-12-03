@@ -112,7 +112,7 @@ export function LkHomeDashboard({ home }: { home: LkHomeData }) {
               <Quota title="Claude Code" meters={[["5-hour", usage?.providers?.anthropic?.fiveHour], ["Weekly", usage?.providers?.anthropic?.weekly]]} />
               <Quota title="Codex" meters={[["5-hour", usage?.providers?.codex?.fiveHour], ["Weekly", usage?.providers?.codex?.weekly]]} />
               <Quota title="Grok" meters={[["SuperGrok weekly", usage?.providers?.grok?.weekly], ["GrokBot weekly", usage?.providers?.grok?.botWeekly]]} />
-              <Quota title="Cursor" meters={[["Cursor models monthly", usage?.providers?.cursor?.monthly], ["Other models monthly", usage?.providers?.cursor?.otherMonthly]]} />
+              <Quota title="Cursor · monthly" meters={[["Cursor models", usage?.providers?.cursor?.monthly], ["Other models", usage?.providers?.cursor?.otherMonthly]]} />
             </>}
           </article></div>
         </section>

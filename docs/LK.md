@@ -30,7 +30,7 @@ The script prints the signed APK path:
 ~/opt/android-sdk/build-tools/36.0.0/aapt2 dump badging <apk>
 ```
 
-Look for package `ai.harness.remote.lk`, label `LK Chats`, and release version `3.12.2`.
+Look for package `ai.harness.remote.lk`, label `LK Chats`, and release version `3.12.3`.
 This release adds Grok and Cursor subscription limits and answers shared PC terminal requests inside LK Chats. The first successful build creates
 `~/.config/lk-chats/lk-chats.jks` and the mode-600 password file
 `~/.config/lk-chats/keystore.env`. Keep a secure backup of **both** files outside Git. Android only
@@ -46,7 +46,7 @@ OMP's read-only usage command. Configure `LK_GROK_USAGE_CREDENTIAL_ID` and
 `LK_CURSOR_USAGE_CREDENTIAL_ID` on that bridge if OMP has more than one account for either provider.
 Use the matching local IDs shown by `omp usage accounts`; if the configured account is missing,
 its limits are **Unavailable**, not taken from a different account. Credentials and Collab links
-stay on the machine. Install 3.12.2 on the Windows PC and Android phone to answer the PC terminal.
+stay on the machine. Install 3.12.3 on the Windows PC and Android phone to answer the PC terminal.
 
 The Android build copies the native notification sources from `web/native-android` using
 `web/scripts/sync-native-live-events.mjs`; add new native notification sources to that list.
