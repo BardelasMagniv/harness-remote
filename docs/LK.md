@@ -30,8 +30,9 @@ The script prints the signed APK path:
 ~/opt/android-sdk/build-tools/36.0.0/aapt2 dump badging <apk>
 ```
 
-Look for package `ai.harness.remote.lk`, label `LK Chats`, and release version `3.12.4`.
-This release adds [founder takeover receipts](LK_CHATS_GUIDE.md#needs-you) on eligible server chats. The first successful build creates
+Look for package `ai.harness.remote.lk`, label `LK Chats`, and release version `3.12.5`.
+This release adds [Owner alerts](LK_CHATS_GUIDE.md#owner-alerts) on paired Server Main connections.
+The first successful build creates
 `~/.config/lk-chats/lk-chats.jks` and the mode-600 password file
 `~/.config/lk-chats/keystore.env`. Keep a secure backup of **both** files outside Git. Android only
 accepts an update signed by the original key.

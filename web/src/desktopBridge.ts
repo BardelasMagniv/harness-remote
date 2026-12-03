@@ -50,7 +50,7 @@ export type DesktopBridgeAPI = {
   ): Promise<string>
   unsubscribeEvents(subscriptionId: string): Promise<void>
   notifyCompletion(notification: DesktopCompletionNotification): Promise<void>
-  notifyAttention(notification: DesktopAttentionNotification): Promise<void>
+  notifyAttention(notification: DesktopAttentionNotification): Promise<boolean>
   onAttentionActivated(callback: (target: DesktopAttentionTarget) => void): () => void
   onMenuCommand(callback: (command: DesktopMenuCommand) => void): () => void
   setApplicationMenu(template: DesktopMenuTemplate): Promise<boolean>
@@ -310,8 +310,8 @@ export function notifyDesktopCompletion(notification: DesktopCompletionNotificat
   void bridge()?.notifyCompletion(notification).catch(() => undefined)
 }
 
-export function notifyDesktopAttention(notification: DesktopAttentionNotification): void {
-  void bridge()?.notifyAttention(notification).catch(() => undefined)
+export async function notifyDesktopAttention(notification: DesktopAttentionNotification): Promise<boolean> {
+  return await bridge()?.notifyAttention(notification).catch(() => false) === true
 }
 
 export function subscribeDesktopAttentionActivation(callback: (target: DesktopAttentionTarget) => void): () => void {

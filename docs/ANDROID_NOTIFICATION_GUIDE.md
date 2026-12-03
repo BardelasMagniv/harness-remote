@@ -58,6 +58,13 @@ permissions from all paired connections, including CTO and ops. **Needs attentio
 and permission alerts. Once answered, the request's notification is removed. Opening the same
 session suppresses its completion alerts while you're looking at it. **Failed** includes stopped turns.
 
+LK Chats 3.12.5 adds an **Owner alerts** switch under **App settings → Notifications on this device**
+and a separate high-priority Android **Owner alerts** channel. Keep both enabled and pair
+**Server → Main**. The native Background connection checks the server about once a minute even
+when the WebView sleeps; the app acknowledges an alert only after Android accepts the notification.
+Tapping opens **Needs you**. When the app, channel, or Tailnet is unavailable, no posting is
+acknowledged; reconnect within the server's 30-day retention window to catch up.
+
 Doze and an offline Tailnet can delay delivery. An older paired bridge that doesn't report why a
 turn ended can still report a finished turn, but cannot distinguish stopped from ready. No Google
 push setup is needed.

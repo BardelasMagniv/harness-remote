@@ -73,6 +73,8 @@ export type DesktopAttentionTarget = {
   sessionID: string
 }
 
+export const LK_OWNER_ALERT_TARGET = "@lk-owner-alerts"
+
 export type DesktopAttentionNotification = DesktopCompletionNotification & {
   target: DesktopAttentionTarget
 }

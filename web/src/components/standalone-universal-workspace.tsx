@@ -29,6 +29,7 @@ import {
 import { ChatIcon, LoadingIcon, PencilIcon, PhoneIcon, RefreshIcon, SearchIcon, ServerIcon, SettingsIcon, TrashIcon } from "../Icons"
 import { restoreBackgroundAttentionNotification } from "../background-attention"
 import { NotificationSettingsGroup } from "./notification-settings"
+import { useDesktopOwnerAlerts } from "../lk/owner-alerts"
 import { harnessIconUrl } from "../harness-icons"
 import { createTranslator, languageOptions, type LanguageCode, type Translator } from "../i18n"
 import { chooseDesktopProjectFolder, desktopNetworkSettings, desktopProjectRoots, desktopUpdateStatus, openDesktopUpdate, setDesktopNetworkSettings, setDesktopProjectRoots } from "../desktopBridge"
@@ -832,7 +833,7 @@ function MobileSettingsPage({ onClose, onOpenPlugins, lk }: {
               </> : null}
             </div>
             {lk.machines}
-            <NotificationSettingsGroup t={t} />
+            <NotificationSettingsGroup t={t} ownerAlerts />
             <section className="lk-plugins-inline" aria-label="Plugins" ref={pluginsRef}>{lk.plugins}</section>
             <AboutSection t={t} skin={skin} onSkinChange={changeSkin} lk />
           </> : null}
@@ -1047,6 +1048,7 @@ function NativeSessionsWorkspace({
   const [reconnectingStreams, setReconnectingStreams] = useState<Record<string, boolean>>({})
   const [selected, setSelected] = useState<NativeSessionSurfaceTarget | null>(null)
   const [lkTab, setLkTab] = useState<LkTab>("sessions")
+  useDesktopOwnerAlerts(Boolean(lkShell), machines)
   const [lkPins, setLkPins] = useState(() => lkShell ? readChatPins() : [])
   const toggleLkPin = useCallback((key: string) => setLkPins((pins) => togglePin(pins, key)), [])
   useEffect(() => { if (lkShell) writeChatPins(lkPins) }, [lkShell, lkPins])
@@ -1509,6 +1511,13 @@ function NativeSessionsWorkspace({
     }
   }, [lkShell, onCloseSettings])
   const focusLkComposer = useCallback(() => setLkFocusComposer(true), [])
+  const openLkOwnerAlert = useCallback(() => {
+    closeLkLive()
+    setMobileDetailOpen(false)
+    setLkMenu(false)
+    onCloseSettings?.()
+    setLkTab("needs")
+  }, [closeLkLive, onCloseSettings])
   const lkAttentionVisible = lkTab === "needs" && !settings
   const lkDashboardVisible = lkTab === "dashboard" && !settings
   const lkList = useMemo<LkChatListOptions | undefined>(() => lkShell ? {
@@ -1518,10 +1527,11 @@ function NativeSessionsWorkspace({
     attentionVisible: lkAttentionVisible,
     dashboardVisible: lkDashboardVisible,
     onAttentionError: setLkAttentionError,
+    onOwnerAlert: openLkOwnerAlert,
     onCreated: focusLkComposer,
     promptTitles: lkPromptTitles,
     pins: lkPins, onTogglePin: toggleLkPin
-  } : undefined, [lkShell, lkAttentionVisible, lkDashboardVisible, onManageSettings, requestRefresh, focusLkComposer, lkPromptTitles, lkPins, toggleLkPin])
+  } : undefined, [lkShell, lkAttentionVisible, lkDashboardVisible, onManageSettings, requestRefresh, focusLkComposer, lkPromptTitles, lkPins, toggleLkPin, openLkOwnerAlert])
 
   const markSessionDeleting = useCallback((key: string) => {
     setDeletingSessionKeys((current) => {

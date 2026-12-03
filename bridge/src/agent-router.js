@@ -6,6 +6,7 @@ import { createMachineStatsReader, createUsageReader } from "./machine-telemetry
 import { inspectGitProjectIdentity } from "./project-identity.js"
 import { inspectGitProjectOutcome } from "./project-outcome.js"
 import { normalizeTaskModel } from "./task-model.js"
+import { ownerAlertRequest } from "./owner-alerts.js"
 
 const AGENT_ROUTE = /^\/v1\/agents\/([^/]+)(\/.*)?$/
 const TASK_WORKTREE_ROUTE = /^\/v1\/tasks\/([^/]+)\/worktree$/
@@ -277,6 +278,14 @@ export function createAgentRoutingServer({
           authorization: typeof request.headers.authorization === "string" ? request.headers.authorization : undefined
         }
       })
+      return
+    }
+
+    if (process.env.LK_OWNER_ALERT_SOCKET && /^\/v1\/owner-alerts(?:\/|$)/.test(requestURL.pathname)) {
+      if (!authenticateMachineRequest(request, response, config)) return
+      const result = await ownerAlertRequest(request.method, requestURL, process.env.LK_OWNER_ALERT_SOCKET)
+      response.writeHead(result?.status ?? 404, { "Content-Type": "application/json", "Cache-Control": "no-store" })
+      response.end(result?.body)
       return
     }
 

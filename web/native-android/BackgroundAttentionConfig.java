@@ -142,17 +142,33 @@ final class BackgroundAttentionConfig {
     static final String KEY_NOTIFY_READY = "notify_ready";
     static final String KEY_NOTIFY_FAILED = "notify_failed";
     static final String KEY_NOTIFY_ATTENTION = "notify_attention";
+    static final String KEY_NOTIFY_OWNER_ALERTS = "notify_owner_alerts";
+
+    static synchronized String ownerAlertDevice(Context context) {
+        android.content.SharedPreferences preferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String value = preferences.getString("owner_alert_device", "");
+        if (!value.startsWith("android-")) {
+            value = "android-" + java.util.UUID.randomUUID();
+            if (!preferences.edit().putString("owner_alert_device", value).commit()) return null;
+        }
+        return value;
+    }
 
     /**
      * Settings → Notifications on this device. Stored natively because the service posts while the
      * WebView is suspended or gone. Every kind defaults to on, matching the app's defaults.
      */
     static void setNotificationKinds(Context context, boolean ready, boolean failed, boolean attention) {
+        setNotificationKinds(context, ready, failed, attention, true);
+    }
+
+    static void setNotificationKinds(Context context, boolean ready, boolean failed, boolean attention, boolean ownerAlerts) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_NOTIFY_READY, ready)
             .putBoolean(KEY_NOTIFY_FAILED, failed)
             .putBoolean(KEY_NOTIFY_ATTENTION, attention)
+            .putBoolean(KEY_NOTIFY_OWNER_ALERTS, ownerAlerts)
             .apply();
     }
 

@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.graphics.drawable.Icon;
 import android.os.Build;
 
@@ -13,8 +14,43 @@ import android.os.Build;
 final class BackgroundAttentionNotifications {
     static final String SERVICE_CHANNEL_ID = "harness_remote_background_service";
     static final int SERVICE_NOTIFICATION_ID = 7412;
+    static final String OWNER_CHANNEL_ID = "lk_owner_alerts";
 
     private BackgroundAttentionNotifications() {}
+
+    static boolean postOwnerAlert(Context context, String machineID, String id, String title, String body) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager == null || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && !manager.areNotificationsEnabled())) return false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (manager.getNotificationChannel(OWNER_CHANNEL_ID) == null) {
+                NotificationChannel channel = new NotificationChannel(OWNER_CHANNEL_ID, "Owner alerts", NotificationManager.IMPORTANCE_HIGH);
+                channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+                manager.createNotificationChannel(channel);
+            }
+            NotificationChannel channel = manager.getNotificationChannel(OWNER_CHANNEL_ID);
+            if (channel == null || channel.getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
+        }
+        String link = AttentionDeepLink.forRequest(machineID, "@lk-owner-alerts", id);
+        if (link == null) return false;
+        Intent open = new Intent(context, MainActivity.class)
+            .setAction(Intent.ACTION_VIEW)
+            .setData(Uri.parse(link))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent content = PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+            ? new Notification.Builder(context, OWNER_CHANNEL_ID)
+            : new Notification.Builder(context).setPriority(Notification.PRIORITY_HIGH);
+        manager.notify(id, 0, builder.setSmallIcon(R.drawable.ic_stat_harness)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(new Notification.BigTextStyle().bigText(body))
+            .setContentIntent(content)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .build());
+        return true;
+    }
 
     static void ensureChannels(Context context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;

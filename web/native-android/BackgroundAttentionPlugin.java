@@ -157,7 +157,8 @@ public class BackgroundAttentionPlugin extends Plugin {
             getContext(),
             !Boolean.FALSE.equals(call.getBoolean("ready", true)),
             !Boolean.FALSE.equals(call.getBoolean("failed", true)),
-            !Boolean.FALSE.equals(call.getBoolean("attention", true))
+            !Boolean.FALSE.equals(call.getBoolean("attention", true)),
+            !Boolean.FALSE.equals(call.getBoolean("ownerAlerts", true))
         );
         call.resolve(statusObject());
     }

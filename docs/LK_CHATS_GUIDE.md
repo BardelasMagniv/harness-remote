@@ -30,7 +30,7 @@ The guide screenshots hide private session and machine details.
 
 **Needs you** counts pending native questions and permissions from all paired connections, including Server's CTO and ops lanes. Choose **Answer** to open the question card. Enter or select the answer and tap **Send answer**. For an OMP form you can leave fields blank or choose **Skip**. For a permission, choose **Allow once** or **Deny** in the tab or in the conversation. The response goes to the daemon that issued the request. The composer and its draft return after the request is resolved.
 
-When the operator enables founder takeover, it applies only to new, enrolled founder OMP chats created in LK Chats 3.12.4 or later on **Server**. Existing chats, fleet, ops, PC and terminal sessions are not eligible. After more than two hours on the same supported request, a phone warning gives you another 15 minutes. Choose **Needs you → Answer** or open the session notification to enter the chat. Opening the chat while connected, or sending your reply, cancels takeover of that request. A confirmed CTO reply appears as **CTO answered at hh:mm (takeover)** in the conversation. The CTO can answer OMP questions and deny native permissions; approval stays with you. Finished turns never count.
+When the operator enables founder takeover, it applies only to new, enrolled founder OMP chats created in LK Chats 3.12.4 or later on **Server**. Existing chats, fleet, ops, PC and terminal sessions are not eligible. After more than two hours on the same supported request, the server queues an **Owner alerts** warning, then waits another 15 minutes before takeover can become eligible. An offline phone can show the warning later. Tap the warning, then choose **Needs you → Answer**. Opening the chat while connected, or sending your reply, cancels takeover of that request. A confirmed CTO reply appears as **CTO answered at hh:mm (takeover)** in the conversation. The CTO can answer OMP questions and deny native permissions; approval stays with you. Finished turns never count.
 
 ![A Server conversation showing the CTO answered (takeover) receipt](lk-screenshots/takeover-receipt.png)
 
@@ -39,6 +39,17 @@ For a **PC terminal request**, reply directly in **Needs you** or choose **Open 
 ![Needs you on a phone, showing an inline PC terminal question](lk-screenshots/terminal-request.png)
 
 For Android alerts and background setup see [Android notifications](ANDROID_NOTIFICATION_GUIDE.md#lk-chats-alerts).
+
+## Owner alerts
+
+1. In LK Chats 3.12.5 or later, pair **Server → Main** on each device and keep Tailscale connected.
+2. Open **App settings → Notifications on this device**. Keep the main switch and **Owner alerts** on (the default). The switch is per device; it does not affect ordinary session alerts.
+3. On Android, allow notifications and leave **Background connection** running. On Windows, keep LK Chats running, including in the tray. These alerts are not available in a browser tab.
+4. Tap or click a notification to open **Needs you**. For releases and other operational notices there may be no session to answer; the summary is in the notification itself.
+
+![LK Chats notification settings showing the Owner alerts switch](lk-screenshots/owner-alert-settings.png)
+
+Owner alerts include CTO warnings and confirmed takeovers, release failures and rollbacks, and gateway operational notices. The server keeps alerts for 30 days; a device still offline after that can miss them. A notification posted by the device does not mean someone has read it.
 
 ## Dashboard
 

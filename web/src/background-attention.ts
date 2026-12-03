@@ -34,10 +34,10 @@ export type BackgroundAttentionNativePlugin = {
   status(): Promise<BackgroundAttentionStatus>
   restoreNotification(): Promise<BackgroundAttentionStatus>
   setVisibleSession(options: { machineID?: string; agentID?: string; sessionID?: string }): Promise<BackgroundAttentionStatus>
-  setNotificationKinds?(options: { ready: boolean; failed: boolean; attention: boolean }): Promise<BackgroundAttentionStatus>
+  setNotificationKinds?(options: { ready: boolean; failed: boolean; attention: boolean; ownerAlerts: boolean }): Promise<BackgroundAttentionStatus>
 }
 
-export type BackgroundNotificationPreferences = { enabled: boolean; ready: boolean; failed: boolean; attention: boolean }
+export type BackgroundNotificationPreferences = { enabled: boolean; ready: boolean; failed: boolean; attention: boolean; ownerAlerts: boolean }
 
 const MAX_BACKGROUND_MACHINES = 6
 
@@ -106,11 +106,11 @@ export async function syncBackgroundAttention(
   const plugin = options.plugin ?? BackgroundAttention
   const preferences = options.preferences
   const targets = preferences && !preferences.enabled ? [] : backgroundAttentionMachines(machines)
+  if (preferences && plugin.setNotificationKinds) {
+    await plugin.setNotificationKinds({ ready: preferences.ready, failed: preferences.failed, attention: preferences.attention, ownerAlerts: preferences.enabled && preferences.ownerAlerts })
+  }
   await plugin.configure({ machines: targets })
   if (targets.length === 0) return plugin.stop()
-  if (preferences && plugin.setNotificationKinds) {
-    await plugin.setNotificationKinds({ ready: preferences.ready, failed: preferences.failed, attention: preferences.attention })
-  }
   return plugin.start({ prompt: options.prompt === true })
 }
 

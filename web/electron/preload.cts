@@ -131,7 +131,7 @@ const harnessDesktop = Object.freeze({
   notifyCompletion(notification: DesktopCompletionNotification): Promise<void> {
     return ipcRenderer.invoke(IPC_CHANNELS.notifyCompletion, notification)
   },
-  notifyAttention(notification: DesktopAttentionNotification): Promise<void> {
+  notifyAttention(notification: DesktopAttentionNotification): Promise<boolean> {
     return ipcRenderer.invoke(IPC_CHANNELS.notifyAttention, notification)
   },
   onAttentionActivated(callback: (target: DesktopAttentionTarget) => void): () => void {

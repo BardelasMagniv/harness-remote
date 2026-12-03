@@ -13,7 +13,7 @@ import { requestWebNotificationPermission, webNotificationPermission, type WebNo
  * browser permission is requested only when the user turns notifications on here, and a blocked
  * permission is said plainly instead of leaving a switch that looks on but does nothing.
  */
-export function NotificationSettingsGroup({ t }: { t: Translator }) {
+export function NotificationSettingsGroup({ t, ownerAlerts }: { t: Translator; ownerAlerts?: boolean }) {
   const preferences = useNotificationPreferences()
   const platform = notificationPlatform()
   const [permission, setPermission] = useState<WebNotificationPermission>(() =>
@@ -78,6 +78,10 @@ export function NotificationSettingsGroup({ t }: { t: Translator }) {
         <strong>{t("settings.notificationsAttention")}</strong>
         <input type="checkbox" data-notifications-attention checked={preferences.attention} disabled={kindsDisabled} onChange={(event) => void change({ attention: event.target.checked })} />
       </label>
+      {ownerAlerts && platform !== "web" ? <label data-icon="attention">
+        <strong>{t("settings.notificationsOwnerAlerts")}</strong>
+        <input type="checkbox" data-notifications-owner-alerts checked={preferences.ownerAlerts} disabled={kindsDisabled} onChange={(event) => void change({ ownerAlerts: event.target.checked })} />
+      </label> : null}
       <p role={blocked || unsupported ? "alert" : undefined}>
         {blocked ? t("settings.notificationsBlocked") : unsupported ? t("settings.notificationsUnsupported") : hint}
       </p>

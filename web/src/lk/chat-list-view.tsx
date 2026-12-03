@@ -43,6 +43,7 @@ export type LkChatListOptions = {
   attentionVisible: boolean
   dashboardVisible: boolean
   onAttentionError: (error: string | undefined) => void
+  onOwnerAlert?: () => void
   pins: readonly string[]
   onTogglePin: (key: string) => void
 }

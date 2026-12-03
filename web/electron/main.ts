@@ -14,7 +14,7 @@ import { ActiveTurnSleepBlocker, readActiveAcpTurns } from "./active-turn-sleep-
 import { loadOrCreateEmbeddedDaemonAuth, type EmbeddedDaemonAuth } from "./embedded-daemon-auth.js"
 import { DesktopEventTransport } from "./event-transport.js"
 import { externalLinkUrl } from "./external-link.js"
-import { IPC_CHANNELS, parseDesktopAttentionNotification, parseDesktopMenuTemplate, validZoomVideo, type DesktopNetworkSettingsState, type DesktopProjectRootsState } from "./ipc-contract.js"
+import { IPC_CHANNELS, LK_OWNER_ALERT_TARGET, parseDesktopAttentionNotification, parseDesktopMenuTemplate, validZoomVideo, type DesktopNetworkSettingsState, type DesktopProjectRootsState } from "./ipc-contract.js"
 import { NetworkSettingsStore } from "./network-settings.js"
 import { DesktopProfileError, ProfileRegistry } from "./profile-registry.js"
 import { effectiveProjectRoots, ProjectRootsError, ProjectRootsStore, validateProjectRoots } from "./project-roots.js"
@@ -252,16 +252,28 @@ function activateAttention(notification: DesktopAttentionNotification): void {
   window.webContents.send(IPC_CHANNELS.attentionActivated, notification.target)
 }
 
-function notifyAttention(notification: DesktopAttentionNotification): void {
+function notifyAttention(notification: DesktopAttentionNotification): boolean | Promise<boolean> {
   const window = mainWindow
-  if (!window || window.isDestroyed() || (window.isFocused() && !window.isMinimized())) return
-  if (!Notification.isSupported()) return
+  const ownerAlert = notification.target.agentID === LK_OWNER_ALERT_TARGET
+  if (!window || window.isDestroyed() || (!ownerAlert && window.isFocused() && !window.isMinimized())) return false
+  if (!Notification.isSupported()) return false
   const nativeNotification = new Notification({ title: notification.title, body: notification.body })
   nativeNotification.on("click", () => activateAttention(notification))
+  if (ownerAlert) {
+    return new Promise((resolve) => {
+      const finish = (posted: boolean) => { clearTimeout(timer); resolve(posted) }
+      const timer = setTimeout(() => finish(false), 5000)
+      nativeNotification.once("show", () => finish(true))
+      nativeNotification.once("failed", () => finish(false))
+      nativeNotification.show()
+    })
+  }
   nativeNotification.show()
-  if (!isWindows) return
-  const icon = nativeImage.createFromPath(join(app.getAppPath(), "dist/app-icon.png")).resize({ width: 16, height: 16 })
-  if (!icon.isEmpty()) window.setOverlayIcon(icon, notification.overlayDescription)
+  if (isWindows) {
+    const icon = nativeImage.createFromPath(join(app.getAppPath(), "dist/app-icon.png")).resize({ width: 16, height: 16 })
+    if (!icon.isEmpty()) window.setOverlayIcon(icon, notification.overlayDescription)
+  }
+  return true
 }
 
 function createWindow(): BrowserWindow {
@@ -600,7 +612,7 @@ function installIPC(): void {
     ensureTrustedSender(event)
     const parsed = parseDesktopAttentionNotification(notification)
     if (!parsed) throw new Error("Attention notification payload is invalid")
-    notifyAttention(parsed)
+    return notifyAttention(parsed)
   })
 }
 

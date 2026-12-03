@@ -483,6 +483,7 @@ public final class BackgroundAttentionService extends Service {
                     capableAgents = agents.size();
                     activeAgents = agents;
                     reconcile(agents);
+                    pollOwnerAlerts();
                     backoff.reset();
                     BackgroundAttentionStatus.setLastError(null);
                 } catch (Exception error) {
@@ -710,6 +711,53 @@ public final class BackgroundAttentionService extends Service {
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                 }
+            }
+        }
+
+        private boolean ownerAlertsEnabled() {
+            return !stopped.get() && !shuttingDown && "ai.harness.remote.lk".equals(getPackageName())
+                && BackgroundAttentionConfig.notificationKindEnabled(BackgroundAttentionService.this, BackgroundAttentionConfig.KEY_NOTIFY_OWNER_ALERTS);
+        }
+
+        private void pollOwnerAlerts() {
+            if (!ownerAlertsEnabled()) return;
+            String device = BackgroundAttentionConfig.ownerAlertDevice(BackgroundAttentionService.this);
+            if (device == null) return;
+            String base = machine.baseUrl + "/v1/owner-alerts";
+            String query = "?device=" + device;
+            HttpURLConnection connection = null;
+            try {
+                connection = openJson(base + query);
+                connection.setInstanceFollowRedirects(false);
+                connection.setReadTimeout(3000);
+                if (connection.getResponseCode() != 200) return;
+                JSONArray alerts;
+                try (InputStream body = connection.getInputStream()) {
+                    alerts = new JSONArray(readBody(body, 96 * 1024));
+                }
+                for (int i = 0; i < alerts.length() && ownerAlertsEnabled(); i++) {
+                    JSONObject alert = alerts.optJSONObject(i);
+                    if (alert == null) continue;
+                    String id = alert.optString("id", "");
+                    String title = alert.optString("title", "");
+                    String body = alert.optString("body", "");
+                    if (!id.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|gateway-watchdog-[0-9a-f]{32}")
+                        || title.isEmpty() || title.length() > 240 || body.isEmpty() || body.length() > 960) continue;
+                    if (!BackgroundAttentionNotifications.postOwnerAlert(BackgroundAttentionService.this, nativeMachineID, id, title, body)) return;
+                    HttpURLConnection ack = openJson(base + "/" + id + "/ack" + query);
+                    try {
+                        ack.setInstanceFollowRedirects(false);
+                        ack.setReadTimeout(3000);
+                        ack.setRequestMethod("POST");
+                        if (ack.getResponseCode() != 204) return;
+                    } finally {
+                        ack.disconnect();
+                    }
+                }
+            } catch (Exception ignored) {
+                // The existing machine snapshot refresh will retry without changing session status.
+            } finally {
+                if (connection != null) connection.disconnect();
             }
         }
 

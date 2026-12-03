@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react"
 import { selectedNativeSessionFromKey, syncVisibleNativeSession } from "../background-attention"
 import { subscribeDesktopAttentionActivation } from "../desktopBridge"
+import { LK_OWNER_ALERT_TARGET } from "../../electron/ipc-contract"
 import { api } from "../api"
 import { notificationKindEnabled, notificationPlatform, useNotificationPreferences } from "../notification-preferences"
 import { SessionOutcomeTracker, type SessionOutcome } from "../session-outcome-tracker"
@@ -188,6 +189,8 @@ export function NativeSessionHome(props: Props) {
   })
   const notificationContextRef = useRef<Map<string, NativeSessionAttentionNotificationContext>>(new Map())
   const pendingActivationRef = useRef<AndroidAttentionActivation | null>(null)
+  const lastAndroidOwnerAlert = useRef<string | null>(null)
+  const onOwnerAlert = props.lk?.onOwnerAlert
 
   const attentionTargets = useMemo<AttentionTarget[]>(() => props.sources.flatMap(({ machine, snapshot, state }) => {
     if (!snapshot || state !== "online") return []
@@ -293,6 +296,13 @@ export function NativeSessionHome(props: Props) {
   }, [openingKey, props.selectedKey, rememberAndOpen])
 
   const activateAttention = useCallback((activation: AndroidAttentionActivation) => {
+    if (activation.agentID === LK_OWNER_ALERT_TARGET) {
+      if (lastAndroidOwnerAlert.current !== activation.sessionID) {
+        lastAndroidOwnerAlert.current = activation.sessionID
+        onOwnerAlert?.()
+      }
+      return
+    }
     const target = findSessionTarget(activation.machineID, activation.agentID)
     if (!target) {
       // A cold Android launch can deliver the notification before machine discovery has settled.
@@ -302,7 +312,7 @@ export function NativeSessionHome(props: Props) {
     }
     pendingActivationRef.current = null
     void openAttentionSession(target, activation.sessionID)
-  }, [findSessionTarget, openAttentionSession])
+  }, [findSessionTarget, openAttentionSession, onOwnerAlert])
 
   useEffect(() => subscribeAndroidAttentionActivation(activateAttention), [activateAttention])
   useEffect(() => subscribeWebNotificationActivation(activateAttention), [activateAttention])
@@ -439,13 +449,17 @@ export function NativeSessionHome(props: Props) {
   }, [notifyAttention])
 
   useEffect(() => subscribeDesktopAttentionActivation((activation) => {
+    if (activation.agentID === LK_OWNER_ALERT_TARGET) {
+      onOwnerAlert?.()
+      return
+    }
     const target = findSessionTarget(activation.machineID, activation.agentID)
     if (!target) {
       setOpenError("The machine or harness for this notification is not currently available.")
       return
     }
     void openAttentionSession(target, activation.sessionID)
-  }), [findSessionTarget, openAttentionSession])
+  }), [findSessionTarget, openAttentionSession, onOwnerAlert])
 
   const lkAttentionVisible = Boolean(props.lk?.attentionVisible)
   useEffect(() => {

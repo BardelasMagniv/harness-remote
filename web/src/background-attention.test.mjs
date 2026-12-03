@@ -217,19 +217,22 @@ const status = {
   await syncBackgroundAttention([machine("one")], {
     platform: "android",
     plugin,
-    preferences: { enabled: false, ready: true, failed: true, attention: true }
+    preferences: { enabled: false, ready: true, failed: true, attention: true, ownerAlerts: true }
   })
-  assert.deepEqual(calls, [["configure", 0], ["stop"]], "notifications off on this device stops the background service")
+  assert.deepEqual(calls, [
+    ["kinds", { ready: true, failed: true, attention: true, ownerAlerts: false }],
+    ["configure", 0], ["stop"]
+  ], "notifications off stops the service and fences an in-flight owner alert poll")
 
   calls.length = 0
   await syncBackgroundAttention([machine("one")], {
     platform: "android",
     plugin,
-    preferences: { enabled: true, ready: false, failed: true, attention: false }
+    preferences: { enabled: true, ready: false, failed: true, attention: false, ownerAlerts: true }
   })
   assert.deepEqual(calls, [
+    ["kinds", { ready: false, failed: true, attention: false, ownerAlerts: true }],
     ["configure", 1],
-    ["kinds", { ready: false, failed: true, attention: false }],
     ["start"]
   ], "the per-kind switches reach the native service before it starts")
 }
