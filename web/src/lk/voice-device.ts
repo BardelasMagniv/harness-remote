@@ -1,6 +1,7 @@
-import { Capacitor, registerPlugin } from "@capacitor/core"
+import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core"
 import { replySpeechLanguage, splitSpeechText } from "./voice-text.ts"
 import { createVoiceActivity } from "./voice-activity.ts"
+import type { ZoomSpeak, ZoomVoice } from "./zoom-playback.ts"
 
 export const VOICE_ORIGIN = "https://ax42.tail833b45.ts.net:8447"
 export type VoiceLanguage = "en-US" | "he-IL"
@@ -11,12 +12,74 @@ const nativeVoice = registerPlugin<{
   dictate(input: { id: string; language: VoiceLanguage }): Promise<{ text: string }>
   endDictation(input: { id: string }): Promise<void>
   renewDictation(input: { id: string }): Promise<void>
-  speak(input: { chunks: string[]; language: VoiceLanguage }): Promise<void>
-  stopSpeaking(): Promise<void>
+  listVoices(): Promise<{ voices: ZoomVoice[] }>
+  speak(input: { chunks: string[]; language: VoiceLanguage; id?: string; voice?: string; rate?: number; volume?: number }): Promise<void>
+  stopSpeaking(input?: { id: string }): Promise<void>
+  addListener(event: "speechStarted", callback: (event: { id: string }) => void): Promise<PluginListenerHandle>
 }>("LkVoice")
 
 const android = Capacitor.getPlatform() === "android"
 let finishBrowserSpeech: (() => void) | undefined
+
+const webSpeech = () => typeof speechSynthesis !== "undefined" && typeof SpeechSynthesisUtterance === "function" ? speechSynthesis : undefined
+
+export async function listZoomVoices(signal: AbortSignal): Promise<ZoomVoice[]> {
+  if (signal.aborted) return []
+  const engine = android ? undefined : webSpeech()
+  const read = () => engine?.getVoices().filter((voice) => voice.localService).map((voice) => ({ id: voice.voiceURI, language: voice.lang })) ?? []
+  if (!android && (!engine || engine.getVoices().length)) return read()
+  return new Promise((resolve) => {
+    function finish(voices: ZoomVoice[]) {
+      signal.removeEventListener("abort", abort)
+      engine?.removeEventListener("voiceschanged", changed)
+      resolve(voices)
+    }
+    const abort = () => finish([])
+    const changed = () => { if (engine?.getVoices().length) finish(read()) }
+    signal.addEventListener("abort", abort, { once: true })
+    if (android) void nativeVoice.listVoices().then((result) => finish(result.voices), abort)
+    else engine?.addEventListener("voiceschanged", changed)
+    changed()
+  })
+}
+
+export const speakZoomLine: ZoomSpeak = (text, options, events) => {
+  if (android) {
+    const id = crypto.randomUUID()
+    let current = true, submitted = false
+    let listener: PluginListenerHandle | undefined
+    void (async () => {
+      try {
+        listener = await nativeVoice.addListener("speechStarted", (event) => { if (current && event.id === id) events.start() })
+        if (!current) return
+        submitted = true
+        await nativeVoice.speak({ ...options, id, chunks: [text] })
+        if (current) { current = false; events.done() }
+      } catch {
+        if (current) { current = false; events.unavailable() }
+      } finally { void listener?.remove().catch(() => undefined) }
+    })()
+    return () => {
+      if (!current) return
+      current = false
+      if (submitted) void nativeVoice.stopSpeaking({ id }).catch(() => undefined)
+    }
+  }
+  const engine = webSpeech()
+  const voice = engine?.getVoices().find((item) => item.localService && item.voiceURI === options.voice)
+  if (!engine || !voice) { queueMicrotask(events.unavailable); return () => {} }
+  const line = new SpeechSynthesisUtterance(text)
+  line.voice = voice
+  line.lang = voice.lang
+  line.rate = options.rate
+  line.volume = options.volume
+  let current = true
+  line.onstart = () => { if (current) events.start() }
+  line.onend = () => { if (current) { current = false; events.done() } }
+  line.onerror = () => { if (current) { current = false; events.unavailable() } }
+  engine.speak(line)
+  return () => { if (current) { current = false; engine.cancel() } }
+}
 
 export async function prepareOfflineLanguage(language: VoiceLanguage) {
   return nativeVoice.prepareOfflineLanguage({ language })

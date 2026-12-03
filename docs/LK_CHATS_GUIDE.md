@@ -1,8 +1,8 @@
 # LK Chats quick start
 
-[Install LK Chats on Android or Windows](LK.md), then connect Tailscale to reach your paired computers. LK Chats controls native agent sessions. Standup reads their activity without asking them to join a meeting or using the old company board.
+[Install LK Chats on Android or Windows](LK.md), then connect Tailscale to reach your paired computers. LK Chats controls native agent sessions. Zoom reads their activity without asking them to join a meeting or using the old company board.
 
-![LK Chats navigation: Sessions, Needs you, Dashboard and Standup](lk-screenshots/tabs.png)
+![LK Chats navigation: Sessions, Needs you, Dashboard and Zoom](lk-screenshots/tabs.png)
 
 The guide screenshots hide private session and machine details.
 
@@ -38,17 +38,23 @@ For Android alerts and background setup see [Android notifications](ANDROID_NOTI
 - **Dashboard → Working now** shows running sessions, machine and lane, the latest reported step, and elapsed time. Tap the row to view it. **Stop** requires a current turn and confirmation. **Recent** shows the eight latest sessions.
 - **Machines & limits** reports PC and Server once each, with CPU, memory and disk space when available. Subscription limits are pooled by provider on current bridges; those bridges do not expose the usage of each individual account.
 
-## Standup
+## Zoom
 
-![Standup Call with the original illustrated rooms, session tiles and meeting controls](lk-screenshots/standup-call.png)
+![Zoom on desktop: an illustrated session is speaking, with a caption and call controls](lk-screenshots/zoom-call.png)
 
-1. Open **Standup → Call**. Active sessions type at their desks and a raised hand means a native request needs you. Each tile shows its machine, lane tag, model when reported, and latest step. The desktop roster shortens long titles at the end; open a tile to read its full title.
+1. Open **Zoom → Call**. Active sessions type at their desks and a raised hand means a native request needs you. Each tile shows its machine, lane tag, model when reported, and latest step. The desktop roster shortens long titles at the end; open a tile to read its full title.
 2. Tap a tile to open **Spotlight** for **Done**, **Doing**, **Blocked** and **Recent steps**. Swipe the portrait on a phone, or use the arrows, to see the next participant.
 3. **Open session** goes to the conversation. **Answer** opens the pending request; if it cannot be matched to the seat, it goes to **Needs you**. **Stop** appears only when the app can target a current turn and asks for confirmation.
-4. **Start standup** moves through the room about every four seconds. Use **Pause**, **Resume** and **End standup**. **Recap** gives the room's updates in one place. Finishing the round opens the recap automatically.
-5. **Tree** connects participants to observed helper calls. The small portraits on a tile are from those calls, not a live list of children or proof they are still working.
+4. Select **Start Zoom** for a round of short updates. The current tile is outlined; the speaking ring moves while the device voice is talking. Use **Pause**, **Resume**, previous/next arrows, the position slider, or **End Zoom**. Resuming repeats the current update from its start. **Mute** stops speech immediately and leaves captions on. A language without a usable offline voice also plays in captions only.
+5. **Recap** opens the round's updates and **Copy recap** copies them as text. Finishing the round opens the recap automatically. Close it and select **Replay** to hear the same round or **Start Zoom** for a fresh snapshot.
+6. **Tree** connects participants to observed helper calls. The small portraits are from those calls, not live attendance. **Transcript** lists recent recorded steps; open a session for the original prompt, reply, or tool detail.
+7. Open **Zoom settings** for volume, speed, English/Hebrew voice and room language, captions, and the Illustrated, Two-ink print or Cats cast. **By caption** picks the voice language from the line. **Include your update** adds a short cue about which requests are waiting; it does not read your prompts. **Room sounds** adds local effects; mute or zero volume stops them. **Ambient motion** can be disabled and honors the device's reduced-motion setting. The reaction buttons are local visuals, not messages to agents.
 
-Use **Last 24 hours**, **Last 7 days** and **Refresh** to change what you review. Sessions appear as their connections become available; recent steps can fill in after the tiles appear. You can use **Refresh** while they load. The room checks active sessions about every 15 seconds, reads up to 24 messages per session and includes up to 12 recent idle sessions per connection. Unavailable connections or histories are reported. **Done today** counts seats with a recorded reply since midnight on your device, not assignments completed. Starting a round does not send anything or run a model.
+![Zoom on a phone in Hebrew: the two-ink cast, caption, and call controls](lk-screenshots/zoom-mobile.png)
+
+Use **Last 24 hours**, **Last 7 days**, **Since last Zoom** (after a completed recent round), or **Refresh** to change who is reviewed. Sessions appear as their connections become available; recent steps can fill in after the tiles appear. The room checks active sessions about every 15 seconds, reads up to 24 messages per session and includes up to 12 recent idle sessions per connection. Unavailable connections or histories are reported. **Done today** counts seats with a recorded reply since midnight on your device, not assignments completed. Starting a round does not send a prompt, contact a voice service, or run a model.
+
+On a keyboard: **Space** plays/pauses outside controls, **←/→** steps through the round, **M** toggles mute, **T** switches Call/Tree, **L** opens Transcript, **R** opens Recap, **G** opens a waiting request, and **?** shows shortcuts.
 
 ## Voice and app settings
 

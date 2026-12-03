@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from "react"
-import { AgentIcon, AlertIcon, ChatIcon, CloseIcon, SettingsIcon, TaskListIcon } from "../Icons"
+import { AgentIcon, AlertIcon, ChatIcon, CloseIcon, SettingsIcon } from "../Icons"
 import { useDialogDismiss } from "../useDialogDismiss"
 import type { LkLiveOptions } from "./voice-live-screen"
 import { LkHomeDashboard, type LkHomeData } from "./home-dashboard"
@@ -7,11 +7,15 @@ import { LkNeedsYou } from "./needs-you"
 import { LkStandup } from "./standup-panel"
 import { LK_BACK_REQUEST } from "./unified"
 
+function ZoomIcon({ size }: { size: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="3" /><path d="m16 10 5-3v10l-5-3" /></svg>
+}
+
 const TABS = [
   { tab: "sessions", label: "Sessions", Icon: ChatIcon },
   { tab: "needs", label: "Needs you", Icon: AlertIcon },
   { tab: "dashboard", label: "Dashboard", Icon: AgentIcon },
-  { tab: "standup", label: "Standup", Icon: TaskListIcon },
+  { tab: "zoom", label: "Zoom", Icon: ZoomIcon },
 ] as const
 export type LkTab = typeof TABS[number]["tab"]
 export type LkConversationOptions = {

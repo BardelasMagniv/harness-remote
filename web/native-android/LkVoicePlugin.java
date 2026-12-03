@@ -48,6 +48,7 @@ public final class LkVoicePlugin extends Plugin {
     private PluginCall offlinePreparation;
     private TextToSpeech speaker;
     private PluginCall pendingSpeech;
+    private PluginCall voiceCatalog;
     private PluginCall activeSpeech;
     private String speechId;
     private String finalUtterance;
@@ -258,17 +259,41 @@ public final class LkVoicePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void listVoices(PluginCall call) {
+        main.post(() -> {
+            if (!foreground) { call.reject("Open LK Chats to list voices."); return; }
+            if (voiceCatalog != null) voiceCatalog.reject("Voice list was replaced.");
+            voiceCatalog = call;
+            prepareSpeaker();
+        });
+    }
+
+    @PluginMethod
     public void speak(PluginCall call) {
         main.post(() -> {
             if (!foreground) { call.reject("Open LK Chats to read replies aloud."); return; }
             if (pendingSpeech != null) pendingSpeech.reject("Speech was replaced.");
             pendingSpeech = call;
-            if (speechReady) speakPending();
-            else if (speaker == null) speaker = new TextToSpeech(getContext(), status -> main.post(() -> {
+            prepareSpeaker();
+        });
+    }
+
+    private void prepareSpeaker() {
+        if (speechReady) {
+            resolveVoiceCatalog();
+            speakPending();
+        } else if (speaker == null) {
+            speaker = new TextToSpeech(getContext(), status -> main.post(() -> {
                 if (speaker == null) return;
                 if (status == TextToSpeech.SUCCESS) {
                     speaker.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                        @Override public void onStart(String id) {}
+                        @Override public void onStart(String id) {
+                            main.post(() -> {
+                                if (speechId == null || !id.equals(speechId + "0") || activeSpeech == null) return;
+                                final String request = activeSpeech.getString("id");
+                                if (request != null) notifyListeners("speechStarted", new JSObject().put("id", request));
+                            });
+                        }
                         @Override public void onDone(String id) {
                             main.post(() -> { if (id.equals(finalUtterance)) finishSpeech(null); });
                         }
@@ -279,16 +304,36 @@ public final class LkVoicePlugin extends Plugin {
                         }
                     });
                     speechReady = true;
+                    resolveVoiceCatalog();
                     speakPending();
                 }
                 else {
                     if (pendingSpeech != null) pendingSpeech.reject("Android text-to-speech is unavailable.");
+                    if (voiceCatalog != null) voiceCatalog.reject("Android text-to-speech is unavailable.");
                     pendingSpeech = null;
+                    voiceCatalog = null;
                     speaker.shutdown();
                     speaker = null;
                 }
             }));
-        });
+        }
+    }
+
+    private static boolean isOffline(Voice voice) {
+        return !voice.isNetworkConnectionRequired()
+            && (voice.getFeatures() == null || !voice.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED));
+    }
+
+    private void resolveVoiceCatalog() {
+        final PluginCall call = voiceCatalog;
+        voiceCatalog = null;
+        if (call == null) return;
+        final JSArray available = new JSArray();
+        final Set<Voice> voices = speaker.getVoices();
+        if (voices != null) for (Voice voice : voices) {
+            if (isOffline(voice)) available.put(new JSObject().put("id", voice.getName()).put("language", voice.getLocale().toLanguageTag()));
+        }
+        call.resolve(new JSObject().put("voices", available));
     }
 
     private void speakPending() {
@@ -297,25 +342,31 @@ public final class LkVoicePlugin extends Plugin {
         if (call == null) return;
         if (activeSpeech != null) { speaker.stop(); finishSpeech(null); }
         final Locale locale = Locale.forLanguageTag(language(call));
+        final String preferred = call.getString("voice");
         Voice offline = null;
         final Set<Voice> voices = speaker.getVoices();
         if (voices != null) for (Voice voice : voices) {
-            if (!voice.isNetworkConnectionRequired() && !voice.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
-                && voice.getLocale().getLanguage().equals(locale.getLanguage())
-                && (offline == null || voice.getLocale().equals(locale) && !offline.getLocale().equals(locale))) offline = voice;
+            if (!isOffline(voice) || !voice.getLocale().getLanguage().equals(locale.getLanguage())) continue;
+            if (preferred != null) {
+                if (preferred.equals(voice.getName())) { offline = voice; break; }
+            } else if (offline == null || voice.getLocale().equals(locale) && !offline.getLocale().equals(locale)) offline = voice;
         }
         if (offline == null || speaker.setVoice(offline) != TextToSpeech.SUCCESS) {
             call.reject("Install this language's text-to-speech voice in Android settings."); return;
         }
         final JSArray chunks = call.getArray("chunks");
         if (chunks == null || chunks.length() == 0 || chunks.length() > 40) { call.reject("No readable reply."); return; }
+        final float rate = Math.max(0.5f, Math.min(2f, call.getFloat("rate", 1f)));
+        if (speaker.setSpeechRate(rate) != TextToSpeech.SUCCESS) { call.reject("Android could not set the reading speed."); return; }
+        final Bundle params = new Bundle();
+        params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, Math.max(0f, Math.min(1f, call.getFloat("volume", 1f))));
         activeSpeech = call;
         speechId = UUID.randomUUID().toString() + ":";
         finalUtterance = speechId + (chunks.length() - 1);
         for (int index = 0; index < chunks.length(); index++) {
             final String chunk = chunks.optString(index, "");
             if (chunk.isEmpty() || chunk.length() > TextToSpeech.getMaxSpeechInputLength()
-                || speaker.speak(chunk, index == 0 ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, null, speechId + index) == TextToSpeech.ERROR) {
+                || speaker.speak(chunk, index == 0 ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, params, speechId + index) == TextToSpeech.ERROR) {
                 speaker.stop(); finishSpeech("Android could not read this reply."); return;
             }
         }
@@ -333,7 +384,15 @@ public final class LkVoicePlugin extends Plugin {
 
     @PluginMethod
     public void stopSpeaking(PluginCall call) {
-        main.post(() -> { stopSpeech(); call.resolve(); });
+        main.post(() -> {
+            final String id = call.getString("id");
+            if (id == null) stopSpeech();
+            else {
+                if (pendingSpeech != null && id.equals(pendingSpeech.getString("id"))) { pendingSpeech.resolve(); pendingSpeech = null; }
+                if (activeSpeech != null && id.equals(activeSpeech.getString("id"))) { speaker.stop(); finishSpeech(null); }
+            }
+            call.resolve();
+        });
     }
 
     private void stopSpeech() {
@@ -345,6 +404,7 @@ public final class LkVoicePlugin extends Plugin {
 
     private void stopVoice() {
         foreground = false;
+        if (voiceCatalog != null) { voiceCatalog.reject("Open LK Chats to list voices."); voiceCatalog = null; }
         finishDictation("", null, null, false);
         finishOfflineSetup(null, "Reopen LK Chats to check the offline language.");
         stopSpeech();

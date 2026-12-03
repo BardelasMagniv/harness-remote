@@ -30,8 +30,8 @@ The script prints the signed APK path:
 ~/opt/android-sdk/build-tools/36.0.0/aapt2 dump badging <apk>
 ```
 
-Look for package `ai.harness.remote.lk`, label `LK Chats`, and the release version (3.11.2 for
-the illustrated Standup room with improved roster and tile labels). The first successful build creates
+Look for package `ai.harness.remote.lk`, label `LK Chats`, and the release version (3.12.0 for
+Zoom with on-device voices and captions). The first successful build creates
 `~/.config/lk-chats/lk-chats.jks` and the mode-600 password file
 `~/.config/lk-chats/keystore.env`. Keep a secure backup of **both** files outside Git. Android only
 accepts an update signed by the original key.
@@ -116,21 +116,27 @@ The Dashboard shows PC and Server once each, even when Server has multiple paire
 Machine statistics and subscription limits require a daemon with telemetry support. It caches
 measurements for ten seconds and returns aggregate Claude and Codex pool availability, not
 per-account usage or credentials. Free disk means the PC user's Windows volume or the Linux
-root filesystem. The native Needs you and Standup panels do not need a separate service. The
-Standup room uses the same paired daemon session, attention and message routes as the rest of
-LK Chats. The illustrated rooms and characters come from Agent Standup's built-in cast
-([MIT license notice](../web/src/lk/standup-art.ts)); no Agent Standup server is required.
+root filesystem. The native Needs you and Zoom panels do not need a separate service. Zoom
+uses the same paired daemon session, attention and message routes as the rest of LK Chats.
+The illustrated rooms and Two-ink print come from Agent Standup's built-in cast
+([MIT license notice](../web/src/lk/standup-art.ts)); its Cats pack is CC0. No Agent Standup
+server, translation provider or transcription request is involved in Zoom. Windows uses
+Electron Web Speech with installed local voices; Android uses its native offline text-to-speech
+engine. Install English or Hebrew text-to-speech voices in device settings if Zoom shows
+captions only. Zoom never speaks session identifiers, titles, commands, or paths.
 On Windows, daemon requests go through Electron's main process; the renderer's Network tab
 does not show those requests.
 
-To check Standup startup and the 1264-pixel desktop roster on ax42, run this from `web/`:
+To check Zoom startup, playback and the desktop and phone layouts on ax42, run this from `web/`:
 
 ```sh
 PUPPETEER_CORE="$HOME/.local/lib/lkrec/node/node_modules/puppeteer-core" \
   heavy node tests/standup-startup.test.mjs
 ```
 
-Set `STANDUP_SCREENSHOT` to a new PNG path to save the 1264-pixel roster proof.
+Set `ZOOM_PROOF_DIR` to an existing directory to save the redacted 390, 1264 and 1440 pixel
+captures. The browser test instruments Web Speech and the Android bridge; it is not a check of audible sound on
+Windows or Android. For playback logic alone, run `heavy node --test src/lk/zoom-playback.test.mjs`.
 
 ## Voice service
 

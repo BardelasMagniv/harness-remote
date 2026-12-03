@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type MessagePage } from '../api'
 import { stopNativeSession } from '../native-session-stop'
 import { homeActivity } from './home-data'
 import type { LkHomeData } from './home-dashboard'
 import { StandupCall, type StandupSeat } from './standup-call'
 import { collectStandupEvidence, type StandupEvidence } from './standup-evidence'
+import { zoomCopy } from './zoom-copy'
+import { lastZoom, loadZoomPreferences, rememberZoom, saveZoomPreferences, type ZoomPreferences } from './zoom-preferences'
 
 const DAY_MS = 86_400_000
 const POLL_MS = 15_000
@@ -15,7 +17,7 @@ function displayTitle(title: string, tag?: string) {
     parts.shift()
     if (/^(?:code|ops|coding)$/i.test(parts[0]?.trim())) parts.shift()
   }
-  return parts.join(' · ').replace(/\s*·?\s*#[a-f\d]{6,}$/i, '').trim() || 'Untitled session'
+  return parts.join(' · ').replace(/\s*·?\s*#[a-f\d]{6,}$/i, '').trim()
 }
 
 function displayModel(id?: string) {
@@ -40,7 +42,17 @@ export function LkStandup({ home, openNeedsYou }: { home: LkHomeData; openNeedsY
   const cache = useRef<{ day: string; evidence: StandupEvidence } | undefined>(undefined)
   const [snapshot, setSnapshot] = useState<StandupEvidence>()
   const [loadError, setLoadError] = useState(false)
-  const [period, setPeriod] = useState(1)
+  const [previousRound, setPreviousRound] = useState(lastZoom)
+  const [period, setPeriod] = useState<{ days: number; since?: number }>(() => {
+    const since = lastZoom()
+    return { days: 1, since }
+  })
+  const [preferences, setPreferences] = useState(loadZoomPreferences)
+  const locale = preferences.locale === 'device' ? navigator.language.toLowerCase().startsWith('he') ? 'he' : 'en' : preferences.locale
+  const t = zoomCopy(locale)
+  const complete = useCallback((at: number) => { rememberZoom(at); setPreviousRound(at) }, [])
+  const changePreferences = (patch: Partial<ZoomPreferences>) => setPreferences((value) => ({ ...value, ...patch }))
+  useEffect(() => { saveZoomPreferences(preferences) }, [preferences])
   const [refresh, setRefresh] = useState(0)
   const machines = new Map(home.machines.map((machine) => [machine.key, machine] as const))
   // One paired daemon can be ready while the global machine/session discovery is still running.
@@ -60,7 +72,7 @@ export function LkStandup({ home, openNeedsYou }: { home: LkHomeData; openNeedsY
       try {
         const until = Date.now(), daysKey = new Date(until).toDateString()
         await collectStandupEvidence({
-          ...latest.current, since: until - period * DAY_MS, until, signal: cancel.signal,
+          ...latest.current, since: period.since ?? until - period.days * DAY_MS, until, signal: cancel.signal,
           previous: cache.current?.day === daysKey ? cache.current.evidence : undefined,
           inFlight: inFlight.current,
           publish: (evidence) => { cache.current = { day: daysKey, evidence }; setSnapshot(evidence) },
@@ -91,9 +103,9 @@ export function LkStandup({ home, openNeedsYou }: { home: LkHomeData; openNeedsY
     const token = update.token
     const open = current?.disabled ? undefined : current?.open
     return {
-      ...update, key: chat.key, title: displayTitle(current?.title ?? chat.title, chat.tag),
+      ...update, key: chat.key, title: displayTitle(current?.title ?? chat.title, chat.tag) || t('Untitled session'),
       context: [machines.get(chat.connectionKey)?.name, chat.tag].filter(Boolean).join(' · '),
-      model: displayModel(model || chat.target?.model?.modelID), open, answer: request ? request.open : undefined,
+      model: t(displayModel(model || chat.target?.model?.modelID)), open, answer: request ? request.open : undefined,
       stop: current?.working && !current.disabled && !current.attention && target?.canStop && token && chat.connectionKey === current.connectionKey ? async () => {
         const live = () => latest.current.chats.find((item) => item.key === chat.key && item.connectionKey === chat.connectionKey)
         const state = live()
@@ -111,14 +123,17 @@ export function LkStandup({ home, openNeedsYou }: { home: LkHomeData; openNeedsY
   }) ?? []
   const unavailable = snapshot ? snapshot.total - snapshot.connected : 0
   const missing = snapshot?.seats.filter(({ update }) => !update.available).length ?? 0
-  const notice = loadError ? 'Could not read all session activity. Try Refresh.' : snapshot ? [
-    snapshot.pending ? 'Reading recent steps…' : '',
-    unavailable ? `${unavailable} ${unavailable === 1 ? 'connection' : 'connections'} unavailable.` : '',
-    !snapshot.pending && missing ? `${missing} ${missing === 1 ? 'session has' : 'sessions have'} no readable history.` : '',
-    snapshot.limited ? 'Showing up to 12 recent idle sessions per connection.' : '',
-  ].filter(Boolean).join(' ') : 'Reading session activity…'
-  return <StandupCall seats={seats} notice={notice} onAnswerFallback={openNeedsYou} toolbar={<>
-    <label>Period <select value={period} onChange={(event) => { setSnapshot(undefined); setPeriod(Number(event.target.value)) }}><option value={1}>Last 24 hours</option><option value={7}>Last 7 days</option></select></label>
-    <button className="btn" type="button" onClick={() => { cache.current = undefined; setRefresh((value) => value + 1) }}>Refresh</button>
+  const notice = loadError ? t('Could not read all session activity. Try Refresh.') : snapshot ? [
+    snapshot.pending ? t('Reading recent steps…') : '',
+    unavailable ? t(unavailable === 1 ? '{n} connection unavailable.' : '{n} connections unavailable.', unavailable) : '',
+    !snapshot.pending && missing ? t(missing === 1 ? '{n} session has no readable history.' : '{n} sessions have no readable history.', missing) : '',
+    snapshot.limited ? t('Showing up to 12 recent idle sessions per connection.') : '',
+  ].filter(Boolean).join(' ') : t('Reading session activity…')
+  return <StandupCall seats={seats} notice={notice} onAnswerFallback={openNeedsYou} preferences={preferences} onPreferences={changePreferences} locale={locale} onRoundComplete={complete} toolbar={<>
+    <label>{t('Period')} <select value={period.since ? 'last' : period.days} onChange={(event) => {
+      setSnapshot(undefined)
+      setPeriod(event.target.value === 'last' ? { days: 1, since: previousRound } : { days: Number(event.target.value) })
+    }}>{previousRound ? <option value="last">{t('Since last Zoom')}</option> : null}<option value={1}>{t('Last 24 hours')}</option><option value={7}>{t('Last 7 days')}</option></select></label>
+    <button className="btn" type="button" onClick={() => { cache.current = undefined; setRefresh((value) => value + 1) }}>{t('Refresh')}</button>
   </>} />
 }
