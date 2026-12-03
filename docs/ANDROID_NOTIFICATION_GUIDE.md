@@ -39,7 +39,9 @@ the service.
 Open LK Chats once after installing an update and keep its **Background connection** active. On
 Samsung, go to **Settings → Apps → LK Chats → Notifications → Allow notifications** if alerts
 are off. Keep **Attention** and **Session outcomes** enabled and set to **Alert**, not **Silent**.
-The connection's own quiet notification is expected; it is not an alert.
+The connection's own quiet notification is expected; it is not an alert. For a PC terminal
+session, leave the paired LK Chats desktop running and start a control share with `/collab`
+in that terminal. Shared requests are listed in **Needs you** and in the session.
 
 With the phone locked or showing another app, send a test prompt from a paired server or PC:
 

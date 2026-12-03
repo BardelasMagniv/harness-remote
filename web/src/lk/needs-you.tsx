@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { WorkThreadAttention } from "../components/work-thread-attention"
 import type { HomeRequest } from "./home-data"
 
 export function LkNeedsYou({ requests, loading, openError }: { requests: HomeRequest[]; loading: boolean; openError?: string }) {
@@ -15,15 +16,19 @@ export function LkNeedsYou({ requests, loading, openError }: { requests: HomeReq
   return <div className="lk-home-scroll lk-requests">
     {openError ? <p className="lk-inline-error" role="alert">{openError}</p> : null}
     {requests.length ? requests.map((item) => <article className="lk-ops-need" key={item.key} aria-busy={busy === item.key || undefined}>
-      <small>{item.kind === "question" ? "Question" : "Permission"} · <bdi>{item.sessionTitle}</bdi></small>
-      <strong><bdi>{item.title}</bdi></strong>
+      <small>{item.terminalQuestion ? "PC terminal request" : item.kind === "question" ? "Question" : "Permission"} · <bdi>{item.sessionTitle}</bdi></small>
+      {!item.terminalQuestion || item.disabled ? <strong><bdi>{item.title}</bdi></strong> : null}
       {item.detail ? <p><bdi>{item.detail}</bdi></p> : null}
       <small><bdi>{item.subtitle}</bdi>{item.tag ? <> <span className="lk-lane-tag">{item.tag}</span></> : null}</small>
       {error?.key === item.key ? <p className="lk-inline-error" role="alert">{error.message}</p> : null}
+      {item.terminalQuestion && !item.disabled ? <WorkThreadAttention config={item.terminalQuestion.config}
+        directory={item.terminalQuestion.directory ?? ""} questions={[item.terminalQuestion.request]} permissions={[]}
+        onResolved={item.terminalQuestion.refresh} /> : null}
       <div className="lk-ops-actions">{item.kind === "permission" ? <>
         <button type="button" className="lk-secondary" disabled={Boolean(busy) || item.disabled} onClick={() => void decide(item, "reject")}>Deny</button>
         <button type="button" className="lk-primary" disabled={Boolean(busy) || item.disabled} onClick={() => void decide(item, "once")}>Allow once</button>
-      </> : <button type="button" className="lk-primary" disabled={item.disabled} onClick={item.open}>Answer</button>}</div>
+      </> : <button type="button" className={item.terminalQuestion ? "lk-secondary" : "lk-primary"} disabled={item.disabled}
+        onClick={item.open}>{item.terminalQuestion ? "Open session" : "Answer"}</button>}</div>
     </article>) : <div className="lk-empty" role="status"><strong>{loading ? "Checking for requests…" : "No pending requests"}</strong>
       {!loading ? <span>Questions and permissions from your paired machines will appear here.</span> : null}</div>}
   </div>

@@ -252,6 +252,7 @@ export function createMachineDaemonServer({
     const server = agentID === primaryAgentID ? bridgeServer : acpBridgeServer(agentID)
     return server?.acpService
   }
+  const terminalSession = (agentID) => agentID === "omp" ? acpBridgeServer(agentID)?.terminalSession : undefined
   const crossMachineTargetRuntime = createCrossMachineTargetRuntime({
     daemon,
     machineID,
@@ -263,6 +264,10 @@ export function createMachineDaemonServer({
     const entry = daemon.hostEntry(agentID)
     if (!entry) throw daemonError("unknown_agent", `Unknown agent: ${agentID}`)
     if (entry.kind !== "acp") throw daemonError("unsupported_agent", `Agent ${agentID} does not require ACP Session claiming`)
+    const collab = await terminalSession(agentID)?.binding(sessionID)
+    // A Collab guest never opens or steals the native ACP writer lease.
+    if (collab?.access === "control") return
+    if (collab) throw daemonError("session_view_only", "This OMP terminal is sharing view-only access.")
     if (!claimedAgents.has(agentID)) {
       claimedAgents.add(agentID)
       forgetClaimsOnAgentExit(agentID, entry.host)
@@ -284,6 +289,13 @@ export function createMachineDaemonServer({
   const promptSession = async (agentID, sessionID, { text, directory, model, variant, attachments = [] }) => {
     const entry = daemon.hostEntry(agentID)
     if (!entry) throw daemonError("unknown_agent", `Unknown agent: ${agentID}`)
+    const terminal = terminalSession(agentID)
+    if (await terminal?.binding(sessionID, directory)) {
+      if (text.trimStart().startsWith("/")) throw daemonError("session_prompt_rejected", "Run OMP slash commands on the PC terminal.")
+      const images = acpPromptAttachments(attachments).map(({ mime, data }) => ({ type: "image", mimeType: mime, data }))
+      await terminal.control(sessionID, { t: "prompt", text, ...(images.length ? { images } : {}) })
+      return
+    }
     const requestedModel = model ? { ...model, ...(variant ? { variant } : {}) } : null
     const resolvedModel = await resolvePromptModel(daemon, agentID, requestedModel, directory)
 
@@ -344,6 +356,9 @@ export function createMachineDaemonServer({
   const commandSession = async (agentID, sessionID, { command, arguments: argumentsText, directory, model, variant }) => {
     const entry = daemon.hostEntry(agentID)
     if (!entry) throw daemonError("unknown_agent", `Unknown agent: ${agentID}`)
+    if (await terminalSession(agentID)?.binding(sessionID, directory)) {
+      throw daemonError("session_command_rejected", "Run OMP slash commands on the PC terminal.")
+    }
     const requestedModel = model ? { ...model, ...(variant ? { variant } : {}) } : null
     const resolvedModel = await resolvePromptModel(daemon, agentID, requestedModel, directory)
     const text = argumentsText ? `/${command} ${argumentsText}` : `/${command}`
@@ -393,6 +408,11 @@ export function createMachineDaemonServer({
   const stopSession = async (agentID, sessionID, { directory }) => {
     const entry = daemon.hostEntry(agentID)
     if (!entry) throw daemonError("unknown_agent", `Unknown agent: ${agentID}`)
+    const terminal = terminalSession(agentID)
+    if (await terminal?.binding(sessionID, directory)) {
+      await terminal.control(sessionID, { t: "abort" })
+      return
+    }
 
     if (entry.kind === "acp") {
       const service = acpService(agentID)

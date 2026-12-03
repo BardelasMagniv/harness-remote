@@ -382,6 +382,7 @@ export function WorkThreadConversation({
 }: Props) {
   // Read-only still loads and refreshes the transcript; disconnects pause the transport itself.
   const viewOnly = writeAccess === "terminal" || writeAccess === "unverified"
+  const terminalControl = writeAccess === "collab"
   const controlsEnabled = interactionEnabled && !viewOnly
   const draftStorageKey = `${DRAFT_STORAGE_PREFIX}${conversation.id}`
   const lkHistory = Boolean(lk)
@@ -523,10 +524,10 @@ export function WorkThreadConversation({
   // start a new Session there, so the current Session's mode is not offered meanwhile.
   const modeTargetConfig = currentTarget?.config
   const modeTarget = useMemo(() => (
-    currentTarget && modeTargetConfig && currentAgent?.capabilities?.sessionModes === true && !routeChanged && !viewOnly
+    currentTarget && modeTargetConfig && currentAgent?.capabilities?.sessionModes === true && !routeChanged && !viewOnly && !terminalControl
       ? { config: modeTargetConfig, agentID: currentTarget.agentID, sessionID: currentTarget.sessionID, directory: currentTarget.directory }
       : undefined
-  ), [currentTarget?.agentID, currentTarget?.sessionID, currentTarget?.directory, modeTargetConfig, currentAgent?.capabilities?.sessionModes, routeChanged, viewOnly])
+  ), [currentTarget?.agentID, currentTarget?.sessionID, currentTarget?.directory, modeTargetConfig, currentAgent?.capabilities?.sessionModes, routeChanged, viewOnly, terminalControl])
   const sessionModes = useSessionModes(modeTarget)
   const refreshSessionModesRef = useRef(sessionModes.refresh)
   refreshSessionModesRef.current = sessionModes.refresh
@@ -1172,7 +1173,7 @@ export function WorkThreadConversation({
       || sending
       || sendInFlightRef.current
       || !controlsEnabled
-      || modelBootstrapBlocked
+      || (modelBootstrapBlocked && !terminalControl)
       || hasAttention
       || (continueStoppedTurn && (busySinceOpen || routeChanged))
     ) return
@@ -1363,7 +1364,7 @@ ${current}` : text) : current)
   const nativePolicy = midTurnPromptPolicy(currentAgent)
   const queueSend = Boolean(lk && !routeChanged && midTurnSendAllowed && nativePolicy === "queue")
   const canSteerNow = Boolean(lk && !routeChanged && midTurnSendAllowed && nativePolicy === "steer" && normalDraft)
-  const canSchedulePrompt = Boolean(controlsEnabled && normalDraft && scheduled.delivery && !routeChanged && !attachments.length)
+  const canSchedulePrompt = Boolean(!terminalControl && controlsEnabled && normalDraft && scheduled.delivery && !routeChanged && !attachments.length)
   const selectedSchedule = scheduled.rows.find((row) => row.id === scheduleActions)
 
   async function saveSchedule(text: string, delay: number | null) {
@@ -1700,7 +1701,10 @@ ${current}` : text) : current)
       ) : null}
 
       {viewOnly ? <div className="tdw-connection-notice" role="status">
-        {writeAccess === "terminal" ? "Live in terminal — view only" : "OMP ownership could not be checked — view only"}
+        {writeAccess === "terminal" ? "Live in terminal — view only. Run /collab on the PC to share control." : "OMP ownership could not be checked — view only"}
+      </div> : null}
+      {terminalControl ? <div className="tdw-connection-notice" role="status">
+        Live in the PC terminal via OMP Collab. Send a message or answer an open request here. Slash commands and model changes stay on the PC.
       </div> : null}
 
       {!lk && !viewOnly ? attentionCards : null}
@@ -1723,7 +1727,7 @@ ${current}` : text) : current)
         onLoadOlder={loadOlder}
         draft={visibleDraft}
         onDraftChange={setDraft}
-        commands={commands}
+        commands={terminalControl ? [] : commands}
         attachments={attachments}
         attachmentsSupported={attachmentsSupported}
         beforeComposer={lk && hasAttention && !viewOnly ? attentionCards : undefined}
@@ -1755,7 +1759,7 @@ ${current}` : text) : current)
               className={`uw-button tdw-controls-trigger${modeTarget && sessionModes.current?.unrestricted ? " mode-unrestricted" : ""}`}
               aria-haspopup="dialog"
               aria-expanded={controlsOpen && !viewOnly}
-              disabled={viewOnly}
+              disabled={viewOnly || terminalControl}
               title={`${t("card.model")}: ${effortOptions.length > 1 ? `${selectedModelName} · ${effortLabel}` : selectedModelName}${modeTarget && sessionModes.current ? ` · ${t("mode.label")}: ${sessionModes.current.name}` : ""}`}
               onClick={() => {
                 const next = !controlsOpen
@@ -1876,9 +1880,9 @@ ${current}` : text) : current)
         // showing its work where it is, and what it says next lands below the prompt.
         sending={preparingReply && !steeredReply}
         canSendWhileWaiting={midTurnSendAllowed && !routeChanged}
-        sendDisabled={!controlsEnabled || hasAttention || routeBlockedByAttachments || modelBootstrapBlocked}
-        composerDisabled={!controlsEnabled || modelBootstrapBlocked}
-        composerBusyLabel={controlsEnabled ? modelWaitLabel : undefined}
+        sendDisabled={!controlsEnabled || hasAttention || routeBlockedByAttachments || (modelBootstrapBlocked && !terminalControl)}
+        composerDisabled={!controlsEnabled || (modelBootstrapBlocked && !terminalControl)}
+        composerBusyLabel={controlsEnabled && !terminalControl ? modelWaitLabel : undefined}
         onStop={working && controlsEnabled ? stop : undefined}
         stopping={stopping}
         placeholder={`Message ${agentLabel(destinationAgents, targetAgentID)}…`}
@@ -1889,7 +1893,7 @@ ${current}` : text) : current)
         onCancelQueuedPrompt={controller.cancelQueuedPrompt && controlsEnabled ? cancelQueuedPrompt : undefined}
         footerHint={hasAttention
           ? "Your input is required before the agent can continue"
-          : modelBootstrapBlocked
+          : modelBootstrapBlocked && !terminalControl
             ? modelWaitLabel
             : working
               ? queueSend

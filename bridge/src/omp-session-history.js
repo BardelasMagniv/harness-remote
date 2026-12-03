@@ -113,6 +113,16 @@ function contentParts(content, messageID) {
   return parts
 }
 
+// Live Collab frames precede the journal entry. Keep the temporary ID stable across deltas.
+export function ompLiveMessage(messages, stream, sessionID) {
+  const created = Number(stream?.timestamp)
+  if (!Number.isFinite(created) || created <= (messages.at(-1)?.info?.time?.created ?? 0)) return messages
+  const id = `${sessionID}:collab:${created}`
+  const parts = contentParts(stream.content, id)
+  for (const part of parts) if (part.type === "tool") part.state.status = "running"
+  return parts.length ? [...messages, { info: { id, sessionID, role: "assistant", time: { created } }, parts }] : messages
+}
+
 function toolResultText(content) {
   if (typeof content === "string") return content
   if (!Array.isArray(content)) return ""

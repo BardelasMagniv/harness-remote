@@ -632,7 +632,10 @@ async function start(): Promise<void> {
     // Resolve PATH lazily on every start/retry. GUI-launched macOS/Linux apps frequently do not
     // inherit the user's shell PATH, which is where Codex/Claude/OpenCode/OMP/PI are commonly
     // installed. The resolver imports PATH only and falls back to process.env on any shell failure.
-    environment: () => resolveDesktopRuntimeEnvironment(),
+    environment: async () => ({
+      ...await resolveDesktopRuntimeEnvironment(),
+      ...(desktopIdentity ? { LK_TERMINAL_COLLAB: "1" } : {})
+    }),
     stateDirectory: join(app.getPath("userData"), "embedded-daemon"),
     roots: () => effectiveProjectRoots(projectRoots.get(), process.env.HARNESS_REMOTE_ROOT, homedir()),
     // A phone pairs with these credentials and stores them. Keeping them across launches is what

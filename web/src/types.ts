@@ -159,7 +159,7 @@ export type ModelOption = ModelSelection & {
   outputCost?: number
 }
 
-export type SessionWriteAccess = "available" | "terminal" | "unverified"
+export type SessionWriteAccess = "available" | "terminal" | "unverified" | "collab"
 
 export type Session = {
   id: string

@@ -30,8 +30,8 @@ The script prints the signed APK path:
 ~/opt/android-sdk/build-tools/36.0.0/aapt2 dump badging <apk>
 ```
 
-Look for package `ai.harness.remote.lk`, label `LK Chats`, and the release version (3.12.1 for
-Zoom with event replay, an activity timeline, natural voices and local video export). The first successful build creates
+Look for package `ai.harness.remote.lk`, label `LK Chats`, and release version `3.12.2`.
+This release adds Grok and Cursor subscription limits and answers shared PC terminal requests inside LK Chats. The first successful build creates
 `~/.config/lk-chats/lk-chats.jks` and the mode-600 password file
 `~/.config/lk-chats/keystore.env`. Keep a secure backup of **both** files outside Git. Android only
 accepts an update signed by the original key.
@@ -40,6 +40,13 @@ For the owner’s ADB configuration build, run `LK_WEBVIEW_DEBUG=1 heavy bash sc
 That enables Chrome WebView inspection only for LK Chats. Use only on a trusted device with
 authorized ADB access: an attached debugger can inspect app data and control the WebView.
 Leave the flag unset on builds not intended for debugging.
+
+The Server Main bridge supplies Grok and Cursor limits through its existing `/v1/usage` route and
+OMP's read-only usage command. Configure `LK_GROK_USAGE_CREDENTIAL_ID` and
+`LK_CURSOR_USAGE_CREDENTIAL_ID` on that bridge if OMP has more than one account for either provider.
+Use the matching local IDs shown by `omp usage accounts`; if the configured account is missing,
+its limits are **Unavailable**, not taken from a different account. Credentials and Collab links
+stay on the machine. Install 3.12.2 on the Windows PC and Android phone to answer the PC terminal.
 
 The Android build copies the native notification sources from `web/native-android` using
 `web/scripts/sync-native-live-events.mjs`; add new native notification sources to that list.
@@ -85,10 +92,12 @@ installation.
 
 For terminal-owned OMP chats, use a bridge with the writer guard and OMP 19.3.0 or later. The
 guard checks OMP's local write lease and live Collab hosts without opening the session in ACP.
-Terminal-owned chats stay readable, but LK Chats cannot send, stop, or change their model or
-mode until the terminal releases them. If the bridge cannot determine ownership, it keeps the
-session view only. OMP 19.4 can take the write lease as soon as LK Chats opens an available
-chat. A lease held by the bridge's own open session doesn't make the chat view only.
+The LK desktop uses the paired PC connection and OMP's default encrypted Collab relay when a
+terminal shares control. The app can then send a prompt, stop a turn, and answer the fields
+and choices Collab shares, without acquiring the terminal's lease. With no control share or
+unverified ownership, the session stays view only. Model, mode and slash commands stay in the
+terminal. OMP 19.4 can take the write lease when LK Chats opens an available chat; the bridge's
+own lease does not make its chat view only.
 
 The renderer reads pending questions and permissions from the attached bridge on open and when
 the app returns to the foreground. Update both the app and OMP bridge for rich `ask` forms,
@@ -114,8 +123,10 @@ first: restarting the daemon interrupts them. Existing saved chats are not migra
 
 The Dashboard shows PC and Server once each, even when Server has multiple paired daemons.
 Machine statistics and subscription limits require a daemon with telemetry support. It caches
-measurements for ten seconds and returns aggregate Claude and Codex pool availability, not
-per-account usage or credentials. Free disk means the PC user's Windows volume or the Linux
+measurements for ten seconds and returns aggregate Claude and Codex pool availability and
+the configured Grok and Cursor subscription percentages, never credentials. Grok's source is
+xAI's authenticated `/v1/billing` response; Cursor's source is the authenticated Cursor plan
+dashboard. Neither meter tracks the separate Cursor Cloud Agents service. Free disk means the PC user's Windows volume or the Linux
 root filesystem. The native Needs you and Zoom panels do not need a separate service. Zoom
 uses the same paired daemon session, attention and message routes as the rest of LK Chats.
 The illustrated rooms and Two-ink print come from Agent Standup's built-in cast

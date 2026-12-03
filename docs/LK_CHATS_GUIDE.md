@@ -8,7 +8,7 @@ The guide screenshots hide private session and machine details.
 
 ## Find or start a session
 
-**Sessions** opens by default. The list groups saved connections under **PC** or **Server** and shows recently active sessions first, with a **Pinned** section above **Recent**. The chips are **All**, **Working**, **PC** and **Server**. Use the magnifier to search by title, project, machine or session ID. Desktop opens the session beside the list; on a phone use **Back to sessions** to return.
+**Sessions** opens by default. The list groups saved connections under **PC** or **Server**. **Pinned** and **Live in terminal** are above **Recent**. The chips are **All**, **Working**, **PC** and **Server**. To find the terminal you have open on the PC, tap **PC** and look under **Live in terminal**, or search by title or session ID. Desktop opens the session beside the list; on a phone use **Back to sessions** to return.
 
 - Each row shows the project, machine, status and relative activity time. Orange means the session needs input; a spinner means working; blue means an unread reply; hollow means idle; red means failed.
 - A session visible through more than one Server connection gets one row. **CTO** and **ops** tags identify the lanes that own those sessions. Account 2 is a provider choice under Server, not a machine.
@@ -18,7 +18,8 @@ The guide screenshots hide private session and machine details.
 
 ## Use the conversation
 
-- **Live in terminal — view only** means another OMP process holds the session. Reply or stop in that terminal, or let it release the session and wait for LK Chats to offer the controls. An unverified writer is view only too.
+- With LK Chats running on the paired PC, run `/collab` in the OMP terminal to share control. Open the session in LK Chats to read live replies, send messages, stop a turn, and answer a shared request. Set `collab.autoStart` to `control` in OMP only if you want all new terminal sessions to share control automatically.
+- **Live in terminal — view only** means the terminal is not sharing control. A view-only share can be read but not controlled. Slash commands, model changes, and OMP dialogs that Collab does not share (such as the extra reason prompt after **Reject With Reason**) stay on the PC.
 - Use the **⋮** menu for **Rename**, **Model & mode**, **Pin** and **Delete** when supported. The model and reasoning effort apply to the next message. For ACP sessions, **Delete** may only hide the session from the bridge; its confirmation explains the effect.
 - Tap **Stop** to interrupt a running turn. **Queue** waits for the turn to end; harnesses that support **Steer** can receive the message during the turn. Use **+** for attachments where supported.
 - To send later on a timed-message connection, type the message and use the chevron beside **Send**. Choose **Send in…** or **Steer in…**, then **5**, **10**, **15**, **30 min**, or **Custom**. The server keeps the schedule when you close the app. The countdown opens **Edit schedule**, **Send now**, and **Cancel schedule**.
@@ -29,6 +30,10 @@ The guide screenshots hide private session and machine details.
 
 **Needs you** counts pending native questions and permissions from all paired connections, including Server's CTO and ops lanes. Choose **Answer** to open the question card. Enter or select the answer and tap **Send answer**. For an OMP form you can leave fields blank or choose **Skip**. For a permission, choose **Allow once** or **Deny** in the tab or in the conversation. The response goes to the daemon that issued the request. The composer and its draft return after the request is resolved.
 
+For a **PC terminal request**, reply directly in **Needs you** or choose **Open session**. OMP Collab presents a form one field at a time. For a list with checkboxes, send one choice to toggle it; select **Next** and send to continue. An escalated approval shows OMP's actual recap and choices. The first response in LK Chats or the PC terminal wins; the other card then closes. If OMP doesn't share a follow-up dialog, finish it in the PC terminal.
+
+![Needs you on a phone, showing an inline PC terminal question](lk-screenshots/terminal-request.png)
+
 For Android alerts and background setup see [Android notifications](ANDROID_NOTIFICATION_GUIDE.md#lk-chats-alerts).
 
 ## Dashboard
@@ -36,7 +41,7 @@ For Android alerts and background setup see [Android notifications](ANDROID_NOTI
 ![LK Chats Dashboard with Working now, Machines and limits, and Recent](lk-screenshots/home-grid.png)
 
 - **Dashboard → Working now** shows running sessions, machine and lane, the latest reported step, and elapsed time. Tap the row to view it. **Stop** requires a current turn and confirmation. **Recent** shows the eight latest sessions.
-- **Machines & limits** reports PC and Server once each, with CPU, memory and disk space when available. Subscription limits are pooled by provider on current bridges; those bridges do not expose the usage of each individual account.
+- **Machines & limits** reports PC and Server once each, with CPU, memory and disk space when available. Claude and Codex show OMP pools. **Grok** shows the connected subscription's SuperGrok and GrokBot weekly limits. **Cursor** shows its reported Cursor Models and Other Models monthly limits. These are provider-reported percentages from OMP, not estimates, Cloud Agents run limits, or paid-spend caps. **Unavailable** means the paired bridge could not verify that limit.
 
 ## Zoom
 

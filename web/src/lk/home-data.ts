@@ -1,11 +1,14 @@
 import type { NativeSessionSurfaceTarget } from '../native-session-discovery'
-import type { MessageEnvelope, ServerConfig } from '../types'
+import type { MessageEnvelope, QuestionRequest, ServerConfig } from '../types'
 import type { LkLane, LkMachine } from './machines'
 
 export const HOME_REFRESH_MS = 10_000
 
 export type HomeMachine = { key: string; name: LkMachine; lane: LkLane; config: ServerConfig; state: 'loading' | 'online' | 'offline' }
-export type HomeAttention = { key: string; kind: 'question' | 'permission'; title: string; detail: string; decide?: (reply: 'once' | 'reject') => Promise<void> }
+export type HomeAttention = {
+  key: string; kind: 'question' | 'permission'; title: string; detail: string; decide?: (reply: 'once' | 'reject') => Promise<void>
+  terminalQuestion?: { request: QuestionRequest; config: ServerConfig; directory?: string; refresh: () => Promise<void> }
+}
 export type HomeRequest = HomeAttention & { chatKey?: string; sessionTitle: string; subtitle: string; tag?: string; open: () => void; disabled?: boolean }
 export type HomeOutcome = 'finished' | 'stopped' | 'error'
 export type HomeChat = {
@@ -14,7 +17,10 @@ export type HomeChat = {
 }
 export type HomeActivity = { step?: string; startedAt?: number; operationToken?: string; outcome?: HomeOutcome }
 export type HomeStats = { cpuPct: number; memUsedGb: number; memTotalGb: number; diskFreeGb: number | null }
-export type HomeUsage = { available: boolean; providers?: Partial<Record<'anthropic' | 'codex', { fiveHour?: number; weekly?: number }>> }
+export type HomeUsage = { available: boolean; providers?: {
+  anthropic?: { fiveHour?: number; weekly?: number }; codex?: { fiveHour?: number; weekly?: number }
+  grok?: { weekly?: number; botWeekly?: number }; cursor?: { monthly?: number; otherMonthly?: number }
+} }
 
 function summary(text: string | undefined): string | undefined {
   return text?.trim().split('\n', 1)[0].replace(/^#+\s*|^\*\*|\*\*$/g, '').trim().slice(0, 135) || undefined

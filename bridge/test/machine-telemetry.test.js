@@ -159,3 +159,28 @@ test("makes missing OMP and malformed output unavailable without leaking process
     assert.deepEqual(await createUsageReader({ exec })(), { available: false })
   }
 })
+
+test("uses exactly the configured Grok and Cursor subscription meters, not another account or its pool", async () => {
+  const { createUsageReader } = await import("../src/machine-telemetry.js")
+  const report = (provider, credentialId, limits) => ({ provider, metadata: { credentialId, email: "private" }, limits })
+  const meter = (id, amount) => ({ id, amount })
+  const reports = [
+    report("xai-oauth", 7, [meter("xai-oauth:credits:1w", { usedFraction: 0 })]),
+    report("xai-oauth", 8, [
+      meter("xai-oauth:credits:1w", { remainingFraction: 0.17 }),
+      meter("xai-oauth:product:grokbot:1w", { remainingFraction: 0 }),
+      meter("unknown", { remainingFraction: 1 }),
+    ]),
+    report("cursor", 9, [
+      meter("cursor:usd:individual-auto", { usedFraction: 0.25 }),
+      meter("cursor:usd:individual-api", { usedFraction: NaN }),
+    ]),
+  ]
+  const exec = async () => ({ stdout: JSON.stringify({ reports }) })
+  assert.deepEqual(await createUsageReader({ exec, grokCredential: "8", cursorCredential: "9" })(), {
+    available: true, providers: { grok: { weekly: 17, botWeekly: 0 }, cursor: { monthly: 75 } }
+  })
+  assert.deepEqual(await createUsageReader({ exec, grokCredential: "", cursorCredential: "missing" })(), {
+    available: false
+  })
+})

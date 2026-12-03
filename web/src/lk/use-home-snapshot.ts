@@ -32,17 +32,19 @@ export function useHomeSnapshot(machines: HomeMachine[], chats: HomeChat[]) {
       })).then((results) => {
         if (active) setSnapshot((previous) => ({ ...previous, stats: Object.fromEntries(results) }))
       })
-      // /v1/usage reports pooled subscription capacity, not the limits of a daemon's account.
-      // Do not relabel an identical OMP pool as account 2 or add it to the same provider twice.
+      // Prefer the Server's configured subscriptions and pools, then fill missing providers from
+      // the PC. Never sum the same subscription across machines or use an alternate lane.
       const usage = (async () => {
         const ordered = online.filter(({ lane }) => lane === "main")
           .sort((a, b) => Number(b.name === "Server") - Number(a.name === "Server"))
+        let providers: NonNullable<HomeUsage["providers"]> | undefined
         for (const { config } of ordered) {
           if (!active) return null
           const result = await api.loadHomeUsage(config).catch(() => null)
-          if (result?.available && result.providers) return result
+          if (result?.available && result.providers) providers = { ...result.providers, ...providers }
+          if (providers?.anthropic && providers.codex && providers.grok && providers.cursor) break
         }
-        return null
+        return providers ? { available: true, providers } : null
       })()
       try {
         const limits = await usage

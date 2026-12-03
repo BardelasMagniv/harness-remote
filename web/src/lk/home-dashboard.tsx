@@ -10,9 +10,15 @@ import { LK_MACHINES } from "./machines"
 export type LkHomeData = { loading: boolean; machines: HomeMachine[]; chats: HomeChat[]; requests: HomeRequest[]; attentionError?: string }
 
 const precision = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
-const quotas = [["anthropic", "Claude Code"], ["codex", "Codex"]] as const
-const windows = [["fiveHour", "5-hour"], ["weekly", "Weekly"]] as const
 const outcomeLabels = { finished: "Finished", stopped: "Stopped", error: "Error" }
+
+function Quota({ title, meters }: { title: string; meters: readonly (readonly [string, number | undefined])[] }) {
+  return <div className="lk-ops-quota"><strong>{title}</strong>{meters.map(([label, left]) =>
+    <div className="lk-ops-meter" key={label}><span>{label}</span>{typeof left === "number" ? <>
+      <progress value={left} max={100} aria-label={`${title} ${label} remaining`} />
+      <small><bdi>{precision.format(left)}%</bdi> left</small>
+    </> : <small>Unavailable</small>}</div>)}</div>
+}
 
 function elapsed(start: number, now: number) {
   const seconds = Math.max(0, Math.floor((now - start) / 1000))
@@ -101,13 +107,13 @@ export function LkHomeDashboard({ home }: { home: LkHomeData }) {
             </article>
           })}
           <article className="lk-ops-usage"><h3>Subscription limits</h3>
-            {usage?.providers ? <>
-              <p className="lk-ops-hint">Reported OMP pools · individual account limits are not available.</p>
-              {quotas.map(([key, label]) => <div className="lk-ops-quota" key={key}><strong>{label}</strong>{windows.map(([field, labelWindow]) => {
-                const left = usage.providers?.[key]?.[field]
-                return <div className="lk-ops-meter" key={field}><span>{labelWindow}</span>{typeof left === "number" ? <><progress value={left} max={100} aria-label={`${label} ${labelWindow} pool remaining`} /><small><bdi>{precision.format(left)}%</bdi> left</small></> : <small>Unavailable</small>}</div>
-              })}</div>)}
-            </> : usage === undefined ? <div className="lk-ops-skeleton" role="status" aria-label="Checking subscription limits" /> : <p className="lk-ops-hint">No connected bridge reports subscription limits.</p>}
+            {usage === undefined ? <div className="lk-ops-skeleton" role="status" aria-label="Checking subscription limits" /> : <>
+              <p className="lk-ops-hint">Claude Code and Codex show OMP pools. Grok and Cursor show provider-reported usage for the connected subscription.</p>
+              <Quota title="Claude Code" meters={[["5-hour", usage?.providers?.anthropic?.fiveHour], ["Weekly", usage?.providers?.anthropic?.weekly]]} />
+              <Quota title="Codex" meters={[["5-hour", usage?.providers?.codex?.fiveHour], ["Weekly", usage?.providers?.codex?.weekly]]} />
+              <Quota title="Grok" meters={[["SuperGrok weekly", usage?.providers?.grok?.weekly], ["GrokBot weekly", usage?.providers?.grok?.botWeekly]]} />
+              <Quota title="Cursor" meters={[["Cursor models monthly", usage?.providers?.cursor?.monthly], ["Other models monthly", usage?.providers?.cursor?.otherMonthly]]} />
+            </>}
           </article></div>
         </section>
       </div>

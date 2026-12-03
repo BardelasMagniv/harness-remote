@@ -10,6 +10,8 @@ import { classifyProjectDirectory, insideRoot, mapBounded } from "./project-cata
 import { createClaudeSessionActivityReader, createClaudeSessionModeReader, createClaudeTranscriptLocator } from "./claude-session-activity.js"
 import { allowedOrigin, applyCorsHeaders, matchesCredentials, guardRequestHandler, writeJSON } from "./http-policy.js"
 import { createOmpSessionOwnershipProbe } from "./omp-session-ownership.js"
+import { ompLiveMessage } from "./omp-session-history.js"
+import { createOmpTerminalCollab } from "./omp-terminal-collab.js"
 
 const ATTACHMENT_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"])
 const MAX_ATTACHMENTS = 8
@@ -221,6 +223,15 @@ function providersResponse(models, fallbackProviderID, providerLabels = {}) {
 export function createBridgeServer({ config, acp, serviceOptions, machineRegistry, liveStatusProbe }) {
   const backend = config.backend ?? "omp"
   const profile = harnessProfile(backend)
+  // A paired LK desktop can act as a Collab guest. Generic and fleet daemons do not acquire
+  // Collab control, and an unauthenticated embedded runtime may not enable it.
+  const terminal = backend === "omp" && process.env.LK_TERMINAL_COLLAB === "1" &&
+    config.username && config.password && config.acpCommand
+    ? createOmpTerminalCollab({
+      command: config.acpCommand,
+      allowed: (cwd) => allowedDirectory(cwd, config).then(() => true, () => false)
+    })
+    : undefined
   // Evidence of turns this bridge is not driving (Codex thread history, Claude process registry).
   // `null` disables it; tests inject their own probe.
   const externalStatusProbe = liveStatusProbe === undefined
@@ -270,6 +281,12 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
     midTurnPrompt: profile.capabilities?.midTurnPrompt
   })
   const hiddenSessionIDs = serviceOptions?.hiddenSessionIDs
+  const terminalHost = async (id, directory) => {
+    if (!terminal || hiddenSessionIDs?.has(id)) return undefined
+    const host = (await terminal.index()).get(id)
+    if (!host || (directory && !sameListedDirectory(host.cwd, directory)) || (await service.deletedSessionIDs()).has(id)) return undefined
+    return host
+  }
   // When each Session last had a turn. Claude Code's listing reports the transcript's modification
   // time, which Claude Desktop bumps by just opening a Session, so its transcripts are read instead.
   const historyActivityAt = serviceOptions?.historyLoader?.activityAt
@@ -314,7 +331,7 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
     if (backend !== "omp") return sessions
     const states = await service.sessionWriteAccess(sessions.map(({ id }) => id))
     return states.size ? sessions.map((session) => {
-      const writeAccess = states.get(session.id)
+      const writeAccess = session.writeAccess ?? states.get(session.id)
       return writeAccess ? { ...session, writeAccess } : session
     }) : sessions
   }
@@ -405,6 +422,21 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
         })
       }
     }
+    if (terminal) {
+      const hosts = await terminal.index()
+      for (const [id, host] of hosts) {
+        if (directory && !sameListedDirectory(host.cwd, directory)) continue
+        if (hiddenSessionIDs?.has(id) || deletedSessionIDs.has(id)) continue
+        const listed = visible.get(id)
+        if (!listed && cursor) continue
+        const start = sessionTimestamp(host.startedAt)
+        const view = listed ?? listedSessionView({ sessionId: id, cwd: host.cwd, title: host.sessionName, createdAt: start }, { type: "idle" }, start)
+        visible.set(id, {
+          ...view, status: typeof host.busy === "boolean" ? { type: host.busy ? "busy" : "idle" } : view.status,
+          writeAccess: host.access === "control" ? "collab" : "terminal"
+        })
+      }
+    }
     const sessions = [...visible.values()]
     if (!includeIndexMetadata) return { sessions }
     // Directory classification is additive metadata on this experimental route. Deduplicate by
@@ -434,6 +466,7 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
 
     const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`)
     const directory = url.searchParams.get("directory") || undefined
+    const acceptsDirectory = (cwd) => !directory || sameListedDirectory(cwd, directory)
     if (config.logRequests && url.pathname === "/config/providers") process.stderr.write(`[bridge] ${request.method} ${url.pathname}${url.search}\n`)
     try {
       if (request.method === "GET" && (url.pathname === "/v1/machine" || url.pathname === "/global/machine")) {
@@ -489,11 +522,15 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
         response.write(": connected\n\n")
         sseClients += 1
         const unsubscribe = service.subscribe((event) => writeSSE(response, event.type, event))
+        const unsubscribeTerminal = terminal?.subscribe((event) => {
+          if (!hiddenSessionIDs?.has(event.sessionId)) writeSSE(response, event.type, event)
+        })
         const heartbeat = setInterval(() => response.write(": ping\n\n"), config.heartbeatMs ?? 10_000)
         heartbeat.unref?.()
         request.on("close", () => {
           clearInterval(heartbeat)
           unsubscribe()
+          unsubscribeTerminal?.()
           sseClients = Math.max(0, sseClients - 1)
         })
         return
@@ -531,14 +568,24 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
         return
       }
       if (request.method === "GET" && url.pathname === "/question" && backend === "omp") {
-        writeJSON(response, 200, service.questions(directory))
+        const native = service.questions(directory)
+        const terminalQuestions = await terminal?.questions(acceptsDirectory) ?? []
+        const deleted = terminalQuestions.length ? await service.deletedSessionIDs() : undefined
+        writeJSON(response, 200, [...native, ...terminalQuestions.filter(({ sessionID }) => !hiddenSessionIDs?.has(sessionID) && !deleted?.has(sessionID))])
         return
       }
-      const questionReply = /^\/question\/(acp-[^/]+)\/(reply|reject)$/.exec(url.pathname)
+      const questionReply = /^\/question\/((?:acp|collab)-[^/]+)\/(reply|reject)$/.exec(url.pathname)
       if (request.method === "POST" && questionReply && backend === "omp") {
         const answers = questionReply[2] === "reject" ? null : (await readBody(request)).answers
         if (questionReply[2] === "reply" && !Array.isArray(answers)) throw new Error("Invalid question answers")
-        writeJSON(response, 200, service.replyQuestion(questionReply[1], answers, directory))
+        const id = questionReply[1]
+        if (id.startsWith("collab-")) {
+          const pending = (await terminal?.questions(acceptsDirectory))?.find((question) => question.id === id)
+          const host = pending && await terminalHost(pending.sessionID, directory)
+          writeJSON(response, 200, Boolean(host && await terminal.reply(id, answers, acceptsDirectory)))
+        } else {
+          writeJSON(response, 200, service.replyQuestion(id, answers, directory))
+        }
         return
       }
       if (request.method === "GET" && url.pathname === "/file") {
@@ -565,6 +612,12 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
       if (sessionMatch) {
         const [, sessionID, operation, actionID] = sessionMatch
         if (request.method === "GET" && operation === "ownership" && !actionID && backend === "omp") {
+          const host = await terminalHost(sessionID, directory)
+          if (host) {
+            void terminal.watch(sessionID)
+            writeJSON(response, 200, { writeAccess: host.access === "control" ? "collab" : "terminal" })
+            return
+          }
           const access = await service.sessionWriteAccess([sessionID])
           writeJSON(response, 200, { writeAccess: access.get(sessionID) ?? "available" })
           return
@@ -591,18 +644,22 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
             return
           }
           if (limit !== undefined || url.searchParams.has("before")) {
+            const before = url.searchParams.get("before") || undefined
             const page = await service.messagePage(sessionID, {
               limit: limit ?? 100,
-              before: url.searchParams.get("before") || undefined,
+              before,
               refresh: url.searchParams.get("refresh") === "1"
             })
             if (page.before) response.setHeader("X-Next-Cursor", page.before)
             response.setHeader("X-Has-More", page.hasMore ? "1" : "0")
             if (page.model) response.setHeader("X-Session-Model", encodeURIComponent(JSON.stringify(page.model)))
-            writeJSON(response, 200, page.messages)
+            const guest = !before && await terminalHost(sessionID, directory) ? await terminal.watch(sessionID) : undefined
+            writeJSON(response, 200, guest?.stream ? ompLiveMessage(page.messages, guest.stream, sessionID) : page.messages)
             return
           }
-          writeJSON(response, 200, await service.messages(sessionID, url.searchParams.get("refresh") === "1"))
+          const messages = await service.messages(sessionID, url.searchParams.get("refresh") === "1")
+          const guest = await terminalHost(sessionID, directory) ? await terminal.watch(sessionID) : undefined
+          writeJSON(response, 200, guest?.stream ? ompLiveMessage(messages, guest.stream, sessionID) : messages)
           return
         }
         // A harness declared without session modes answers from its profile: opening its Session
@@ -642,11 +699,18 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
           const text = body.parts?.find((part) => part.type === "text")?.text ?? ""
           const attachments = parseAttachments(body.parts)
           if (!text && !attachments.length) throw new Error("A text prompt is required")
-          await service.prompt(sessionID, text, modelWireName(body.model), attachments)
+          if (await terminalHost(sessionID, directory)) {
+            if (text.trimStart().startsWith("/")) throw new Error("Run OMP slash commands on the PC terminal.")
+            const images = attachments.map(({ mime, data }) => ({ type: "image", mimeType: mime, data }))
+            await terminal.control(sessionID, { t: "prompt", text, ...(images.length ? { images } : {}) })
+          } else {
+            await service.prompt(sessionID, text, modelWireName(body.model), attachments)
+          }
           writeJSON(response, 200, true)
           return
         }
         if (request.method === "POST" && operation === "command") {
+          if (await terminalHost(sessionID, directory)) throw new Error("Run OMP slash commands on the PC terminal.")
           const body = await readBody(request)
           if (typeof body.command !== "string" || !body.command) throw new Error("A command name is required")
           const argumentsText = typeof body.arguments === "string" ? body.arguments.trim() : ""
@@ -661,7 +725,8 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
           return
         }
         if (request.method === "POST" && operation === "abort") {
-          await service.abort(sessionID)
+          if (await terminalHost(sessionID, directory)) await terminal.control(sessionID, { t: "abort" })
+          else await service.abort(sessionID)
           writeJSON(response, 200, true)
           return
         }
@@ -692,9 +757,14 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
     }
   }))
   server.on("close", unsubscribeActivity)
+  server.on("close", () => terminal?.dispose())
   server.on("close", () => service.dispose())
   // The machine task launcher must use this exact service so task-created ACP sessions retain
   // their title, prompt, live messages, and ownership when the user switches harnesses.
   server.acpService = service
+  if (terminal) server.terminalSession = {
+    binding: terminalHost,
+    control: (id, frame) => terminal.control(id, frame)
+  }
   return server
 }

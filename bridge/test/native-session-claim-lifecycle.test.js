@@ -10,7 +10,7 @@ class FakeAcp extends EventEmitter {
   async request() {}
 }
 
-function serverOptions(daemon, primaryAcp, service) {
+function serverOptions(daemon, primaryAcp, service, terminalSession) {
   let claimOptions
   let diagnostics
   createMachineDaemonServer({
@@ -18,7 +18,7 @@ function serverOptions(daemon, primaryAcp, service) {
     config: { backend: "pi", port: 4097 },
     primaryAcp,
     sessionOperationLedger: { marker: "ledger" },
-    createServer: () => ({ acpService: service, emit() {} }),
+    createServer: () => ({ acpService: service, terminalSession, emit() {} }),
     createRouter: (options) => { diagnostics = options.diagnostics; return { marker: "router" } },
     createClaimServer: (options) => { claimOptions = options; return { marker: "claim" } },
     createLaunchServer: ({ innerServer }) => innerServer,
@@ -95,4 +95,25 @@ test("the operation ledger reports unresolved mutations without exposing prompt 
   assert.equal(empty.oldestUnresolvedMs, null)
   assert.equal(empty.maxOperations, 1024)
   assert.equal(JSON.stringify(empty).includes("signature"), false)
+})
+
+test("a shared OMP terminal receives native prompt and stop without acquiring its ACP writer", async () => {
+  const daemon = new MachineDaemon({ id: "machine-terminal", name: "pc" })
+  const pi = new FakeAcp()
+  daemon.registerAcpHost({ id: "pi", agent: pi })
+  daemon.registerAcpHost({ id: "omp", agent: new FakeAcp() })
+  const frames = []
+  const unexpected = () => { throw new Error("The terminal must not be opened in ACP") }
+  const { claimOptions, diagnostics } = serverOptions(daemon, pi, {
+    claimSession: unexpected, prompt: unexpected, abort: unexpected
+  }, {
+    async binding(id) { return id === "terminal-1" ? { access: "control" } : undefined },
+    async control(id, frame) { frames.push([id, frame]) }
+  })
+  await claimOptions.claimSession("omp", "terminal-1")
+  await claimOptions.promptSession("omp", "terminal-1", { text: "Hello", directory: "/repo" })
+  await claimOptions.stopSession("omp", "terminal-1", { directory: "/repo" })
+  await assert.rejects(claimOptions.commandSession("omp", "terminal-1", { command: "model" }), /on the PC terminal/)
+  assert.deepEqual(diagnostics().nativeSessions.claimedWriters, [])
+  assert.deepEqual(frames, [["terminal-1", { t: "prompt", text: "Hello" }], ["terminal-1", { t: "abort" }]])
 })

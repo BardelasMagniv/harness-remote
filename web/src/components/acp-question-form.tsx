@@ -141,7 +141,7 @@ function Field({ field, index, control, titled }: { field: AcpQuestionField; ind
   const title = field.question
   const fieldDefault = typeof field.default === "string" || typeof field.default === "number" ? String(field.default) : ""
   const type = control || (field.type === "number" || field.type === "integer" ? "number"
-    : field.format === "date" || field.format === "email" || field.format === "url" ? field.format : "text")
+    : field.format === "date" || field.format === "email" || field.format === "url" || field.format === "textarea" ? field.format : "text")
   return <fieldset className="acp-ask-field" aria-label={titled ? title : undefined}>
     {titled ? null : <legend dir="auto">{title}</legend>}
     {field.header && <p>{field.header}</p>}

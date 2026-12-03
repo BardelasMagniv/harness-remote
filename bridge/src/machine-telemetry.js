@@ -6,7 +6,8 @@ import { promisify } from "node:util"
 
 /** @typedef {{ cpuPct: number, memUsedGb: number, memTotalGb: number, diskFreeGb: number | null }} MachineStats */
 /** @typedef {{ fiveHour?: number, weekly?: number }} RemainingUsage */
-/** @typedef {{ available: false } | { available: true, providers: { anthropic?: RemainingUsage, codex?: RemainingUsage } }} MachineUsage */
+/** @typedef {{ grok?: { weekly?: number, botWeekly?: number }, cursor?: { monthly?: number, otherMonthly?: number } }} SubscriptionUsage */
+/** @typedef {{ available: false } | { available: true, providers: { anthropic?: RemainingUsage, codex?: RemainingUsage } & SubscriptionUsage }} MachineUsage */
 
 const GIB = 1024 ** 3
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000
@@ -108,23 +109,55 @@ function usageWindows(pools, primaryMeter) {
   }
 }
 
+function subscriptionMeters(reports, provider, credential, meters) {
+  if (!Array.isArray(reports)) return undefined
+  const matching = reports.filter((report) => report?.provider === provider &&
+    (credential ? String(report.metadata?.credentialId) === credential : true))
+  // If the owner has not selected a credential, use an unambiguous report only. The first
+  // returned account is not necessarily the owner, and the average can hide an exhausted plan.
+  if (matching.length !== 1 || !Array.isArray(matching[0].limits)) return undefined
+  const result = {}
+  for (const limit of matching[0].limits) {
+    if (!Object.hasOwn(meters, limit?.id)) continue
+    const amount = limit.amount
+    const remaining = amount?.remainingFraction ??
+      (Number.isFinite(amount?.usedFraction) ? 1 - amount.usedFraction : undefined)
+    if (Number.isFinite(remaining)) result[meters[limit.id]] = Math.max(0, Math.min(100, remaining * 100))
+  }
+  return Object.keys(result).length ? result : undefined
+}
+
 /** @returns {MachineUsage} */
-function normalizeUsage(payload) {
+function normalizeUsage(payload, { grokCredential, cursorCredential }) {
   const anthropic = usageWindows(payload?.capacity?.anthropic)
   // Codex calls the shared subscription meter "chat"; reserve and model pools are separate.
   const codex = usageWindows(payload?.capacity?.["openai-codex"], "chat")
-  if (!anthropic && !codex) return { available: false }
-  return { available: true, providers: { ...(anthropic ? { anthropic } : {}), ...(codex ? { codex } : {}) } }
+  const grok = subscriptionMeters(payload?.reports, "xai-oauth", grokCredential, {
+    "xai-oauth:credits:1w": "weekly", "xai-oauth:product:grokbot:1w": "botWeekly"
+  })
+  const cursor = subscriptionMeters(payload?.reports, "cursor", cursorCredential, {
+    "cursor:usd:individual-auto": "monthly", "cursor:usd:individual-api": "otherMonthly"
+  })
+  if (!anthropic && !codex && !grok && !cursor) return { available: false }
+  return { available: true, providers: {
+    ...(anthropic ? { anthropic } : {}), ...(codex ? { codex } : {}),
+    ...(grok ? { grok } : {}), ...(cursor ? { cursor } : {})
+  } }
 }
 
 /** @returns {() => Promise<MachineUsage>} */
-export function createUsageReader({ exec = execFileAsync, now = () => performance.now() } = {}) {
+export function createUsageReader({
+  exec = execFileAsync,
+  now = () => performance.now(),
+  grokCredential = process.env.LK_GROK_USAGE_CREDENTIAL_ID,
+  cursorCredential = process.env.LK_CURSOR_USAGE_CREDENTIAL_ID
+} = {}) {
   return cachedTelemetry(async () => {
     try {
       const child = exec("omp", USAGE_ARGS, USAGE_OPTIONS)
       child.child?.stdin?.end()
       const { stdout } = await child
-      return normalizeUsage(JSON.parse(stdout))
+      return normalizeUsage(JSON.parse(stdout), { grokCredential, cursorCredential })
     } catch {
       // Neither CLI output nor the child-process error may cross the HTTP boundary.
       return { available: false }

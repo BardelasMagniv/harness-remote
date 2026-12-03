@@ -559,10 +559,14 @@ export function NativeSessionHome(props: Props) {
       agent: target.agent.label,
       title: known?.title || "",
       attention: [
-        ...item.questions.map(({ id, questions }) => ({
-          key: `question:${id}`, kind: "question" as const,
-          title: questions[0]?.question || questions[0]?.header || "Question from the agent",
-          detail: questions.slice(1).map((question) => question.question || question.header).filter(Boolean).join(" · ")
+        ...item.questions.map((request) => ({
+          key: `question:${request.id}`, kind: "question" as const,
+          title: request.questions[0]?.question || request.questions[0]?.header || "Question from the agent",
+          detail: request.questions.slice(1).map((question) => question.question || question.header).filter(Boolean).join(" · "),
+          ...(request.id.startsWith("collab-") ? { terminalQuestion: {
+            request, config: nativeSessionConfig(target.baseConfig, target.agent), directory: known?.directory,
+            refresh: () => refreshAttentionTarget(target, generationRef.current)
+          } } : {})
         })),
         ...item.permissions.map((permission) => ({
           key: `permission:${permission.id}`, kind: "permission" as const,

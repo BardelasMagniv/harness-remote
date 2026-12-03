@@ -179,9 +179,11 @@ export function WorkThreadAttention({ config, directory, questions, permissions,
     setSubmitting(request.id)
     setError(null)
     try {
-      if (result === null) await api.rejectQuestion(config, request.id, directory)
-      else await api.replyQuestion(config, request.id, result, directory)
+      const accepted = result === null
+        ? await api.rejectQuestion(config, request.id, directory)
+        : await api.replyQuestion(config, request.id, result, directory)
       await settleResolvedAttention(onResolved, config.backend)
+      if (accepted === false) throw new Error("This request was already answered or closed.")
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
     } finally {

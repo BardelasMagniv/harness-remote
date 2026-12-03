@@ -93,6 +93,8 @@ export function LkChatList(props: Props) {
   const searchRef = useRef<HTMLInputElement>(null)
   const groups = useMemo(() => groupChats(rows).map((chat) => withPromptTitle(chat, promptTitles)), [rows, promptTitles])
   const filterIsSearch = query !== null
+  const inTerminal = (chat: LkChatGroup) => chat.accounts.some(({ target }) =>
+    target?.writeAccess === "collab" || target?.writeAccess === "terminal")
   const needle = (query || "").trim().toLowerCase()
   const visible = groups.filter((chat) =>
     (!chat.neverUsed || Boolean(needle) || props.pins.includes(chat.key)) &&
@@ -191,7 +193,8 @@ export function LkChatList(props: Props) {
     <div className="lk-list-scroll" ref={listRef}>
       {error ? <p className="lk-inline-error" role="alert">{error}</p> : null}
       {section("Pinned", pinned)}
-      {section("Recent", recent)}
+      {section("Live in terminal", recent.filter(inTerminal))}
+      {section("Recent", recent.filter((chat) => !inTerminal(chat)))}
       {!visible.length ? <div className="lk-empty" role="status">
         {connecting || loadingOlder ? <><LoadingIcon size={20} /><strong>Loading sessions…</strong></>
           : !paired ? <><strong>Connect a machine to see your sessions.</strong><button className="lk-secondary" type="button" onClick={onSettings}>Open Settings</button></>

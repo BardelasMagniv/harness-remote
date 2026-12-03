@@ -1710,7 +1710,8 @@ function NativeSessionsWorkspace({
     const working = selectedState ? selectedState === "working" : account?.working
     const learnedTitle = selected ? lkPromptTitles.get(selected.key) ?? (group?.title === UNTITLED_CHAT ? undefined : group?.title) : undefined
     const target = selected ? { ...selected, title: chatTitle(selected.title, learnedTitle),
-      renameSupported: selected.renameSupported && !selectedReadOnly } : null
+      renameSupported: selected.renameSupported && !selectedReadOnly && selectedAccess !== "collab",
+      deleteSupported: selected.deleteSupported && selectedAccess !== "collab" } : null
     const topology = selectedMachine ? lkConnection(selectedMachine, selectedRuntime?.snapshot?.machine) : undefined
     const selectedProjectLabel = account?.project || selectedProject
     const selectedMachineLabel = account?.machine || topology?.machine
@@ -1792,7 +1793,7 @@ function NativeSessionsWorkspace({
         {lkMenu ? <LkSheet title="Chat actions" kind="menu" onClose={() => setLkMenu(false)}>
           <div className="lk-chat-actions">
             {target.renameSupported ? <button type="button" onClick={() => { setLkMenu(false); setLkRenameRequest((value) => value + 1) }}>Rename</button> : null}
-            <button type="button" disabled={selectedReadOnly} onClick={() => { setLkMenu(false); setLkModelRequest((value) => value + 1) }}>Model &amp; mode</button>
+            <button type="button" disabled={selectedReadOnly || selectedAccess === "collab"} onClick={() => { setLkMenu(false); setLkModelRequest((value) => value + 1) }}>Model &amp; mode</button>
             {group ? <button type="button" onClick={() => { toggleLkPin(group.key); setLkMenu(false) }}>{lkPins.includes(group.key) ? "Unpin" : "Pin"}</button> : null}
             {target.backend === "omp" ? <button type="button" aria-pressed={lkAutoRead} onClick={() => {
               const enabled = !lkAutoRead
