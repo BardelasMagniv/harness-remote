@@ -496,6 +496,33 @@ export function WorkThreadConversation({
   const currentAgent = agents.find((agent) => agent.id === currentAgentID)
   const currentSessionID = conversationTurnSessionID(conversation.currentTurn)
   const currentTarget = currentSessionID ? targets.find((target) => target.sessionID === currentSessionID) : undefined
+  const activityTarget = lk && controlsEnabled && currentAgent?.backend === "omp" ? currentTarget : undefined
+  const [takeoverReceipt, setTakeoverReceipt] = useState<{ sessionID: string; time: number }>()
+  useEffect(() => {
+    if (!activityTarget) return
+    const { config, sessionID, directory } = activityTarget
+    let active = true
+    let inFlight = false
+    let lastSent = 0
+    function touch() {
+      if (document.visibilityState !== "visible" || inFlight || Date.now() - lastSent < 1500) return
+      inFlight = true
+      lastSent = Date.now()
+      void api.ownerSessionActivity(config, sessionID, directory).then((reply) => {
+        if (active && Number.isFinite(reply?.answeredAt)) {
+          setTakeoverReceipt({ sessionID, time: reply.answeredAt as number })
+        }
+      }).catch(() => { /* Older bridges do not advertise takeover. */ }).finally(() => { inFlight = false })
+    }
+    touch()
+    const timer = window.setInterval(touch, 25_000)
+    document.addEventListener("visibilitychange", touch)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      document.removeEventListener("visibilitychange", touch)
+    }
+  }, [activityTarget])
   const scheduled = useScheduledPrompts(lk && currentAgent?.transport === "acp" ? currentTarget : undefined)
   const hasSchedules = scheduled.rows.length > 0
   useEffect(() => {
@@ -1645,6 +1672,12 @@ ${current}` : text) : current)
 
   return (
     <div className="tdw-work-thread-conversation">
+      {activityTarget && takeoverReceipt?.sessionID === activityTarget.sessionID ? (
+        <div className="tdw-conversation-event" role="status">
+          <span>CTO answered at {new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" })
+            .format(takeoverReceipt.time)} (takeover)</span>
+        </div>
+      ) : null}
       {!lk ? <div className="tdw-conversation-toolbar tdw-session-bar">
         <div className={`tdw-agent-control${routing ? " routed" : ""}`}>
           <label title={`${routing ? t("card.harness") : "Continue with"}: ${agentLabel(destinationAgents, targetAgentID)}`}>

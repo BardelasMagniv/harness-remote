@@ -661,6 +661,9 @@ export class AcpService {
   #sessions = new Map()
   #permissions = new Map()
   #questions = new Map()
+  #takeover
+  #takeoverRaw = new WeakMap()
+  #takeoverReceipts = new Map()
   #askCalls = new Map()
   #mcpServers
   // Bounds come from TranscriptCache: the 24MB weight budget governs, and the entry cap only stops
@@ -965,6 +968,7 @@ export class AcpService {
   }
 
   #forgetOpenSessions(sessionIDs) {
+    for (const sessionID of sessionIDs) this.#takeover?.ended(sessionID)
     for (const sessionID of sessionIDs) {
       this.#loaded.delete(sessionID)
       this.#acpOpenSessions.delete(sessionID)
@@ -981,6 +985,7 @@ export class AcpService {
     for (const [requestID, permission] of this.#permissions) {
       if (permission.sessionID !== sessionID) continue
       this.#permissions.delete(requestID)
+      this.#takeover?.resolved(requestID)
       cleared += 1
       this.#emit("permission.replied", sessionID)
     }
@@ -1021,7 +1026,7 @@ export class AcpService {
     ]
     const directory = this.#sessions.get(sessionID)?.cwd
     const id = `acp-${randomUUID()}`
-    this.#permissions.set(id, {
+    const permission = {
       id,
       sessionID,
       directory,
@@ -1031,7 +1036,10 @@ export class AcpService {
       metadata,
       always: [],
       ...(typeof toolCall?.toolCallId === "string" ? { tool: { messageID: "", callID: toolCall.toolCallId } } : {})
-    })
+    }
+    this.#permissions.set(id, permission)
+    if (this.#takeover) this.#takeoverRaw.set(permission, request.params)
+    this.#observeTakeover(permission, "permission")
     this.#emit("permission.asked", sessionID)
   }
 
@@ -1057,12 +1065,15 @@ export class AcpService {
     const id = `acp-${randomUUID()}`
     const question = { id, sessionID, directory: session.cwd, rpcID, callID: ask?.callID, ...form, announceTimer: undefined }
     this.#questions.set(id, question)
+    if (this.#takeover) this.#takeoverRaw.set(question, { params, toolInput: ask?.rawInput })
+    if (ask) this.#observeTakeover(question, "question")
     if (ask) this.#emit("question.asked", sessionID)
     else {
       // Normally the raw tool call is the next message. Avoid showing a form that changes
       // layout while the user is entering answers. A standalone elicitation still becomes visible.
       question.announceTimer = setTimeout(() => {
         question.announceTimer = undefined
+        this.#observeTakeover(question, "question")
         this.#emit("question.asked", sessionID)
       }, 250)
     }
@@ -1074,17 +1085,20 @@ export class AcpService {
       .map(({ id, sessionID, questions, form }) => ({ id, sessionID, questions, form }))
   }
 
-  replyQuestion(id, answers, directory) {
+  replyQuestion(id, answers, directory, takeover = false) {
     const question = this.#questions.get(id)
     if (!question || question.announceTimer || (directory && question.directory && !sameDirectory(question.directory, directory))) return false
+    if (!takeover) this.ownerActivity(question.sessionID)
     const result = answers === null ? { action: "decline" } : answerAcpQuestion(question.fields, answers)
     this.#acp.replyQuestion(question.rpcID, result)
     this.#questions.delete(id)
+    this.#takeover?.resolved(id)
     this.#emit(answers === null ? "question.rejected" : "question.replied", question.sessionID)
     return true
   }
 
-  #recordAskToolCall(sessionID, callID, html) {
+  #recordAskToolCall(sessionID, callID, rawInput) {
+    const html = rawInput?.html
     for (const question of this.#questions.values()) {
       if (question.sessionID !== sessionID || question.callID) continue
       question.callID = callID
@@ -1094,10 +1108,13 @@ export class AcpService {
       if (typeof html === "string") {
         question.form = { ...question.form, html }
       }
+      const raw = this.#takeoverRaw.get(question)
+      if (raw) raw.toolInput = rawInput
+      this.#observeTakeover(question, "question")
       if (unpublished || typeof html === "string") this.#emit("question.asked", sessionID)
       return
     }
-    const ask = { callID, html }
+    const ask = { callID, html, rawInput }
     const pending = this.#askCalls.get(sessionID)
     if (!pending) this.#askCalls.set(sessionID, [ask])
     else pending.push(ask)
@@ -1117,6 +1134,7 @@ export class AcpService {
       if (question.sessionID !== sessionID || (callID && question.callID !== callID)) continue
       clearTimeout(question.announceTimer)
       this.#questions.delete(id)
+      this.#takeover?.resolved(id)
       if (cancel) {
         try { this.#acp.replyQuestion(question.rpcID, { action: "cancel" }) } catch {}
       }
@@ -1124,14 +1142,95 @@ export class AcpService {
     }
   }
 
-  async replyPermission(requestID, reply, directory) {
+  async replyPermission(requestID, reply, directory, takeoverClaim) {
     const permission = this.#permissions.get(requestID)
     if (!permission || (directory && permission.directory && !sameDirectory(permission.directory, directory))) return false
+    if (!takeoverClaim) this.ownerActivity(permission.sessionID)
     if (!permission.metadata.availableReplies.includes(reply)) throw new Error(`Permission reply ${reply} is not offered by the harness`)
-    await this.#acp.replyPermission(permission.sessionID, permission.rpcID, reply)
+    if (await this.#acp.replyPermission(permission.sessionID, permission.rpcID, reply, takeoverClaim) === false) return false
     this.#permissions.delete(requestID)
+    this.#takeover?.resolved(requestID)
     this.#emit("permission.replied", permission.sessionID)
     return true
+  }
+
+  enableOwnerTakeover(policy) {
+    this.#takeover = policy
+  }
+
+  ownerActivity(sessionID) {
+    this.#takeover?.activity(sessionID)
+  }
+
+  #observeTakeover(item, kind) {
+    if (!this.#takeover || !item || item.announceTimer) return
+    const raw = this.#takeoverRaw.get(item)
+    // Do not delegate opaque MCP elicitations: they can be authorization UI, not user questions.
+    if (!raw || (kind === "question" && (!item.callID || !raw.toolInput))) return
+    return this.#takeover.observe({ sessionID: item.sessionID, id: item.id, kind, raw: [item.directory, raw] })
+  }
+
+  #locateTakeover(ref) {
+    const item = this.#questions.get(ref.request_id)
+    if (item) return this.#observeTakeover(item, "question")
+    return this.#observeTakeover(this.#permissions.get(ref.request_id), "permission")
+  }
+
+  takeoverInventory() {
+    return [
+      ...[...this.#questions.values()].map((item) => this.#observeTakeover(item, "question")),
+      ...[...this.#permissions.values()].map((item) => this.#observeTakeover(item, "permission"))
+    ].filter(Boolean)
+  }
+
+  takeoverWarn(ref) {
+    return Boolean(this.#locateTakeover(ref) && this.#takeover.warn(ref))
+  }
+
+  takeoverRead(ref) {
+    if (!this.#locateTakeover(ref) || !this.#takeover.ready(ref)) return null
+    const bounded = (value, max) => typeof value === "string" && value.length <= max ? value : null
+    // In-memory live messages only. Never load journals or export tool input/output or reasoning.
+    const tail = (this.#messages.get(ref.session) ?? []).slice(-8).map(({ info, parts }) => {
+      const text = parts.find((part) => part.type === "text")?.text
+      return { role: info.role, text: bounded(text, 2000) }
+    })
+    const pending = this.takeoverInventory().filter((item) => item.session === ref.session && this.#takeover.ready(item))
+      .slice(0, 4).map((item) => {
+        const permission = this.#permissions.get(item.request_id)
+        if (permission) {
+          const { toolName, toolKind, path } = permission.metadata
+          return { ...item, permission: { toolName: bounded(toolName, 128), toolKind: bounded(toolKind, 128),
+            path: bounded(path, 512), cwd: bounded(permission.directory, 512) } }
+        }
+        const questions = this.#questions.get(item.request_id)?.questions?.slice(0, 12)
+          .map(({ question, options, multiple, custom }) => ({ question: bounded(question, 512), multiple, custom,
+            options: options?.slice(0, 12).map(({ label }) => ({ label: bounded(label, 120) })) ?? [] })) ?? []
+        return { ...item, questions }
+      })
+    return { tail, pending }
+  }
+
+  takeoverReceipt(sessionID) {
+    return this.#takeoverReceipts.get(sessionID) ?? null
+  }
+
+  async takeoverAnswer(ref, answer) {
+    const current = this.#locateTakeover(ref)
+    if (!current || !this.#takeover.authorize(ref, answer)) return false
+    const claim = () => this.#locateTakeover(ref) && this.#takeover.authorize(ref, answer) && this.#takeover.reserve(ref.session)
+    // The provider may hand off to the underlying ACP client asynchronously. Repeat the check
+    // inside that handoff, immediately before ACP synchronously claims its native rpc ID.
+    const applied = current.kind === "question"
+      ? claim() && this.replyQuestion(ref.request_id, answer.answers, undefined, true)
+      : await this.replyPermission(ref.request_id, "reject", undefined, claim)
+    if (!applied) return false
+    const time = Date.now()
+    this.#takeoverReceipts.delete(ref.session)
+    this.#takeoverReceipts.set(ref.session, time)
+    if (this.#takeoverReceipts.size > 500) this.#takeoverReceipts.delete(this.#takeoverReceipts.keys().next().value)
+    this.#emit("session.updated", ref.session)
+    return { answered_at: Math.floor(time / 1000) }
   }
 
   /** Stop the idle/LRU sweep. The adapter close path owns the native Sessions themselves. */
@@ -1350,7 +1449,7 @@ export class AcpService {
     })
   }
 
-  async createSession({ directory, title, model }) {
+  async createSession({ directory, title, model, takeoverOwnerActivity = false }) {
     await this.#restoreTitleIndex()
     await this.#acp.start()
     const result = await this.#acp.request("session/new", { cwd: directory, mcpServers: await this.#mcpServers(directory) })
@@ -1371,6 +1470,7 @@ export class AcpService {
     this.#todos.set(session.sessionId, [])
     this.#loaded.add(session.sessionId)
     this.#ownedSessions.add(session.sessionId)
+    if (takeoverOwnerActivity) this.#takeover?.started(session.sessionId)
     if (title) {
       this.#titles.set(session.sessionId, title)
       await this.#applyNativeSessionName(session.sessionId, title)
@@ -3588,7 +3688,7 @@ export class AcpService {
     const { sessionId, update } = params
     if (typeof update.toolCallId === "string" && update.toolCallId) {
       if (update.sessionUpdate === "tool_call" && update.name === "ask" && !this.#replaying.has(sessionId)) {
-        this.#recordAskToolCall(sessionId, update.toolCallId, update.rawInput?.html)
+        this.#recordAskToolCall(sessionId, update.toolCallId, update.rawInput)
       } else if (update.sessionUpdate === "tool_call_update" && ["completed", "failed", "cancelled"].includes(update.status)) {
         this.#clearQuestions(sessionId, true, update.toolCallId)
       }

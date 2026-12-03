@@ -3,7 +3,7 @@ name: Build LK Chats for Windows
 "on":
   workflow_dispatch: {}
   push:
-    branches: [lk-chat-shell, lk-packaging]
+    branches: [lk-chat-shell, lk-packaging, "lk-chats-release-*"]
 
 permissions:
   contents: read

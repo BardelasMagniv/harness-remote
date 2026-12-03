@@ -460,10 +460,16 @@ export const api = {
   createSession(config: ServerConfig, title?: string, model?: ModelSelection, directory?: string) {
     return request<Session>(config, withDirectory("/session", directory), {
       method: "POST",
-      body: { title, model: toCreateSessionModel(model) },
+      body: { title, model: toCreateSessionModel(model),
+        ...(import.meta.env.VITE_LK_SHELL === "1" ? { takeoverOwnerActivity: true } : {}) },
       // A fresh DeepSeek npx adapter can install and unpack its runtime during session creation.
       ...longStartReadOptions(config)
     })
+  },
+
+  ownerSessionActivity(config: ServerConfig, sessionID: string, directory: string | undefined) {
+    return request<{ answeredAt: number | null }>(config, withDirectory(
+      `/session/${encodeURIComponent(sessionID)}/takeover-activity`, directory), { method: "POST" })
   },
 
   async listNativeSessionLinks(config: ServerConfig, identity: NativeSessionIdentityPayload) {

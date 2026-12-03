@@ -12,6 +12,7 @@ import { allowedOrigin, applyCorsHeaders, matchesCredentials, guardRequestHandle
 import { createOmpSessionOwnershipProbe } from "./omp-session-ownership.js"
 import { ompLiveMessage } from "./omp-session-history.js"
 import { createOmpTerminalCollab } from "./omp-terminal-collab.js"
+import { createOwnerTakeoverBinding } from "./owner-takeover.js"
 
 const ATTACHMENT_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"])
 const MAX_ATTACHMENTS = 8
@@ -280,6 +281,8 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
     assistantMessageIDsSeparateReplies: profile.assistantMessageIDsSeparateReplies === true,
     midTurnPrompt: profile.capabilities?.midTurnPrompt
   })
+  const takeover = backend === "omp" ? createOwnerTakeoverBinding(service) : undefined
+  if (takeover) service.enableOwnerTakeover(takeover.policy)
   const hiddenSessionIDs = serviceOptions?.hiddenSessionIDs
   const terminalHost = async (id, directory) => {
     if (!terminal || hiddenSessionIDs?.has(id)) return undefined
@@ -603,14 +606,23 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
       if (request.method === "POST" && url.pathname === "/session") {
         const body = await readBody(request)
         const selected = await allowedDirectory(directory ?? config.roots[0] ?? process.cwd(), config)
-        const created = await service.createSession({ directory: selected, title: body.title, model: modelWireName(body.model) })
+        const created = await service.createSession({ directory: selected, title: body.title, model: modelWireName(body.model),
+          takeoverOwnerActivity: body.takeoverOwnerActivity === true })
         writeJSON(response, 200, created)
         return
       }
 
-      const sessionMatch = /^\/session\/([^/]+)(?:\/(message|prompt_async|abort|todo|diff|action|command|queue|mode|ownership)(?:\/([^/]+))?)?$/.exec(url.pathname)
+      const sessionMatch = /^\/session\/([^/]+)(?:\/(message|prompt_async|abort|todo|diff|action|command|queue|mode|ownership|takeover-activity)(?:\/([^/]+))?)?$/.exec(url.pathname)
       if (sessionMatch) {
         const [, sessionID, operation, actionID] = sessionMatch
+        if (operation === "takeover-activity" && request.method === "POST" && !actionID) {
+          service.ownerActivity(sessionID)
+          writeJSON(response, 200, { answeredAt: service.takeoverReceipt(sessionID) })
+          return
+        }
+        if (request.method === "POST" || request.method === "PATCH" || request.method === "DELETE") {
+          service.ownerActivity(sessionID)
+        }
         if (request.method === "GET" && operation === "ownership" && !actionID && backend === "omp") {
           const host = await terminalHost(sessionID, directory)
           if (host) {
@@ -757,6 +769,7 @@ export function createBridgeServer({ config, acp, serviceOptions, machineRegistr
     }
   }))
   server.on("close", unsubscribeActivity)
+  if (takeover) server.on("close", takeover.close)
   server.on("close", () => terminal?.dispose())
   server.on("close", () => service.dispose())
   // The machine task launcher must use this exact service so task-created ACP sessions retain

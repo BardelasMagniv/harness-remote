@@ -60,11 +60,12 @@ export class AcpPromptEchoFilter extends EventEmitter {
   listSessions(...args) { return this.#acp.listSessions(...args) }
   notify(...args) { return this.#acp.notify(...args) }
   replyQuestion(id, result) { return this.#acp.replyQuestion(id, result) }
-  replyPermission(sessionID, requestID, reply) {
+  replyPermission(sessionID, requestID, reply, claim) {
+    const send = (client) => claim && !claim() ? false : client.replyPermission(requestID, reply)
     if (typeof this.#acp.withSession === "function") {
-      return this.#acp.withSession(sessionID, undefined, (client) => client.replyPermission(requestID, reply))
+      return this.#acp.withSession(sessionID, undefined, send)
     }
-    return this.#acp.replyPermission(requestID, reply)
+    return send(this.#acp)
   }
   cancelPermissions(sessionID) {
     if (typeof this.#acp.withSession === "function") {

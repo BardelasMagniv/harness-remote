@@ -30,6 +30,10 @@ The guide screenshots hide private session and machine details.
 
 **Needs you** counts pending native questions and permissions from all paired connections, including Server's CTO and ops lanes. Choose **Answer** to open the question card. Enter or select the answer and tap **Send answer**. For an OMP form you can leave fields blank or choose **Skip**. For a permission, choose **Allow once** or **Deny** in the tab or in the conversation. The response goes to the daemon that issued the request. The composer and its draft return after the request is resolved.
 
+When the operator enables founder takeover, it applies only to new, enrolled founder OMP chats created in LK Chats 3.12.4 or later on **Server**. Existing chats, fleet, ops, PC and terminal sessions are not eligible. After more than two hours on the same supported request, a phone warning gives you another 15 minutes. Choose **Needs you → Answer** or open the session notification to enter the chat. Opening the chat while connected, or sending your reply, cancels takeover of that request. A confirmed CTO reply appears as **CTO answered at hh:mm (takeover)** in the conversation. The CTO can answer OMP questions and deny native permissions; approval stays with you. Finished turns never count.
+
+![A Server conversation showing the CTO answered (takeover) receipt](lk-screenshots/takeover-receipt.png)
+
 For a **PC terminal request**, reply directly in **Needs you** or choose **Open session**. OMP Collab presents a form one field at a time. For a list with checkboxes, send one choice to toggle it; select **Next** and send to continue. An escalated approval shows OMP's actual recap and choices. The first response in LK Chats or the PC terminal wins; the other card then closes. If OMP doesn't share a follow-up dialog, finish it in the PC terminal.
 
 ![Needs you on a phone, showing an inline PC terminal question](lk-screenshots/terminal-request.png)

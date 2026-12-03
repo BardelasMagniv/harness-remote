@@ -30,8 +30,8 @@ The script prints the signed APK path:
 ~/opt/android-sdk/build-tools/36.0.0/aapt2 dump badging <apk>
 ```
 
-Look for package `ai.harness.remote.lk`, label `LK Chats`, and release version `3.12.3`.
-This release adds Grok and Cursor subscription limits and answers shared PC terminal requests inside LK Chats. The first successful build creates
+Look for package `ai.harness.remote.lk`, label `LK Chats`, and release version `3.12.4`.
+This release adds [founder takeover receipts](LK_CHATS_GUIDE.md#needs-you) on eligible server chats. The first successful build creates
 `~/.config/lk-chats/lk-chats.jks` and the mode-600 password file
 `~/.config/lk-chats/keystore.env`. Keep a secure backup of **both** files outside Git. Android only
 accepts an update signed by the original key.
@@ -46,7 +46,7 @@ OMP's read-only usage command. Configure `LK_GROK_USAGE_CREDENTIAL_ID` and
 `LK_CURSOR_USAGE_CREDENTIAL_ID` on that bridge if OMP has more than one account for either provider.
 Use the matching local IDs shown by `omp usage accounts`; if the configured account is missing,
 its limits are **Unavailable**, not taken from a different account. Credentials and Collab links
-stay on the machine. Install 3.12.3 on the Windows PC and Android phone to answer the PC terminal.
+stay on the machine. Install 3.12.4 on each founder device used to open enrolled chats.
 
 The Android build copies the native notification sources from `web/native-android` using
 `web/scripts/sync-native-live-events.mjs`; add new native notification sources to that list.
@@ -62,7 +62,7 @@ link, choose **LK Chats**. You can also scan from within the app when pairing.
 
 ## Windows
 
-Push the source branch `lk-chat-shell` to the fork. In [GitHub Actions][actions], open
+Push the `lk-chats-release-*` release branch to the fork. In [GitHub Actions][actions], open
 **Build LK Chats for Windows**, select the successful run for that branch, and download its
 `lk-chats-windows-<full-gitsha>` artifact. Extract the ZIP and open
 `LK-Chats-<version>-win-x64-unsigned.exe`. If Windows shows SmartScreen, confirm this is the
