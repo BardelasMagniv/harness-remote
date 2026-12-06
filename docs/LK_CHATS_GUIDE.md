@@ -29,6 +29,24 @@ The guide screenshots hide private session and machine details.
 
 ![New session on a phone with Server · Timed and OMP selected](lk-screenshots/timed-session-picker.png)
 
+### `omp server` — work in the full server terminal
+
+1. Open **Windows Terminal** on your PC.
+2. Enter `omp server` to open **Timed** on ax42 without admin access by default. Use `omp server --main` for **Main** with owner admin access.
+3. The default project is `BIZnite`. For a different project, add its existing server folder name, for example `omp server agent-standup`.
+4. Work in the normal OMP interface. Press **Ctrl+B**, then **D** to detach, and run the same command to reattach after detaching or losing the connection. `/exit` ends the session. Connection or missing-project errors do not start a local session.
+
+Terminal sessions are **not eligible for CTO takeover**. Decide their requests in the terminal. To start a separate session that can be eligible when takeover is enabled, open **Sessions → + New**, choose **Project**, choose **Server · Timed** or **Server · Main** under **Machine**, select **OMP** under **Provider**, then choose **Open composer** and **Send**.
+
+#### עברית — עבודה בטרמינל המלא של השרת עם `omp server`
+
+1. פתחו את **Windows Terminal** במחשב.
+2. הקלידו `omp server` ולחצו Enter כדי לפתוח את **Timed** ב־ax42, ללא הרשאות ניהול כברירת מחדל. לפתיחת **Main** עם הרשאות הניהול של הבעלים, הקלידו `omp server --main`.
+3. ברירת המחדל היא הפרויקט `BIZnite`. לפרויקט אחר הוסיפו את שם התיקייה הקיימת שלו בשרת, למשל `omp server agent-standup`.
+4. העבודה מתבצעת בממשק OMP הרגיל. כדי להתנתק בלי לסיים לחצו **Ctrl+B** ואז **D**. אחרי ניתוק הריצו שוב את אותה פקודה כדי לחזור לסשן. הפקודה `/exit` מסיימת את הסשן. אם החיבור נכשל או שהתיקייה לא נמצאה, לא ייפתח סשן מקומי במחשב.
+
+סשנים שנפתחו בטרמינל **אינם זכאים להשתלטות של ה־CTO**. ענו על הבקשות שלהם בטרמינל. כדי לפתוח סשן נפרד שיכול להיות זכאי להשתלטות כשהיא מופעלת, פתחו ב־LK Chats את **Sessions → + New**, בחרו **Project**, ב־**Machine** בחרו **Server · Timed** או **Server · Main**, ב־**Provider** בחרו **OMP**, ואז לחצו **Open composer** ו־**Send**.
+
 ## Use the conversation
 
 - With LK Chats running on the paired PC, run `/collab` in the OMP terminal to share control. Open the session in LK Chats to read live replies, send messages, stop a turn, and answer a shared request. Set `collab.autoStart` to `control` in OMP only if you want all new terminal sessions to share control automatically.
