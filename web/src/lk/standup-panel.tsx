@@ -95,7 +95,7 @@ export function LkStandup({ home, openNeedsYou }: { home: LkHomeData; openNeedsY
   }, [waitingForDiscovery, connection, stateKey, period, refresh])
 
   const byKey = new Map(home.chats.map((chat) => [chat.key, chat] as const))
-  const requests = new Map(home.requests.filter((request) => request.chatKey && !request.disabled).map((request) => [request.chatKey, request] as const))
+  const requests = new Map(home.requests.filter((request) => request.chatKey && !request.disabled && !request.outcome).map((request) => [request.chatKey, request] as const))
   const seats: StandupSeat[] = snapshot?.seats.map(({ chat, update, model }) => {
     const current = byKey.get(chat.key)
     const target = current?.target

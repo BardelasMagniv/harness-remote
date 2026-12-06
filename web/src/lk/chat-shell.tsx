@@ -4,6 +4,7 @@ import { useDialogDismiss } from "../useDialogDismiss"
 import type { LkLiveOptions } from "./voice-live-screen"
 import { LkHomeDashboard, type LkHomeData } from "./home-dashboard"
 import { LkNeedsYou } from "./needs-you"
+import { needsYouCopy, needsYouLocale } from "./needs-you-copy"
 import { LkStandup } from "./standup-panel"
 import { LK_BACK_REQUEST } from "./unified"
 
@@ -57,22 +58,25 @@ export function LkChatShell({ tab, onTabChange, chatOpen, list, chat, settings, 
     return () => window.removeEventListener(LK_BACK_REQUEST, back)
   }, [tab, onTabChange])
   const active = TABS.find((item) => item.tab === tab)
+  const locale = needsYouLocale()
+  const needsLabel = needsYouCopy(locale)("Needs you")
   return <div className="lk-shell" data-lk-tab={tab} data-chat-open={chatOpen || undefined} data-settings-open={Boolean(settings) || undefined}>
     <div className="lk-chats" hidden={tab !== "sessions" || Boolean(settings)}>
       <aside className="lk-list" aria-label="Sessions list">{list}</aside>
       <main className="lk-chat" aria-label="Session">{chatOpen ? chat : <div className="lk-empty lk-desktop-empty"><ChatIcon size={25} /><strong>Open a session</strong><span>Choose a session or start a new one.</span></div>}</main>
     </div>
     {settings}
-    {!settings && tab !== "sessions" ? <main className="lk-home" aria-label={active?.label}>
-      <header className="lk-section-header lk-home-header"><h1>{active?.label}</h1><LkSettingsButton onClick={onOpenSettings} /></header>
-      {tab === "needs" ? <LkNeedsYou requests={home.requests} loading={home.loading} openError={home.attentionError} />
+    {!settings && tab !== "sessions" ? <main className="lk-home" aria-label={tab === "needs" ? needsLabel : active?.label}
+      lang={tab === "needs" ? locale : undefined} dir={tab === "needs" && locale === "he" ? "rtl" : undefined}>
+      <header className="lk-section-header lk-home-header"><h1>{tab === "needs" ? needsLabel : active?.label}</h1><LkSettingsButton onClick={onOpenSettings} /></header>
+      {tab === "needs" ? <LkNeedsYou requests={home.requests} loading={home.loading} openError={home.attentionError} locale={locale} />
         : tab === "dashboard" ? <LkHomeDashboard home={home} /> : <LkStandup home={home} openNeedsYou={() => onTabChange("needs")} />}
     </main> : null}
     <nav className="lk-tabs" aria-label="Main navigation">
       {TABS.map(({ tab: item, label, Icon }) => {
-        const count = item === "needs" ? home.requests.length : 0
+        const count = item === "needs" ? home.requests.filter((request) => !request.outcome).length : 0
         return <button key={item} type="button" aria-current={tab === item ? "page" : undefined} onClick={() => onTabChange(item)}>
-          <Icon size={20} /><span>{label}</span>{count ? <b aria-label={`${count} pending`}>{count}</b> : null}
+          <Icon size={20} /><span lang={item === "needs" ? locale : undefined}>{item === "needs" ? needsLabel : label}</span>{count ? <b aria-label={`${count} pending`}>{count}</b> : null}
         </button>
       })}
     </nav>

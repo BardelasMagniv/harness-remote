@@ -41,9 +41,24 @@ The guide screenshots hide private session and machine details.
 
 ## Needs you
 
-**Needs you** counts pending native questions and permissions from all paired connections, including Server's CTO and ops lanes. Choose **Answer** to open the question card. Enter or select the answer and tap **Send answer**. For an OMP form you can leave fields blank or choose **Skip**. For a permission, choose **Allow once** or **Deny** in the tab or in the conversation. The response goes to the daemon that issued the request. The composer and its draft return after the request is resolved.
+1. Open **Needs you** (Hebrew device: **נדרשת תגובתך**). The badge counts pending requests across paired computers, including the CTO and Ops lanes.
+2. Read the recap and the fields directly on the card. Native text is labeled **UNTRUSTED** (**תוכן לא מהימן**) and is not a link or a command to run. A permission card shows the exact **Tool**, **Command**, and **Working directory** if the harness supplied them. A session's folder is not proof of where the command will run.
+3. Enter text or select the answers and choose **Send answer** (**שליחת תשובה**). OMP forms can leave fields blank; use **Skip** (**דילוג**) when offered. On a permission, choose one of the decisions shown such as **Allow once** (**אישור חד־פעמי**) or **Deny** (**דחייה**). **Open session** (**פתיחת שיחה**) is optional.
+4. Check **Recently resolved**. The first confirmed answer wins; old cards cannot be submitted again. If the issuing connection confirms who won, LK Chats says **Answered here**, **Answered on another device**, or **Answered by CTO**, with the local time when confirmed. Otherwise a closed request says **Request is no longer pending**, without guessing who answered. A terminal reply can be sent before the host confirms what happened.
 
-When automatic takeover is enabled, new enrolled OMP chats on **Server → Main**, **Account 2**, and **Timed** can use it. After more than two hours on the same supported request, the server queues an **Owner alerts** warning and waits another 15 minutes. Tap the warning, then **Needs you → Answer**. Opening the chat while connected, or sending your reply, cancels automatic takeover of that request. An offline device can show the warning later. The CTO can answer an OMP question or deny a native permission; only you can approve a permission. Finished turns, PC, Fleet, Ops and terminal sessions are not eligible for automatic takeover.
+![Needs you on a 390px phone: a three-field question](lk-screenshots/needs-you-en.png)
+![Needs you on a 390px phone in Hebrew](lk-screenshots/needs-you-he.png)
+![A permission on desktop with the exact command and working directory, and a confirmed inline approval receipt](lk-screenshots/needs-you-receipt-en.png)
+![The same desktop view in Hebrew](lk-screenshots/needs-you-receipt-he.png)
+
+### נדרשת תגובתך
+
+1. פתחו את **נדרשת תגובתך**. המונה מציג את הבקשות הממתינות מכל המחשבים המחוברים.
+2. קראו את התקציר והשדות בכרטיס. הטקסט מסומן **תוכן לא מהימן** ואינו קישור. בבקשת הרשאה, בדקו את **כלי**, **פקודה** ו־**תיקיית עבודה** אם הסוכן סיפק אותם.
+3. בחרו תשובות או הקלידו טקסט ובחרו **שליחת תשובה**. אפשר להשאיר שדות ריקים בטופס OMP, או לבחור **דילוג** כשהוא מוצע. בבקשת הרשאה בחרו אחת מהפעולות שמופיעות בכרטיס. **פתיחת שיחה** אינה חובה.
+4. בדקו את **טופלו לאחרונה**. רק התשובה הראשונה מתקבלת. אם המקור אישר מי ענה, יוצג **נענה כאן**, **נענה במכשיר אחר** או **נענה על ידי ה־CTO**. אם המקור לא אישר מי ענה, יוצג **הבקשה כבר לא ממתינה**. במסוף משותף מוצג בכל פעם רק השדה הנוכחי.
+
+When automatic takeover is enabled, new enrolled OMP chats on **Server → Main**, **Account 2**, and **Timed** can use it. After more than two hours on the same supported request, the server queues an **Owner alerts** warning and waits another 15 minutes. Tap the warning and answer the matching card in **Needs you**, or choose **Open session**. Opening the chat while connected, or sending your reply, cancels automatic takeover of that request. An offline device can show the warning later. Which actions the CTO can take depends on the server's lane policy; the app doesn't grant extra permissions. Finished turns, PC, Fleet, Ops and terminal sessions are not eligible for automatic owner-session takeover.
 
 ![A Server conversation showing the CTO answered (takeover) receipt](lk-screenshots/takeover-receipt.png)
 
@@ -56,7 +71,7 @@ When automatic takeover is enabled, new enrolled OMP chats on **Server → Main*
 
 ![The CTO controlling reason and Take back button in a sample Timed conversation](lk-screenshots/manual-takeover.png)
 
-For a **PC terminal request**, reply directly in **Needs you** or choose **Open session**. OMP Collab presents a form one field at a time. For a list with checkboxes, send one choice to toggle it; select **Next** and send to continue. An escalated approval shows OMP's actual recap and choices. The first response in LK Chats or the PC terminal wins; the other card then closes. If OMP doesn't share a follow-up dialog, finish it in the PC terminal.
+For a **Terminal request**, reply directly in **Needs you** or choose **Open session**. OMP Collab presents a form one field at a time. For a list with checkboxes, send one choice to toggle it; select **Next** and send to continue. LK Chats shows the currently shared recap and choices. The terminal decides which response wins. If OMP doesn't share a follow-up dialog, finish it in the terminal.
 
 ![Needs you on a phone, showing an inline PC terminal question](lk-screenshots/terminal-request.png)
 
@@ -67,11 +82,11 @@ For Android alerts and background setup see [Android notifications](ANDROID_NOTI
 Use **App settings → Machines → Add connection** with
 `http://100.113.127.95:5905` and the approvals login. Choose **Test connection → Save machine**.
 **Approvals** appears under **Server**.
-When a request arrives, open **Needs you** (or tap the notification) and read the **Elevated
-permissions** card. Read the independent AI review and CTO decision when shown. **Details** opens
-a private browser page with the exact action; use the approvals login if prompted.
+When a request arrives, open **Needs you** (or tap the notification) and read the **Server approvals** card.
+Read the independent AI review, CTO decision, and **Exact request details** inline when shown.
+If the server has not supplied the exact details of a request that requires them, you can deny but cannot approve from that card.
 
-Return to LK Chats, select a displayed option, then tap **Send answer**. For temporary SSH,
+In the same card, select a displayed option, then tap **Send answer**. For temporary SSH,
 server admin, or access to the PC or phone, the approval choices are **15 min**, **1 h**, **4 h**,
 and **8 h**. **Deny** does not grant access. **AI review unavailable** means the request was not
 assessed. On an active grant, select **Stop now → Send answer** to withdraw access; this does not
@@ -90,7 +105,7 @@ to CTO or ops sessions.
 
 ## Notifications on this device
 
-Open **App settings → Notifications on this device** on your phone or PC. In LK Chats 3.12.7,
+Open **App settings → Notifications on this device** on your phone or PC. In LK Chats 3.12.8,
 **Notify for CTO sessions** starts off, including after an update. Fleet, ops and CTO-marked jobs
 stay visible in LK Chats and **Needs you**, but don't send session alerts, even after you take one
 over. Turn the switch on to receive those alerts on this device. This does not change the settings

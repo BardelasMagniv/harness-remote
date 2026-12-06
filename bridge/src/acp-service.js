@@ -1102,7 +1102,9 @@ export class AcpService {
     this.#acp.replyQuestion(question.rpcID, result)
     this.#questions.delete(id)
     this.#takeover?.resolved(id)
-    this.#emit(answers === null ? "question.rejected" : "question.replied", question.sessionID)
+    this.#emit(answers === null ? "question.rejected" : "question.replied", question.sessionID, {
+      resolution: { requestId: id, answeredBy: takeover ? "cto" : "owner", answeredAt: Date.now() }
+    })
     return true
   }
 
@@ -1159,7 +1161,9 @@ export class AcpService {
     if (await this.#acp.replyPermission(permission.sessionID, permission.rpcID, reply, takeoverClaim) === false) return false
     this.#permissions.delete(requestID)
     this.#takeover?.resolved(requestID)
-    this.#emit("permission.replied", permission.sessionID)
+    this.#emit("permission.replied", permission.sessionID, {
+      resolution: { requestId: requestID, answeredBy: takeoverClaim ? "cto" : "owner", answeredAt: Date.now() }
+    })
     return true
   }
 

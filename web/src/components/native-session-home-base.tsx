@@ -1106,8 +1106,10 @@ export function NativeSessionHome({
       if (present.has(pending.routeKey) || deletedKeys?.has(pending.routeKey)) continue
       const route = account(pending.machineId, pending.backend, pending.agent)
       if (!route) continue
+      const waiting = pending.attention?.some((request) => !request.outcome)
       rows.push({
-        ...pending, ...route, status: "needs", updatedAt: 0, attached: false, title: chatTitle(pending.title),
+        ...pending, ...route, status: waiting ? "needs" : "idle", neverUsed: !waiting,
+        updatedAt: 0, attached: false, title: chatTitle(pending.title),
       })
     }
     return rows

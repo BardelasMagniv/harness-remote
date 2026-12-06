@@ -1,5 +1,6 @@
 .acp-ask { min-inline-size: 0; }
 .acp-ask-layout { overflow-wrap: anywhere; }
+.tdw-attention-card .acp-ask-layout { border: 0; margin: 0; padding: 0; }
 .acp-ask-layout :is(p, ul, ol, pre, figure, blockquote, table) { margin: 0 0 0.75rem; }
 .acp-ask-layout :is(ul, ol) { padding-inline-start: 1.45rem; }
 .acp-ask-layout :is(img, svg) { display: block; max-inline-size: 100%; margin-block: 0.5rem; }

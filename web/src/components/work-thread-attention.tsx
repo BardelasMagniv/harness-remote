@@ -1,9 +1,12 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { api } from "../api"
+import { matchingAttentionResolution, type AttentionOutcome, type AttentionReply } from "../attention-decision"
+import { MachineHttpError } from "../machine-request-error"
 import { discoverMachine, recordApprovalDecision, type ApprovalDecisionIdentity } from "../machineClient"
 import { permissionExecutionContext } from "../native-session-attention-notifications"
 import { classifyNativeSessionAttention } from "../native-session-attention"
 import { isLkApprovalsConnection } from "../lk/machines"
+import type { NeedsYouCopy } from "../lk/needs-you-copy"
 import { Capacitor } from "@capacitor/core"
 import type { AcpQuestionAnswer, PermissionRequest, QuestionRequest, ServerConfig } from "../types"
 import { AcpQuestionForm } from "./acp-question-form"
@@ -14,6 +17,12 @@ type Props = {
   questions: QuestionRequest[]
   permissions: PermissionRequest[]
   approvalIdentity?: ApprovalDecisionIdentity
+  inline?: {
+    copy: NeedsYouCopy
+    approvalsConnection: boolean
+    disabled?: boolean
+    onOutcome: (outcome: AttentionOutcome) => void
+  }
   onResolved: () => Promise<void> | void
 }
 
@@ -69,6 +78,18 @@ function permissionKind(command: string | undefined, targetPath: string | undefi
   return "Request"
 }
 
+function InlineExecution({ metadata, copy, required }: { metadata?: Record<string, unknown>; copy: NeedsYouCopy; required?: boolean }) {
+  const { command, executionDirectory, targetPath, toolKind } = permissionExecutionContext(metadata)
+  const tool = typeof metadata?.toolName === "string" && metadata.toolName.trim() ? metadata.toolName : toolKind
+  if (!required && !tool && !command && !executionDirectory && !targetPath) return null
+  return <dl className="lk-request-execution">
+    <dt>{copy("Tool")}</dt><dd>{tool ? <code dir="ltr">{tool}</code> : copy("Not supplied by the harness")}</dd>
+    <dt>{copy("Command")}</dt><dd>{command ? <pre dir="ltr" tabIndex={0}>{command}</pre> : copy("Not supplied by the harness")}</dd>
+    <dt>{copy("Working directory")}</dt><dd>{executionDirectory ? <code dir="ltr">{executionDirectory}</code> : copy("Not supplied by the harness")}</dd>
+    {targetPath ? <><dt>{copy("Target file")}</dt><dd><code dir="ltr">{targetPath}</code></dd></> : null}
+  </dl>
+}
+
 /**
  * A native permission/question reply is acknowledged before OpenCode necessarily makes the resumed
  * turn's final transcript durable. Event delivery normally closes that gap, but OpenCode must not
@@ -88,10 +109,11 @@ export async function settleResolvedAttention(
   await onResolved()
 }
 
-export function WorkThreadAttention({ config, directory, questions, permissions, approvalIdentity, onResolved }: Props) {
+export function WorkThreadAttention({ config, directory, questions, permissions, approvalIdentity, inline, onResolved }: Props) {
   const [answers, setAnswers] = useState<AnswerMap>({})
   const [custom, setCustom] = useState<CustomMap>({})
   const [submitting, setSubmitting] = useState<string | null>(null)
+  const inFlight = useRef(false)
   const [error, setError] = useState<string | null>(null)
   const [machineIdentity, setMachineIdentity] = useState<{ name: string; id: string } | null>(null)
   const attention = classifyNativeSessionAttention({ questions, permissions })
@@ -106,7 +128,7 @@ export function WorkThreadAttention({ config, directory, questions, permissions,
   useEffect(() => {
     let active = true
     setMachineIdentity(null)
-    if (permissions.length) {
+    if (permissions.length && !inline) {
       void discoverMachine(config, { allowCachedOnTransportFailure: true })
         .then((snapshot) => {
           if (active && snapshot) setMachineIdentity({ name: snapshot.machine.name, id: snapshot.machine.id })
@@ -114,10 +136,14 @@ export function WorkThreadAttention({ config, directory, questions, permissions,
         .catch(() => undefined)
     }
     return () => { active = false }
-  }, [config.host, config.port, config.backend, config.agentId, permissions.length])
+  }, [config.host, config.port, config.backend, config.agentId, permissions.length, Boolean(inline)])
 
   if (questions.length === 0 && permissions.length === 0) return null
-  const elevationConnection = isLkApprovalsConnection(config)
+  const elevationConnection = inline?.approvalsConnection ?? isLkApprovalsConnection(config)
+  const copy = inline?.copy
+  const t: NeedsYouCopy = copy ?? ((text) => text)
+  const legacyDetailsRequired = (question: QuestionRequest["questions"][number]) =>
+    Boolean(inline && elevationConnection && question.detailsUrl && !question.details)
 
   async function persistSuccessfulPermissionDecision(request: PermissionRequest, reply: "once" | "always" | "reject") {
     let identity = approvalIdentity
@@ -147,26 +173,54 @@ export function WorkThreadAttention({ config, directory, questions, permissions,
     })
   }
 
-  async function respondPermission(request: PermissionRequest, reply: "once" | "always" | "reject") {
+  async function decide(request: PermissionRequest | QuestionRequest, send: () => Promise<AttentionReply>, onAccepted?: () => void) {
+    if (inFlight.current || inline?.disabled) return
+    inFlight.current = true
     setSubmitting(request.id)
     setError(null)
     try {
-      // The native harness is the authorization authority. Only after it confirms this reply do we
-      // emit observational control-plane metadata; metadata failure must never reverse a real allow
-      // or deny that already happened.
-      await api.replyPermission(config, request.id, reply, directory)
-      void persistSuccessfulPermissionDecision(request, reply).catch(() => undefined)
+      let reply
+      try {
+        reply = await send()
+      } catch (reason) {
+        if (!(reason instanceof MachineHttpError) || (reason.status !== 409 && reason.status !== 410)) throw reason
+        const resolution = matchingAttentionResolution(reason.body, request.id, request.digest)
+        inline?.onOutcome(resolution ? { state: "answered", resolution } : { state: "closed" })
+        setError(t("This request changed or closed before your reply."))
+        await settleResolvedAttention(onResolved, config.backend)
+        return
+      }
+      const resolution = matchingAttentionResolution(reply, request.id, request.digest)
+      const accepted = reply === true || (typeof reply === "object" && reply?.ok === true && resolution?.answeredBy !== "cto")
+      if (accepted) {
+        inline?.onOutcome(request.id.startsWith("collab-") ? { state: "sent" } : { state: "answered", local: true, resolution })
+        onAccepted?.()
+      } else {
+        inline?.onOutcome(resolution ? { state: "answered", resolution } : { state: "closed" })
+        setError(t("This request changed or closed before your reply."))
+      }
       await settleResolvedAttention(onResolved, config.backend)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
+      setError(inline ? t("Unable to confirm the reply. Check the connection and try again.") : reason instanceof Error ? reason.message : String(reason))
     } finally {
+      inFlight.current = false
       setSubmitting(null)
     }
+  }
+
+  function respondPermission(request: PermissionRequest, reply: "once" | "always" | "reject") {
+    return decide(request, () => api.replyPermission(config, request.id, reply, directory, request.digest),
+      () => void persistSuccessfulPermissionDecision(request, reply).catch(() => undefined))
   }
 
   async function respondQuestion(request: QuestionRequest, formAnswers?: AcpQuestionAnswer[] | null) {
     let result: string[][] | AcpQuestionAnswer[] | null
     if (formAnswers === undefined) {
+      if (request.questions.some((question, index) =>
+        legacyDetailsRequired(question) && (answers[answerKey(request.id, index)]?.[0] !== "Deny" || custom[answerKey(request.id, index)]))) {
+        setError(t("Exact details are unavailable. You can deny, but cannot approve from this card."))
+        return
+      }
       result = request.questions.map((_question, index) => {
         const key = answerKey(request.id, index)
         const selected = answers[key] ?? []
@@ -174,25 +228,15 @@ export function WorkThreadAttention({ config, directory, questions, permissions,
         return typed ? [...selected, typed] : selected
       })
       if (result.some((answer) => answer.length === 0)) {
-        setError("Answer each question before continuing.")
+        setError(t("Answer each question before continuing."))
         return
       }
     } else {
       result = formAnswers
     }
-    setSubmitting(request.id)
-    setError(null)
-    try {
-      const accepted = result === null
-        ? await api.rejectQuestion(config, request.id, directory)
-        : await api.replyQuestion(config, request.id, result, directory)
-      await settleResolvedAttention(onResolved, config.backend)
-      if (accepted === false) throw new Error("This request was already answered or closed.")
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
-    } finally {
-      setSubmitting(null)
-    }
+    await decide(request, () => result === null
+      ? api.rejectQuestion(config, request.id, directory, request.digest)
+      : api.replyQuestion(config, request.id, result, directory, request.digest))
   }
 
   function toggleOption(requestID: string, questionIndex: number, label: string, multiple: boolean) {
@@ -222,11 +266,14 @@ export function WorkThreadAttention({ config, directory, questions, permissions,
         </strong>
       </div>
 
-      {questions.map((request) => request.form ? (
-        <AcpQuestionForm key={request.id} form={request.form} busy={submitting === request.id}
+      {questions.map((request) => <div className="tdw-attention-request" key={request.id}>
+      {copy ? <InlineExecution metadata={request.metadata} copy={copy} /> : null}
+      {request.form ? (
+        <AcpQuestionForm form={request.form} busy={submitting === request.id}
+          disabled={inline?.disabled} copy={copy} allowSkip={!elevationConnection && request.metadata?.allowSkip !== false}
           onReply={(answers) => void respondQuestion(request, answers)} />
       ) : (
-        <div className="tdw-attention-card" key={request.id}>
+        <div className="tdw-attention-card">
           {request.questions.map((question, index) => {
             const key = answerKey(request.id, index)
             const selected = answers[key] ?? []
@@ -234,18 +281,22 @@ export function WorkThreadAttention({ config, directory, questions, permissions,
             const match = typeof detailsUrl === "string" && elevationConnection ? detailsUrl.match(ELEVATION_DETAILS) : null
             const elevationDetails = match && match[0] === detailsUrl && request.id === `acp-${match[1]}-${match[2]}`
             return (
-              <fieldset key={key}>
-                <legend>{question.header || "Question"}</legend>
-                <p style={elevationDetails ? { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } : undefined}>
+              <fieldset key={key} disabled={inline?.disabled || submitting === request.id}>
+                <legend dir="auto">{question.header || t("Question")}</legend>
+                <p className={inline ? "lk-untrusted-prose" : undefined} dir="auto" style={elevationDetails ? { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } : undefined}>
                   {question.question}
                 </p>
                 {elevationDetails ? (
                   <div>
-                    {question.decisionDeclined === true ? <strong style={{ color: "var(--bui-danger, #c2413b)" }}>CTO declined</strong> : null}
-                    {" "}
-                    <a href={detailsUrl} target={Capacitor.getPlatform() === "android" ? undefined : "_blank"} rel="noopener noreferrer">Details</a>
+                    {question.decisionDeclined === true ? <strong style={{ color: "var(--bui-danger, #c2413b)" }}>{t("CTO declined")}</strong> : null}
+                    {!inline ? <>{" "}<a href={detailsUrl} target={Capacitor.getPlatform() === "android" ? undefined : "_blank"} rel="noopener noreferrer">Details</a></> : null}
                   </div>
                 ) : null}
+                {inline && elevationConnection && question.details ? <>
+                  <strong>{t("Exact request details")}</strong>
+                  <pre className="lk-untrusted-prose" dir="auto">{question.details}</pre>
+                </> : null}
+                {legacyDetailsRequired(question) ? <p role="status">{t("Exact details are unavailable. You can deny, but cannot approve from this card.")}</p> : null}
                 {question.options?.length ? (
                   <div className="tdw-attention-options">
                     {question.options.map((option) => (
@@ -253,14 +304,15 @@ export function WorkThreadAttention({ config, directory, questions, permissions,
                         type="button"
                         className={selected.includes(option.label) ? "selected" : ""}
                         aria-pressed={selected.includes(option.label)}
+                        disabled={legacyDetailsRequired(question) && option.label !== "Deny"}
                         onClick={() => toggleOption(request.id, index, option.label, Boolean(question.multiple))}
                         key={option.label}
                       >
-                        <strong>
+                        <strong dir="auto">
                           <i className="bui-approval-check" aria-hidden="true">{selected.includes(option.label) ? "✓" : ""}</i>
                           {option.label}
                         </strong>
-                        {option.description ? <span>{option.description}</span> : null}
+                        {option.description ? <span dir="auto">{option.description}</span> : null}
                       </button>
                     ))}
                   </div>
@@ -269,8 +321,9 @@ export function WorkThreadAttention({ config, directory, questions, permissions,
                   <input
                     value={custom[key] || ""}
                     onChange={(event) => setCustom((current) => ({ ...current, [key]: event.target.value }))}
-                    placeholder="Type another answer..."
-                    aria-label={`Custom answer for ${question.header || question.question || "this question"}`}
+                    placeholder={t("Type another answer...")}
+                    aria-label={question.header || question.question || t("Question")}
+                    dir="auto"
                   />
                 ) : null}
               </fieldset>
@@ -278,15 +331,15 @@ export function WorkThreadAttention({ config, directory, questions, permissions,
           })}
           <div className="tdw-attention-actions">
             {/* The approvals bridge handles a generic ACP skip as an explicit Deny. */}
-            {!elevationConnection && request.id.startsWith("acp-") ?
-              <button type="button" className="tdw-button secondary" disabled={submitting === request.id}
-                onClick={() => void respondQuestion(request, null)}>Skip</button> : null}
-            <button type="button" className="tdw-button primary" disabled={submitting === request.id} onClick={() => void respondQuestion(request)}>
-              {submitting === request.id ? "Sending..." : "Send answer"}
+            {!elevationConnection && request.id.startsWith("acp-") && request.metadata?.allowSkip !== false ?
+              <button type="button" className="tdw-button secondary" disabled={inline?.disabled || submitting === request.id}
+                onClick={() => void respondQuestion(request, null)}>{t("Skip")}</button> : null}
+            <button type="button" className="tdw-button primary" disabled={inline?.disabled || submitting === request.id} onClick={() => void respondQuestion(request)}>
+              {t(submitting === request.id ? "Sending…" : "Send answer")}
             </button>
           </div>
         </div>
-      ))}
+      )}</div>)}
 
       {permissions.map((request) => {
         const execution = permissionExecutionContext(request.metadata)
@@ -302,6 +355,21 @@ export function WorkThreadAttention({ config, directory, questions, permissions,
         const machineName = machineIdentity?.name || "Machine name unavailable"
         const machineID = machineIdentity?.id || approvalIdentity?.machineID
         const kind = permissionKind(command, targetPath, execution.toolKind)
+        const disabled = inline?.disabled || submitting === request.id
+        const actions = <div className="tdw-attention-actions">
+          {(!offeredReplies || offeredReplies.includes("reject")) ? <button type="button" className="tdw-button secondary bui-approval-deny" disabled={disabled} onClick={() => void respondPermission(request, "reject")}>{t("Deny")}</button> : null}
+          {(!offeredReplies || offeredReplies.includes("once")) ? <button type="button" className="tdw-button secondary" disabled={disabled} onClick={() => void respondPermission(request, "once")}>{t("Allow once")}</button> : null}
+          {(offeredReplies ? offeredReplies.includes("always") : !inline) ? <button type="button" className="tdw-button primary" disabled={disabled} onClick={() => void respondPermission(request, "always")}>{t("Always allow")}</button> : null}
+        </div>
+        if (copy) return <div className="tdw-attention-card bui-approval-card" key={request.id}>
+          <InlineExecution metadata={request.metadata} copy={copy} required />
+          {!redundantTitle && title !== explanation ? <p className="lk-untrusted-prose" dir="auto">{title}</p> : null}
+          {explanation ? <p className="lk-untrusted-prose" dir="auto">{explanation}</p> : null}
+          {request.patterns?.length ? <div className="bui-approval-scopes" aria-label={t("Requested scope")}>
+            {request.patterns.map((pattern, index) => <code dir="ltr" key={index}>{pattern}</code>)}
+          </div> : null}
+          {actions}
+        </div>
         return (
         <div className="tdw-attention-card bui-approval-card" key={request.id}>
           <div className="bui-approval-top">
@@ -329,11 +397,7 @@ export function WorkThreadAttention({ config, directory, questions, permissions,
               ? <span title={execution.executionDirectory}>Runs in <code>{execution.executionDirectory}</code></span>
               : null}
           </div>
-          <div className="tdw-attention-actions">
-            <button type="button" className="tdw-button secondary bui-approval-deny" disabled={submitting === request.id} onClick={() => void respondPermission(request, "reject")}>Deny</button>
-            {(!offeredReplies || offeredReplies.includes("once")) ? <button type="button" className="tdw-button secondary" disabled={submitting === request.id} onClick={() => void respondPermission(request, "once")}>Allow once</button> : null}
-            {(!offeredReplies || offeredReplies.includes("always")) ? <button type="button" className="tdw-button primary" disabled={submitting === request.id} onClick={() => void respondPermission(request, "always")}>Always allow</button> : null}
-          </div>
+          {actions}
           <details className="bui-approval-details">
             <summary>More details</summary>
             <dl>

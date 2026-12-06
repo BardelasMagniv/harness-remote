@@ -300,6 +300,7 @@ export type QuestionInfo = {
   options: QuestionOption[]
   multiple?: boolean
   custom?: boolean
+  details?: string
   detailsUrl?: string
   decisionDeclined?: boolean
 }
@@ -323,6 +324,8 @@ export type QuestionRequest = {
   id: string
   sessionID: string
   sessionTitle?: string
+  digest?: string
+  metadata?: Record<string, unknown>
   questions: QuestionInfo[]
   form?: { message: string; html?: string; fields: AcpQuestionField[]; _meta?: unknown }
   tool?: {
@@ -334,6 +337,7 @@ export type QuestionRequest = {
 export type PermissionRequest = {
   id: string
   sessionID: string
+  digest?: string
   permission: string
   patterns: string[]
   metadata: Record<string, unknown>

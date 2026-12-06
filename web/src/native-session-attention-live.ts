@@ -1,5 +1,5 @@
 import { nativeSessionConfig } from "./native-session-discovery"
-import { subscribeTaskDeskLiveEvents } from "./taskdesk-live-events"
+import { subscribeTaskDeskLiveEvents, type TaskDeskLiveEvent } from "./taskdesk-live-events"
 import type { MachineAgentHost, ServerConfig } from "./types"
 
 export type NativeSessionAttentionLiveTarget = {
@@ -28,11 +28,13 @@ function isAttentionEvent(type: string): boolean {
 export function startNativeSessionAttentionLiveRefresh({
   targets,
   onRefresh,
+  onResolution,
   subscribe = subscribeTaskDeskLiveEvents,
   delayMs = 100
 }: {
   targets: NativeSessionAttentionLiveTarget[]
   onRefresh: (target: NativeSessionAttentionLiveTarget) => void
+  onResolution?: (target: NativeSessionAttentionLiveTarget, sessionID: string, kind: "question" | "permission", resolution: NonNullable<TaskDeskLiveEvent["attentionResolution"]>) => void
   subscribe?: Subscribe
   delayMs?: number
 }): { close(): void } {
@@ -53,6 +55,9 @@ export function startNativeSessionAttentionLiveRefresh({
     .map((target) => subscribe({
       config: nativeSessionConfig(target.baseConfig, target.agent),
       onEvent: (event) => {
+        if (!closed && event.sessionID && event.attentionResolution) {
+          onResolution?.(target, event.sessionID, event.type === "permission.replied" ? "permission" : "question", event.attentionResolution)
+        }
         if (isAttentionEvent(event.type)) schedule(target)
       },
       onStatus: (status) => {

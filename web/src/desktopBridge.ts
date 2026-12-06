@@ -354,7 +354,7 @@ export async function desktopRequestResult(config: ServerConfig, request: Deskto
 export async function desktopRequest(config: ServerConfig, request: DesktopRequest): Promise<DesktopResponse> {
   const result = await desktopRequestResult(config, request)
   if (!result.ok) {
-    if (result.error.code === "http") throw new MachineHttpError(result.error.message, result.error.status)
+    if (result.error.code === "http") throw new MachineHttpError(result.error.message, result.error.status, result.error.body)
     throw new Error(result.error.message)
   }
   return result.response

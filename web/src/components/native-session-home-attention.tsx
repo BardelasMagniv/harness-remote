@@ -3,6 +3,7 @@ import { selectedNativeSessionFromKey, syncVisibleNativeSession } from "../backg
 import { subscribeDesktopAttentionActivation } from "../desktopBridge"
 import { LK_OWNER_ALERT_TARGET } from "../../electron/ipc-contract"
 import { api } from "../api"
+import { attentionRequestKey } from "../attention-decision"
 import { loadNotificationPreferences, notificationKindEnabled, notificationPlatform, useNotificationPreferences } from "../notification-preferences"
 import { SessionOutcomeTracker, type SessionOutcome } from "../session-outcome-tracker"
 import { showSessionNotification, subscribeWebNotificationActivation, windowIsInFront } from "../user-notifications"
@@ -20,7 +21,11 @@ import {
 } from "../native-session-attention-notifications"
 import type { MachineAgentHost, PermissionRequest, ServerConfig } from "../types"
 import type { LkPendingRow } from "../lk/chat-list-view"
-import { HOME_REFRESH_MS } from "../lk/home-data"
+import { HOME_REFRESH_MS, type HomeAttention } from "../lk/home-data"
+import {
+  applyInboxResolution, ATTENTION_RECEIPT_MS, attentionSource, inboxReceipt,
+  pendingAttention, reconcileInboxReceipts, rememberInboxReceipt, type InboxReceipt
+} from "../lk/attention-receipts"
 import { ctoNotificationSource, muteCtoNotification, type CtoNotificationSource } from "../lk/cto-notifications"
 import { NativeSessionHome as NativeSessionHomeBase } from "./native-session-home-base"
 import "../native-session-attention-inbox.css"
@@ -37,6 +42,7 @@ type AttentionTarget = NativeSessionAttentionLiveTarget & {
 type AttentionScope = {
   target: AttentionTarget
   index: NativeSessionAttentionIndex
+  receipts: ReadonlyMap<string, InboxReceipt>
 }
 
 type InboxEntry = {
@@ -65,6 +71,14 @@ function supportsAttention(agent: MachineAgentHost): boolean {
 
 function targetKey(machineID: string, agentID: string): string {
   return `${machineID}\u0000${agentID}`
+}
+
+function sameAttentionTarget(left: AttentionTarget, right: AttentionTarget) {
+  const a = left.baseConfig
+  const b = right.baseConfig
+  return left.key === right.key && left.machineID === right.machineID && left.agent.processID === right.agent.processID
+    && a.host === b.host && a.port === b.port && a.username === b.username && a.password === b.password
+    && a.backend === b.backend && a.agentId === b.agentId
 }
 
 function sessionKey(target: AttentionTarget, sessionID: string): string {
@@ -227,6 +241,7 @@ export function NativeSessionHome(props: Props) {
 
   const targetsRef = useRef<Map<string, AttentionTarget>>(new Map())
   targetsRef.current = new Map(attentionTargets.map((target) => [target.key, target]))
+  const refreshEpochs = useRef(new Map<string, object>())
 
   // Every available harness, not only those with questions or permissions. A Ready or Failed
   // notification can come from any harness (Claude Code included), and its click must find the
@@ -456,10 +471,12 @@ export function NativeSessionHome(props: Props) {
   const refreshAttentionTarget = useCallback(async (candidate: NativeSessionAttentionLiveTarget, generation: number) => {
     const target = targetsRef.current.get(candidate.key)
     if (!target) return
+    const epoch = {}
+    refreshEpochs.current.set(candidate.key, epoch)
     const result = await loadNativeSessionAttentionIndex(target.baseConfig, target.agent)
-    if (generationRef.current !== generation) return
+    if (generationRef.current !== generation || refreshEpochs.current.get(candidate.key) !== epoch) return
     const latest = targetsRef.current.get(candidate.key)
-    if (!latest) return
+    if (!latest || !sameAttentionTarget(target, latest)) return
 
     const notificationResult = reconcileNativeSessionAttentionNotifications(notificationStateRef.current, [{
       machineID: latest.machineID,
@@ -474,11 +491,14 @@ export function NativeSessionHome(props: Props) {
     }
 
     setScopes((current) => {
-      const previous = current[candidate.key]
+      const existing = current[candidate.key]
+      const previous = existing && sameAttentionTarget(existing.target, latest) ? existing : undefined
       const index = !result.complete && previous
         ? { ...result, items: previous.index.items }
         : result
-      return { ...current, [candidate.key]: { target: latest, index } }
+      const receipts = reconcileInboxReceipts(previous?.receipts ?? new Map(), previous?.index.items ?? [],
+        index.items, latest.notificationSource === "approvals", result.complete, Date.now())
+      return { ...current, [candidate.key]: { target: latest, index, receipts } }
     })
   }, [notifyAttention])
 
@@ -487,9 +507,12 @@ export function NativeSessionHome(props: Props) {
   const lkAttentionVisible = Boolean(props.lk?.attentionVisible)
   useEffect(() => {
     const generation = ++generationRef.current
-    const activeKeys = new Set(attentionTargets.map((target) => target.key))
+    refreshEpochs.current.clear()
     setScopes((current) => Object.fromEntries(
-      Object.entries(current).filter(([key]) => activeKeys.has(key))
+      Object.entries(current).filter(([key, scope]) => {
+        const active = targetsRef.current.get(key)
+        return active && sameAttentionTarget(active, scope.target)
+      })
     ))
 
     const refreshAll = () => {
@@ -499,7 +522,17 @@ export function NativeSessionHome(props: Props) {
     refreshAll()
     const live = startNativeSessionAttentionLiveRefresh({
       targets: attentionTargets,
-      onRefresh: (target) => void refreshAttentionTarget(target, generation)
+      onRefresh: (target) => void refreshAttentionTarget(target, generation),
+      onResolution: (target, sessionID, kind, resolution) => {
+        if (generationRef.current !== generation) return
+        setScopes((current) => {
+          const scope = current[target.key]
+          if (!scope) return current
+          const receipts = applyInboxResolution(scope.receipts, scope.index.items, scope.target.notificationSource === "approvals",
+            sessionID, kind, resolution, Date.now())
+          return receipts === scope.receipts ? current : { ...current, [target.key]: { ...scope, receipts } }
+        })
+      }
     })
     const interval = window.setInterval(() => {
       if (document.visibilityState === "visible") refreshAll()
@@ -583,44 +616,59 @@ export function NativeSessionHome(props: Props) {
   ) : null
   const onAttentionError = props.lk?.onAttentionError
   useEffect(() => onAttentionError?.(openError || undefined), [onAttentionError, openError])
-  const lkPendingRows = useMemo<LkPendingRow[] | undefined>(() => props.lk ? inbox.map(({ target, item }) => {
-    const routeKey = sessionKey(target, item.sessionID)
-    const known = knownTargets[routeKey]
-    const machineId = props.sources.find(({ snapshot }) => snapshot?.machine.id === target.machineID)?.machine.id || target.machineID
-    return {
-      routeKey,
-      sessionId: item.sessionID,
-      backend: nativeSessionConfig(target.baseConfig, target.agent).backend,
-      machineId,
-      project: known?.directory.split(/[\\/]/).filter(Boolean).pop() || "",
-      agent: target.agent.label,
-      title: known?.title || (target.notificationSource === "approvals" ? item.questions[0]?.sessionTitle : undefined) || "",
-      attention: [
-        ...item.questions.map((request) => ({
-          key: `question:${request.id}`, kind: "question" as const,
-          title: request.questions[0]?.question || request.questions[0]?.header || "Question from the agent",
-          detail: request.questions.slice(1).map((question) => question.question || question.header).filter(Boolean).join(" · "),
-          ...(target.notificationSource === "approvals" || request.id.startsWith("collab-") ? { inlineQuestion: {
-            source: target.notificationSource === "approvals" ? "elevation" as const : "terminal" as const,
-            request, config: nativeSessionConfig(target.baseConfig, target.agent), directory: known?.directory,
-            refresh: () => refreshAttentionTarget(target, generationRef.current)
-          } } : {})
-        })),
-        ...item.permissions.map((permission) => ({
-          key: `permission:${permission.id}`, kind: "permission" as const,
-          title: permissionReason(permission) || permission.permission,
-          detail: permission.patterns.join(" · "),
-          decide: async (reply: "once" | "reject") => {
-            const accepted = await api.replyPermission(nativeSessionConfig(target.baseConfig, target.agent), permission.id, reply, known?.directory)
-            if (!accepted) throw new Error("The machine did not confirm that permission decision.")
-            await refreshAttentionTarget(target, generationRef.current)
-          }
-        }))
-      ],
-      disabled: openingKey === routeKey,
-      open: () => void openAttentionSession(target, item.sessionID)
+  const lkPendingRows = useMemo<LkPendingRow[] | undefined>(() => {
+    if (!props.lk) return undefined
+    const rows = new Map<string, LkPendingRow & { attention: HomeAttention[] }>()
+    const now = Date.now()
+    const rowFor = (target: AttentionTarget, sessionID: string, sessionTitle?: string) => {
+      const routeKey = sessionKey(target, sessionID)
+      const existing = rows.get(routeKey)
+      if (existing) return existing
+      const known = knownTargets[routeKey]
+      const row = {
+        routeKey, sessionId: sessionID, machineId: target.machineID,
+        backend: nativeSessionConfig(target.baseConfig, target.agent).backend,
+        project: known?.directory.split(/[\\/]/).filter(Boolean).pop() || "",
+        agent: target.agent.label, title: known?.title || sessionTitle || "",
+        attention: [] as HomeAttention[], disabled: openingKey === routeKey,
+        open: () => void openAttentionSession(target, sessionID)
+      }
+      rows.set(routeKey, row)
+      return row
     }
-  }) : undefined, [inbox, knownTargets, openingKey, openAttentionSession, Boolean(props.lk), props.sources, refreshAttentionTarget])
+    for (const { target, item } of inbox) {
+      const approvals = target.notificationSource === "approvals"
+      const config = nativeSessionConfig(target.baseConfig, target.agent)
+      const directory = knownTargets[sessionKey(target, item.sessionID)]?.directory
+      for (const identity of pendingAttention(item)) {
+        const key = attentionRequestKey(identity)
+        if (scopes[target.key].receipts.has(key)) continue
+        const source = attentionSource(identity, approvals)
+        const sessionTitle = identity.kind === "question" ? identity.request.sessionTitle : undefined
+        rowFor(target, item.sessionID, sessionTitle).attention.push({
+          key, kind: identity.kind, source, inline: {
+            ...identity, config, directory, machineID: target.machineID,
+            refresh: () => refreshAttentionTarget(target, generationRef.current),
+            record: (outcome) => setScopes((current) => {
+              const scope = current[target.key]
+              if (!scope || !sameAttentionTarget(scope.target, target)) return current
+              const receipts = rememberInboxReceipt(scope.receipts, inboxReceipt(identity, approvals, outcome, Date.now()))
+              return { ...current, [target.key]: { ...scope, receipts } }
+            })
+          }
+        })
+      }
+    }
+    const recent = Object.values(scopes).flatMap(({ target, receipts }) =>
+      [...receipts.values()].filter((receipt) => now - receipt.observedAt < ATTENTION_RECEIPT_MS).map((receipt) => ({ target, receipt })))
+      .sort((a, b) => b.receipt.observedAt - a.receipt.observedAt)
+    for (const { target, receipt } of recent.slice(0, 20)) {
+      rowFor(target, receipt.sessionID, receipt.sessionTitle).attention.push({
+        key: receipt.key, kind: receipt.kind, source: receipt.source, outcome: receipt.outcome
+      })
+    }
+    return [...rows.values()]
+  }, [inbox, scopes, knownTargets, openingKey, openAttentionSession, Boolean(props.lk), refreshAttentionTarget])
 
   return (
     <NativeSessionHomeBase

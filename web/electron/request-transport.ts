@@ -11,8 +11,8 @@ const MAX_REQUEST_BODY_BYTES = 2 * 1024 * 1024
 const ROUTE_BACKENDS = new Set<DesktopProfile["backend"]>(BACKEND_KINDS)
 const MAX_AGENT_ID_LENGTH = 128
 
-function transportError(code: Exclude<DesktopRequestResult, { ok: true }>["error"]["code"], message: string, status?: number): DesktopRequestResult {
-  return { ok: false, error: { code, message, status } }
+function transportError(code: Exclude<DesktopRequestResult, { ok: true }>["error"]["code"], message: string, status?: number, body?: string): DesktopRequestResult {
+  return { ok: false, error: { code, message, status, ...(body ? { body } : {}) } }
 }
 
 function normalizeHeaders(headers: Headers): Record<string, string> {
@@ -191,7 +191,11 @@ export async function executeDesktopRequest(profile: DesktopProfile, request: De
     if (timedOut) return transportError("timeout", "Request timed out")
     if (body === null) return transportError("response-too-large", "Server response is too large")
     const headersOut = normalizeHeaders(response.headers)
-    if (!response.ok) return transportError("http", responseDetail(body) || `HTTP ${response.status}`, response.status)
+    if (!response.ok) {
+      const attentionConflict = (response.status === 409 || response.status === 410)
+        && /^\/(?:v1\/agents\/[^/]+\/)?(?:question|permission)\/[^/]+\/(?:reply|reject)$/.test(target.pathname)
+      return transportError("http", responseDetail(body) || `HTTP ${response.status}`, response.status, attentionConflict ? body : undefined)
+    }
     if (response.status === 204) return { ok: true, response: { status: response.status, data: true, headers: headersOut } }
     if (!body) return { ok: true, response: { status: response.status, data: true, headers: headersOut } }
     try {

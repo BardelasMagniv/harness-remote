@@ -2,6 +2,7 @@ import { Capacitor, CapacitorHttp } from "@capacitor/core"
 import { desktopRequest, isDesktopPlatform } from "./desktopBridge"
 import { normalizeNativeResponseData } from "./nativeResponse"
 import { MachineHttpError } from "./machine-request-error"
+import type { AttentionReply } from "./attention-decision"
 import { streamURL } from "./opencode-events"
 import { authHeader, baseUrl, hasCredentials, isValidServerConfig, routingHeaders } from "./serverConfig"
 import type { AttachmentPart } from "./attachments"
@@ -220,7 +221,7 @@ async function requestWithHeaders<T>(config: ServerConfig, path: string, options
 
     if (response.status >= 400) {
       if (response.status === 401) throw new MachineHttpError(responseDetail(response.data) || unauthorizedDetail(config), response.status)
-      throw new MachineHttpError(responseDetail(response.data) || `HTTP ${response.status}`, response.status)
+      throw new MachineHttpError(responseDetail(response.data) || `HTTP ${response.status}`, response.status, response.data)
     }
 
     const responseHeaders = normalizeHeaders(response.headers)
@@ -260,11 +261,12 @@ async function requestWithHeaders<T>(config: ServerConfig, path: string, options
 
     if (!response.ok) {
       let detail = response.status === 401 ? unauthorizedDetail(config) : `HTTP ${response.status}`
+      let body: string | undefined
       try {
-        const body = await response.text()
+        body = await response.text()
         detail = responseDetail(body) ?? detail
       } catch {}
-      throw new MachineHttpError(detail, response.status)
+      throw new MachineHttpError(detail, response.status, body)
     }
 
     const responseHeaders = normalizeHeaders(Object.fromEntries(response.headers.entries()))
@@ -628,17 +630,17 @@ export const api = {
     return request<QuestionRequest[]>(config, withDirectory("/question", directory))
   },
 
-  replyQuestion(config: ServerConfig, requestID: string, answers: string[][] | AcpQuestionAnswer[], directory?: string) {
-    return request<boolean>(config, withDirectory(`/question/${requestID}/reply`, directory), {
+  replyQuestion(config: ServerConfig, requestID: string, answers: string[][] | AcpQuestionAnswer[], directory?: string, digest?: string) {
+    return request<AttentionReply>(config, withDirectory(`/question/${requestID}/reply`, directory), {
       method: "POST",
-      body: { answers }
+      body: { answers, digest }
     })
   },
 
-  rejectQuestion(config: ServerConfig, requestID: string, directory?: string) {
-    return request<boolean>(config, withDirectory(`/question/${requestID}/reject`, directory), {
+  rejectQuestion(config: ServerConfig, requestID: string, directory?: string, digest?: string) {
+    return request<AttentionReply>(config, withDirectory(`/question/${requestID}/reject`, directory), {
       method: "POST",
-      body: {}
+      body: { digest }
     })
   },
 
@@ -646,10 +648,10 @@ export const api = {
     return request<PermissionRequest[]>(config, withDirectory("/permission", directory))
   },
 
-  replyPermission(config: ServerConfig, requestID: string, reply: "once" | "always" | "reject", directory?: string) {
-    return request<boolean>(config, withDirectory(`/permission/${requestID}/reply`, directory), {
+  replyPermission(config: ServerConfig, requestID: string, reply: "once" | "always" | "reject", directory?: string, digest?: string) {
+    return request<AttentionReply>(config, withDirectory(`/permission/${requestID}/reply`, directory), {
       method: "POST",
-      body: { reply }
+      body: { reply, digest }
     })
   }
 }

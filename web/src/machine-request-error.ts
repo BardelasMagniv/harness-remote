@@ -2,7 +2,7 @@
 export class MachineHttpError extends Error {
   readonly status: number | undefined
 
-  constructor(message: string, status?: number) {
+  constructor(message: string, status?: number, readonly body?: unknown) {
     super(message)
     this.name = "MachineHttpError"
     this.status = status

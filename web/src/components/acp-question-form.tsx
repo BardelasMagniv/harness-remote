@@ -2,6 +2,7 @@ import { createElement, useId, useMemo, useRef, useState, type ReactNode } from 
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 import type { AcpQuestionAnswer, AcpQuestionField, QuestionRequest } from "../types"
+import type { NeedsYouCopy } from "../lk/needs-you-copy"
 import "./acp-question-form.css"
 
 type Form = NonNullable<QuestionRequest["form"]>
@@ -130,7 +131,7 @@ function parseLayout(form: Form, fieldNode: (index: number, control?: Control, t
   return <>{presentation}{form.fields.map((_, index) => placed.has(index) ? null : fieldNode(index))}</>
 }
 
-function Field({ field, index, control, titled }: { field: AcpQuestionField; index: number; control?: Control; titled?: boolean }) {
+function Field({ field, index, control, titled, copy }: { field: AcpQuestionField; index: number; control?: Control; titled?: boolean; copy?: NeedsYouCopy }) {
   const id = useId()
   const name = `answer-${index}`
   const defaults: (string | number | boolean | undefined)[] = Array.isArray(field.default) ? field.default : [field.default]
@@ -144,7 +145,7 @@ function Field({ field, index, control, titled }: { field: AcpQuestionField; ind
     : field.format === "date" || field.format === "email" || field.format === "url" || field.format === "textarea" ? field.format : "text")
   return <fieldset className="acp-ask-field" aria-label={titled ? title : undefined}>
     {titled ? null : <legend dir="auto">{title}</legend>}
-    {field.header && <p>{field.header}</p>}
+    {field.header && <p dir="auto">{field.header}</p>}
     {field.options.length > 0 ? control === "select" ? <>
       <select ref={select} name={name} aria-label={title} multiple={field.multiple}
         defaultValue={field.multiple ? defaultOptions : defaultOptions[0] ?? ""}>
@@ -162,14 +163,14 @@ function Field({ field, index, control, titled }: { field: AcpQuestionField; ind
           <span dir="auto">{option.label}{option.description && <small>{option.description}</small>}</span>
         </label>)}
       </div>
-      {!field.multiple && chosen !== "" && <button type="button" className="acp-ask-clear" onClick={() => choose("")}>Clear selection</button>}
+      {!field.multiple && chosen !== "" && <button type="button" className="acp-ask-clear" onClick={() => choose("")}>{copy?.("Clear selection") ?? "Clear selection"}</button>}
     </> : type === "textarea"
       ? <textarea id={id} name={name} aria-label={title} rows={3} defaultValue={fieldDefault} dir="auto" />
       : <input id={id} name={name} aria-label={title} type={type} defaultValue={fieldDefault} dir="auto" />}
     {field.other && <label className="acp-ask-other">
-      <span>Other</span>
-      <input name={`${name}-other`} type="text" value={other} dir="auto" aria-label={`${title} — Other`}
-        placeholder={field.otherDescription || "Type your own answer"} onChange={(event) => {
+      <span>{copy?.("Other") ?? "Other"}</span>
+      <input name={`${name}-other`} type="text" value={other} dir="auto" aria-label={`${title} — ${copy?.("Other") ?? "Other"}`}
+        placeholder={field.otherDescription || (copy?.("Type your own answer") ?? "Type your own answer")} onChange={(event) => {
           const value = event.target.value
           setOther(value)
           if (!field.multiple && value.trim()) choose("")
@@ -178,16 +179,25 @@ function Field({ field, index, control, titled }: { field: AcpQuestionField; ind
   </fieldset>
 }
 
-export function AcpQuestionForm({ form, busy, onReply }: {
+export function AcpQuestionForm({ form, busy, disabled, copy, allowSkip = true, onReply }: {
   form: Form
   busy: boolean
+  disabled?: boolean
+  copy?: NeedsYouCopy
+  allowSkip?: boolean
   onReply: (answers: AcpQuestionAnswer[] | null) => void
 }) {
-  const layout = useMemo(() => parseLayout(form, (index, control, titled) =>
-    <Field key={index} field={form.fields[index]} index={index} control={control} titled={titled} />), [form])
-  return <form className="tdw-attention-card acp-ask" aria-label="Agent questions" noValidate onSubmit={(event) => {
+  const layout = useMemo(() => {
+    const field = (index: number, control?: Control, titled?: boolean) =>
+      <Field key={index} field={form.fields[index]} index={index} control={control} titled={titled} copy={copy} />
+    return copy ? <>
+      {form.message ? <p className="lk-untrusted-prose" dir="auto">{form.message}</p> : null}
+      {form.fields.map((_, index) => field(index))}
+    </> : parseLayout(form, field)
+  }, [form, copy])
+  return <form className="tdw-attention-card acp-ask" aria-label={copy?.("Agent questions") ?? "Agent questions"} noValidate onSubmit={(event) => {
     event.preventDefault()
-    if (busy) return
+    if (busy || disabled) return
     const data = new FormData(event.currentTarget)
     const answers = form.fields.map((field, index) => {
       const name = `answer-${index}`
@@ -201,11 +211,11 @@ export function AcpQuestionForm({ form, busy, onReply }: {
     })
     onReply(answers)
   }}>
-    <div className="acp-ask-layout">{layout}</div>
-    <p className="acp-ask-hint">Answer any fields you want. You can clear a preselected answer.</p>
+    <fieldset className="acp-ask-layout" disabled={busy || disabled}>{layout}</fieldset>
+    <p className="acp-ask-hint">{copy?.("Answer any fields you want. You can clear a preselected answer.") ?? "Answer any fields you want. You can clear a preselected answer."}</p>
     <div className="tdw-attention-actions">
-      <button type="button" className="tdw-button secondary" disabled={busy} onClick={() => onReply(null)}>Skip</button>
-      <button type="submit" className="tdw-button primary" disabled={busy}>{busy ? "Sending…" : "Send answer"}</button>
+      {allowSkip ? <button type="button" className="tdw-button secondary" disabled={busy || disabled} onClick={() => onReply(null)}>{copy?.("Skip") ?? "Skip"}</button> : null}
+      <button type="submit" className="tdw-button primary" disabled={busy || disabled}>{copy?.(busy ? "Sending…" : "Send answer") ?? (busy ? "Sending…" : "Send answer")}</button>
     </div>
   </form>
 }

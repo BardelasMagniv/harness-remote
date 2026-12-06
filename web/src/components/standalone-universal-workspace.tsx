@@ -1735,7 +1735,7 @@ function NativeSessionsWorkspace({
     for (const item of lkGroups) {
       const running = item.accounts.find((candidate) => candidate.working && healthByConnection.get(candidate.machineId) === "online")
       const route = running ?? item.accounts.find((candidate) => candidate.target && healthByConnection.get(candidate.machineId) === "online") ?? item
-      const attention = item.accounts.some((candidate) => Boolean(candidate.attention?.length))
+      const attention = item.accounts.some((candidate) => candidate.attention?.some((request) => !request.outcome))
       if (!item.neverUsed) chats.push({
         key: item.key, connectionKey: route.machineId, title: item.title, subtitle: context(route), tag: route.tag,
         updatedAt: item.updatedAt, disabled: route.disabled || healthByConnection.get(route.machineId) !== "online",

@@ -1,4 +1,5 @@
 import { createAgentEventMultiplexer } from "./agent-event-multiplex"
+import { matchingAttentionResolution, type AttentionResolution } from "./attention-decision"
 import { api } from "./api"
 import { createDesktopOpenCodeEventSubscription, isDesktopPlatform } from "./desktopBridge"
 import {
@@ -25,6 +26,7 @@ export type TaskDeskLiveEvent = {
   statusQuietSince?: number
   errorMessage?: string
   turnCompletion?: NativeTurnCompletion
+  attentionResolution?: AttentionResolution
 }
 
 type Subscription = { close(): void }
@@ -90,9 +92,13 @@ export function taskDeskLiveEvent(name: string | undefined, data: unknown): Task
   const completion = type === "session.updated" ? object(properties?.turnCompletion ?? payload.turnCompletion) : undefined
   const stopReason = text(completion?.stopReason)
   const completionError = text(completion?.errorMessage)
+  const attentionResolution = type === "question.replied" || type === "question.rejected" || type === "permission.replied"
+    ? matchingAttentionResolution(properties?.resolution ?? payload.resolution)
+    : undefined
   return {
     type,
     ...(sessionID ? { sessionID } : {}),
+    ...(attentionResolution ? { attentionResolution } : {}),
     ...(statusType ? { status: statusType } : {}),
     ...(statusMessage ? { statusMessage } : {}),
     ...(statusAttempt !== undefined ? { statusAttempt } : {}),

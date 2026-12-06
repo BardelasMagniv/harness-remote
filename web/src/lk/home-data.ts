@@ -1,14 +1,19 @@
 import type { NativeSessionSurfaceTarget } from '../native-session-discovery'
-import type { MessageEnvelope, QuestionRequest, ServerConfig } from '../types'
+import type { MessageEnvelope, ServerConfig } from '../types'
+import type { AttentionOutcome, AttentionRequest } from '../attention-decision'
 import type { LkLane, LkMachine } from './machines'
 
 export const HOME_REFRESH_MS = 10_000
 
 export type HomeMachine = { key: string; name: LkMachine; lane: LkLane; config: ServerConfig; state: 'loading' | 'online' | 'offline' }
-export type HomeAttention = {
-  key: string; kind: 'question' | 'permission'; title: string; detail: string; decide?: (reply: 'once' | 'reject') => Promise<void>
-  inlineQuestion?: { source: "terminal" | "elevation"; request: QuestionRequest; config: ServerConfig; directory?: string; refresh: () => Promise<void> }
-}
+export type HomeAttentionSource = "agent" | "terminal" | "approval" | "approvals"
+export type HomeAttention = { key: string; source: HomeAttentionSource; kind: AttentionRequest["kind"] } & (
+  | { outcome: AttentionOutcome; inline?: never }
+  | { outcome?: never; inline: AttentionRequest & {
+      config: ServerConfig; directory?: string; machineID: string
+      refresh: () => Promise<void>; record: (outcome: AttentionOutcome) => void
+    } }
+)
 export type HomeRequest = HomeAttention & { chatKey?: string; sessionTitle: string; subtitle: string; tag?: string; open: () => void; disabled?: boolean }
 export type HomeOutcome = 'finished' | 'stopped' | 'error'
 export type HomeChat = {

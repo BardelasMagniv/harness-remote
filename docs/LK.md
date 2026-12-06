@@ -30,8 +30,8 @@ The script prints the signed APK path:
 ~/opt/android-sdk/build-tools/36.0.0/aapt2 dump badging <apk>
 ```
 
-Look for package `ai.harness.remote.lk`, label `LK Chats`, and release version `3.12.7`.
-This release adds the [CTO session control indicator and Take back](LK_CHATS_GUIDE.md#review-and-take-back-a-cto-controlled-session).
+Look for package `ai.harness.remote.lk`, label `LK Chats`, and release version `3.12.8`.
+This release adds [full inline questions, permissions, and approvals](LK_CHATS_GUIDE.md#needs-you).
 The first successful build creates
 `~/.config/lk-chats/lk-chats.jks` and the mode-600 password file
 `~/.config/lk-chats/keystore.env`. Keep a secure backup of **both** files outside Git. Android only

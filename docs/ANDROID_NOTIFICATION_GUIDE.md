@@ -53,9 +53,10 @@ With the phone locked or showing another app, send a test prompt from a paired s
 | The agent stops without finishing | **Turn stopped** |
 | The turn ends with an error | **Session failed** |
 
-Tap an agent notification to open its session. In the app, **Needs you** lists native questions and
-permissions from all paired connections, including CTO and ops. **Needs attention** controls question
-and permission alerts. Once answered, the request's notification is removed. Opening the same
+Tap an agent notification to open its session. In the app, **Needs you** shows complete question
+and permission cards from paired connections, including CTO and Ops, and lets you reply inline.
+**Needs attention** controls question and permission alerts. Once answered, the request's
+notification is removed and its outcome is briefly shown in **Recently resolved**. Opening the same
 session suppresses its completion alerts while you're looking at it. **Failed** includes stopped turns.
 
 In LK Chats 3.12.6, **Notify for CTO sessions** is off by default under

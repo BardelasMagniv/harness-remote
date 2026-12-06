@@ -168,6 +168,7 @@ export type DesktopTransportError = {
     | "internal"
   message: string
   status?: number
+  body?: string
 }
 
 export type DesktopRequestResult =
