@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process"
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto"
-import { promisify } from "node:util"
+import { promisify, stripVTControlCharacters } from "node:util"
 import { findExecutable } from "./executable-discovery.js"
+import { isOmpCollabPrompt } from "./omp-session-history.js"
 
 const exec = promisify(execFile)
 const HOST_ID = /^[A-Za-z0-9_-]{1,128}$/
@@ -40,15 +41,13 @@ function questionView({ request, id, sessionID }) {
     return { label, value: label, description: [selected ? "Selected" : "", description, localReason].filter(Boolean).join(" · ") }
   })
   const custom = request.kind === "editor"
-  const help = request.selectionMarker === "checkbox"
-    ? "Choose one item to toggle it, or choose Next to continue."
-    : request.approval || /^(?:Escalated|Auto) Approval(?:\n|$)/.test(request.title)
-      ? "Approval request from the OMP terminal. Choose an action explicitly."
-      : ""
-  const question = { question: request.title, header: help, options, multiple: false, custom }
+  const title = stripVTControlCharacters(request.title)
+  const approval = !custom && (request.approval === true || /^(?:Escalated|Auto) Approval(?:\r?\n|$)/.test(title))
+  const help = request.selectionMarker === "checkbox" ? "Choose one item to toggle it, or choose Next to continue." : ""
+  const question = { question: title, header: help, options, multiple: false, custom }
   return {
     id, sessionID, questions: [question],
-    form: { message: "", fields: [{
+    form: { message: "", ...(approval ? { presentation: "terminal-approval" } : {}), fields: [{
       ...question, key: "answer", type: "string", format: custom ? "textarea" : undefined,
       default: custom ? request.prefill : undefined
     }] }
@@ -127,8 +126,9 @@ export function createOmpTerminalCollab({
       const ask = guest.asks.get(frame.reqId)
       if (ask) removeAsk(ask)
     } else if (frame?.t === "entry") {
-      if (frame.entry?.type !== "message") return
-      if (frame.entry.message?.role === "assistant" && guest.stream?.timestamp === frame.entry.message.timestamp) guest.stream = undefined
+      const entry = frame.entry
+      if (entry?.type !== "message" && !isOmpCollabPrompt(entry)) return
+      if (entry.message?.role === "assistant" && guest.stream?.timestamp === entry.message.timestamp) guest.stream = undefined
       emit("message.updated", sessionID)
     } else if (frame?.t === "event") {
       const event = frame.event

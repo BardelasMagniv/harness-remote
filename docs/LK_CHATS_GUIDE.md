@@ -36,7 +36,7 @@ The guide screenshots hide private session and machine details.
 3. The default project is `BIZnite`. For a different project, add its existing server folder name, for example `omp server agent-standup`.
 4. Work in the normal OMP interface. Press **Ctrl+B**, then **D** to detach, and run the same command to reattach after detaching or losing the connection. `/exit` ends the session. Connection or missing-project errors do not start a local session.
 
-Terminal sessions are **not eligible for CTO takeover**. Decide their requests in the terminal. To start a separate session that can be eligible when takeover is enabled, open **Sessions → + New**, choose **Project**, choose **Server · Timed** or **Server · Main** under **Machine**, select **OMP** under **Provider**, then choose **Open composer** and **Send**.
+Terminal sessions are **not eligible for CTO takeover**. If the terminal shares control, you can answer its shared requests in LK Chats or in the terminal. To start a separate session that can be eligible when takeover is enabled, open **Sessions → + New**, choose **Project**, choose **Server · Timed** or **Server · Main** under **Machine**, select **OMP** under **Provider**, then choose **Open composer** and **Send**.
 
 #### עברית — עבודה בטרמינל המלא של השרת עם `omp server`
 
@@ -45,7 +45,7 @@ Terminal sessions are **not eligible for CTO takeover**. Decide their requests i
 3. ברירת המחדל היא הפרויקט `BIZnite`. לפרויקט אחר הוסיפו את שם התיקייה הקיימת שלו בשרת, למשל `omp server agent-standup`.
 4. העבודה מתבצעת בממשק OMP הרגיל. כדי להתנתק בלי לסיים לחצו **Ctrl+B** ואז **D**. אחרי ניתוק הריצו שוב את אותה פקודה כדי לחזור לסשן. הפקודה `/exit` מסיימת את הסשן. אם החיבור נכשל או שהתיקייה לא נמצאה, לא ייפתח סשן מקומי במחשב.
 
-סשנים שנפתחו בטרמינל **אינם זכאים להשתלטות של ה־CTO**. ענו על הבקשות שלהם בטרמינל. כדי לפתוח סשן נפרד שיכול להיות זכאי להשתלטות כשהיא מופעלת, פתחו ב־LK Chats את **Sessions → + New**, בחרו **Project**, ב־**Machine** בחרו **Server · Timed** או **Server · Main**, ב־**Provider** בחרו **OMP**, ואז לחצו **Open composer** ו־**Send**.
+סשנים שנפתחו בטרמינל **אינם זכאים להשתלטות של ה־CTO**. אם המסוף משתף שליטה, אפשר לענות על בקשות משותפות ב־LK Chats או במסוף. כדי לפתוח סשן נפרד שיכול להיות זכאי להשתלטות כשהיא מופעלת, פתחו ב־LK Chats את **Sessions → + New**, בחרו **Project**, ב־**Machine** בחרו **Server · Timed** או **Server · Main**, ב־**Provider** בחרו **OMP**, ואז לחצו **Open composer** ו־**Send**.
 
 ## Use the conversation
 
@@ -89,9 +89,13 @@ When automatic takeover is enabled, new enrolled OMP chats on **Server → Main*
 
 ![The CTO controlling reason and Take back button in a sample Timed conversation](lk-screenshots/manual-takeover.png)
 
-For a **Terminal request**, reply directly in **Needs you** or choose **Open session**. OMP Collab presents a form one field at a time. For a list with checkboxes, send one choice to toggle it; select **Next** and send to continue. LK Chats shows the currently shared recap and choices. The terminal decides which response wins. If OMP doesn't share a follow-up dialog, finish it in the terminal.
+For a **Terminal request**, reply directly in **Needs you** or choose **Open session**. In both places, terminal approvals show the full context OMP supplied as **UNTRUSTED** plain text above the original choices. Read the action and reason, select a choice, then choose **Send answer**. For a list with checkboxes, send one choice to toggle it; select **Next** and send to continue. The terminal decides which response wins. If OMP doesn't share a follow-up dialog, finish it in the terminal. Messages you send to a shared terminal and their replies stay together when you reopen the conversation.
+
+בבקשת מסוף, אפשר לענות ב־**נדרשת תגובתך** או לבחור **פתיחת שיחה**. בשני המקומות, בקשת אישור מהמסוף מציגה את מלוא ההקשר שסיפק OMP כטקסט רגיל המסומן **תוכן לא מהימן**, מעל האפשרויות המקוריות. קראו את הפעולה והסיבה, בחרו אפשרות ואז בחרו **שליחת תשובה**. אם OMP אינו משתף חלון המשך, השלימו את הפעולה במסוף. כשתפתחו מחדש את השיחה, ההודעות ששלחתם למסוף המשותף יופיעו לצד התשובות להן.
 
 ![Needs you on a phone, showing an inline PC terminal question](lk-screenshots/terminal-request.png)
+![A conversation showing a terminal approval's full context and exact choices](lk-screenshots/terminal-approval-conversation.png)
+![אישור מסוף עם ההקשר המלא בכרטיס נדרשת תגובתך](lk-screenshots/terminal-approval-needs-you-he.png)
 
 For Android alerts and background setup see [Android notifications](ANDROID_NOTIFICATION_GUIDE.md#lk-chats-alerts).
 

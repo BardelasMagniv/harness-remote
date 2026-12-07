@@ -137,6 +137,13 @@ function entryTimestamp(record) {
   return Number.isFinite(created) ? created : undefined
 }
 
+// OMP writes a prompt from a Collab guest as a displayed custom entry, not a message entry.
+// Other custom entries (even displayed ones) are extension traffic, not turn boundaries.
+export function isOmpCollabPrompt(entry) {
+  return entry?.type === "custom_message" && entry.customType === "collab-prompt" &&
+    entry.display === true && entry.attribution === "user"
+}
+
 /**
  * Build the visible transcript for one already-selected branch.
  *
@@ -151,9 +158,10 @@ function branchMessages(branch, sessionID) {
   let fallbackTime = 0
 
   for (const record of branch) {
-    if (record.type !== "message") continue
-    const message = record.message
-    const role = message?.role
+    const message = record.type === "message" ? record.message
+      : isOmpCollabPrompt(record) ? { role: "user", content: record.content } : undefined
+    if (!message) continue
+    const role = message.role
     const messageID = record.id
     const created = entryTimestamp(record) ?? (fallbackTime += 1)
     fallbackTime = Math.max(fallbackTime, created)

@@ -327,7 +327,7 @@ export type QuestionRequest = {
   digest?: string
   metadata?: Record<string, unknown>
   questions: QuestionInfo[]
-  form?: { message: string; html?: string; fields: AcpQuestionField[]; _meta?: unknown }
+  form?: { message: string; html?: string; presentation?: "terminal-approval"; fields: AcpQuestionField[]; _meta?: unknown }
   tool?: {
     messageID: string
     callID: string

@@ -80,6 +80,45 @@ test("relays each real request once, preserves exact choices, and waits for nati
   assert.deepEqual(frames.at(-1), { t: "abort" })
 })
 
+test("offers the full plain-text context and exact decisions for extension and native approvals", async (t) => {
+  const { bridge, socket } = fixture(t)
+  await join(bridge, socket)
+  const context = "Tool: bash\nAction: printf '<review>'\nReason: read only\nRecap: [text](https://example.invalid)"
+  const requests = [
+    { kind: "select", reqId: 1, title: `Escalated Approval\n${context}`,
+      options: ["Allow Once", "Allow Always This Exact Action", "Reject", "Reject With Reason"] },
+    { kind: "select", reqId: 2, title: `Tool permission\n${context}`, approval: true,
+      options: [{ label: "Approve", description: "Only once" }, "Deny"] },
+    { kind: "select", reqId: 3, title: "Regular terminal question", options: ["Next"] }
+  ]
+  for (const request of requests) socket.fromHost({ t: "ui-request", request })
+  const [escalation, native, question] = await bridge.questions(() => true)
+  for (const [ask, request] of [[escalation, requests[0]], [native, requests[1]]]) {
+    assert.equal(ask.form.presentation, "terminal-approval")
+    assert.equal(ask.form.fields[0].question, request.title)
+    assert.equal(ask.questions[0].question, request.title)
+    assert.deepEqual(ask.form.fields[0].options.map(({ label, value }) => [label, value]),
+      request.options.map((option) => typeof option === "string" ? [option, option] : [option.label, option.label]))
+  }
+  assert.equal(native.form.fields[0].options[0].description, "Only once")
+  assert.equal(question.form.presentation, undefined)
+  assert.equal(question.form.message, "")
+})
+
+test("announces a durable Collab guest prompt as a transcript update", async (t) => {
+  const { bridge, socket } = fixture(t)
+  await join(bridge, socket)
+  const events = []
+  t.after(bridge.subscribe((event) => events.push(event)))
+  socket.fromHost({ t: "entry", entry: {
+    type: "custom_message", customType: "collab-prompt", display: true, attribution: "user", content: "Guest prompt"
+  } })
+  socket.fromHost({ t: "entry", entry: {
+    type: "custom_message", customType: "irc:incoming", display: true, content: "Background event"
+  } })
+  assert.deepEqual(events, [{ type: "message.updated", sessionId: sessionID }])
+})
+
 test("never exposes a different session or grants writes in a view room or after withdrawal", async (t) => {
   const view = fixture(t, "view")
   await join(view.bridge, view.socket)

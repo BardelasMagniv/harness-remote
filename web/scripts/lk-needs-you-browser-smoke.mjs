@@ -1,7 +1,9 @@
 import assert from "node:assert/strict"
-import { mkdir } from "node:fs/promises"
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { tmpdir } from "node:os"
 import { createServer } from "vite"
+import { createOmpHistoryLoader } from "../../bridge/src/omp-session-history.js"
 
 const { default: puppeteer } = await import(process.env.PUPPETEER_MODULE || "puppeteer-core")
 const route = "/__lk-needs-you"
@@ -13,10 +15,42 @@ const time = Date.UTC(2026, 11, 6, 14, 32)
 const history = []
 let conflict = false
 
+const terminalID = "collab-fixture"
+const terminalPrompt = "Please download the app to my phone again."
+const terminalReply = "You don't need to download it again: the app is already on your phone."
+const terminalContext = `Tool: bash\nAction: printf '<review>'\nReason: read only\nRecap: [literal](https://fixture.invalid/approval)\nPath: /tmp/${"no-break-".repeat(8)}`
+const escalation = {
+  title: `Escalated Approval\n${terminalContext}`,
+  choices: ["Allow Once", "Allow Always This Exact Action", "Reject", "Reject With Reason"]
+}
+const nativeApproval = { title: `Approve tool action?\n${terminalContext}`, choices: ["Approve", "Deny"] }
+const root = await mkdtemp(join(tmpdir(), "lk-collab-proof-"))
+const messages = await (async () => {
+  try {
+    const entries = [
+      { type: "message", message: { role: "user", content: "Earlier unrelated prompt" } },
+      { type: "custom_message", customType: "collab-prompt", attribution: "user", display: true, content: terminalPrompt },
+      { type: "message", message: { role: "assistant", stopReason: "toolUse", content: [
+        { type: "text", text: "I'll check first." }, { type: "toolCall", id: "status", name: "checkPhone" }] } },
+      { type: "message", message: { role: "toolResult", toolCallId: "status", content: "Already installed" } },
+      { type: "message", message: { role: "assistant", stopReason: "stop", content: terminalReply } }
+    ].map((entry, index) => ({
+      ...entry, id: String(index), parentId: index ? String(index - 1) : null, timestamp: new Date(time + index).toISOString()
+    }))
+    await writeFile(join(root, `terminal_${terminalID}.jsonl`), entries.map((entry) => JSON.stringify(entry)).join("\n"))
+    return await createOmpHistoryLoader(root)(terminalID)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})()
+
 const app = `
   import React, { useState } from "react"
   import { createRoot } from "react-dom/client"
   import { LkNeedsYou } from "/src/lk/needs-you.tsx"
+  import { WorkThreadAttention } from "/src/components/work-thread-attention.tsx"
+  import { TaskDeskMessageContent } from "/src/components/taskdesk-message-content.tsx"
+  import { buildConversationTimeline } from "/src/work-thread-timeline.ts"
   import { needsYouCopy } from "/src/lk/needs-you-copy.ts"
   import "/src/styles.css"
   import "/src/taskdesk-theme.css"
@@ -33,6 +67,15 @@ const app = `
   const field = (key, question, options, extra = {}) => ({ key, question, header:"", type:"string", options, multiple:false,...extra })
   const question = (id, form) => ({kind:"question", request:{id, sessionID:id, questions:[], form}})
   const terminal = question("collab-one", {message:"", fields:[field("answer", he ? "איזו אפשרות במסוף?" : "Which terminal option?", [option("Next","Next"),option("Preview","Preview")])]})
+  const {title, choices} = params.has("native") ? ${JSON.stringify(nativeApproval)} : ${JSON.stringify(escalation)}
+  const terminalApproval = question(${JSON.stringify(terminalID)}, {
+    message:"", presentation:"terminal-approval", fields:[field("answer", title, choices.map(label => option(label,label)))]
+  })
+  const turnPrompt = ${JSON.stringify(terminalPrompt)}
+  const turn = {id:"phone-download", agentId:"omp", sessionId:${JSON.stringify(terminalID)}, status:"completed", prompt:turnPrompt}
+  const conversation = {id:"terminal-conversation", agentId:"omp", createdAt:new Date(${time}).toISOString(),
+    status:"completed", initialPrompt:turnPrompt, turns:[turn], currentTurn:turn}
+  const timeline = buildConversationTimeline(conversation, { [turn.sessionId]:${JSON.stringify(messages)} }, {omp:{label:"OMP",backend:"omp"}}, true)
   const ask = question("acp-ask", {
     message: (he ? "בדקו את תכנית השחרור.\\nזהו תרגיל מקומי." : "Review the release plan.\\nThis is a local exercise.") + "\\nhttps://fixture.invalid/ignored",
     html:'<form><a href="https://fixture.invalid/">Unsafe link</a><img src="https://fixture.invalid/pixel"></form>',
@@ -57,8 +100,9 @@ const app = `
     ["ask", "agent", ask, he ? "תכנון שחרור" : "Release planning"],
     ["permission", "agent", permission, he ? "בדיקות עבודה" : "Workspace check"],
     ["approval", "approvals", approval, he ? "גישה זמנית" : "Temporary access"],
-    ["terminal", "terminal", terminal, he ? "מסוף פיתוח" : "Development terminal"]
-  ].filter(([key]) => params.get("only") ? params.get("only") === key : key !== "terminal")
+    ["terminal", "terminal", terminal, he ? "מסוף פיתוח" : "Development terminal"],
+    ["terminal-approval", "terminal", terminalApproval, he ? "מסוף פיתוח" : "Development terminal"]
+  ].filter(([key]) => params.get("only") ? params.get("only") === key : !key.startsWith("terminal"))
   function Fixture() {
     const [receipts, setReceipts] = useState({})
     const requests = inputs.map(([key, source, item, sessionTitle]) => ({
@@ -73,7 +117,20 @@ const app = `
       <LkNeedsYou requests={requests} loading={false} locale={locale} />
     </main></div></div>
   }
-  createRoot(document.querySelector("#root")).render(<Fixture />)
+  function Conversation() {
+    const [resolved, resolve] = useState(false)
+    return <main className="lk-chat-conversation" style={{ maxWidth: 780, margin: "0 auto", height: "100dvh", padding: 12 }}>
+      <div className="uw-conversation-core" style={{ height: "100%", display: "flex", flexDirection: "column" }}>
+        <div style={{flex:1, overflow:"auto"}}>{timeline.map(message =>
+          <article key={message.info.id} data-role={message.info.role} style={{padding:10}}>
+            <TaskDeskMessageContent message={message} lk />
+          </article>)}</div>
+        {!resolved && <WorkThreadAttention config={config} directory="/fixture" questions={[terminalApproval.request]} permissions={[]}
+          onResolved={() => resolve(true)} />}
+      </div>
+    </main>
+  }
+  createRoot(document.querySelector("#root")).render(params.has("conversation") ? <Conversation /> : <Fixture />)
 `
 
 const vite = await createServer({
@@ -177,9 +234,47 @@ try {
   assert.equal(await page.$eval(".tdw-attention-options button:first-child", (button) => button.disabled), true)
   assert.equal(await page.$eval(".tdw-attention-options button:last-child", (button) => button.disabled), false)
   assert.equal(await page.$(".lk-ops-need a"), null)
+  for (const width of [390, 1200]) for (const view of ["conversation", "needs-you"]) for (const [kind, fixture] of [
+    ["escalation", escalation], ["native", nativeApproval]
+  ]) {
+    const locale = view === "needs-you" ? "he" : "en"
+    await page.setViewport({ width, height: 844, isMobile: width === 390, hasTouch: width === 390 })
+    await page.goto(`${url}?locale=${locale}&${view === "conversation" ? "conversation=1" : "only=terminal-approval"}${kind === "native" ? "&native=1" : ""}`)
+    await page.waitForSelector(".acp-ask-approval-context", { visible: true })
+    assert.deepEqual(await page.evaluate(() => {
+      const form = document.querySelector("form.acp-ask")
+      const context = form.querySelector(".acp-ask-approval-context")
+      const choices = form.querySelector(".acp-ask-choices")
+      const viewport = context.getBoundingClientRect()
+      return {
+        context: context.textContent,
+        untrusted: document.querySelector(".lk-untrusted").textContent,
+        choices: Array.from(choices.querySelectorAll("label span"), (span) => span.textContent),
+        order: context.compareDocumentPosition(choices) & Node.DOCUMENT_POSITION_FOLLOWING,
+        interactiveMarkup: context.querySelectorAll("*").length,
+        whiteSpace: getComputedStyle(context).whiteSpace,
+        fits: viewport.left >= 0 && viewport.right <= innerWidth && document.documentElement.scrollWidth === innerWidth,
+        canSendWithoutChoice: form.checkValidity(),
+        skip: Boolean(form.querySelector(".tdw-attention-actions button[type=button]"))
+      }
+    }), { context: fixture.title, untrusted: locale === "he" ? "תוכן לא מהימן" : "UNTRUSTED", choices: fixture.choices,
+      order: 4, interactiveMarkup: 0, whiteSpace: "pre-wrap", fits: true, canSendWithoutChoice: false, skip: false })
+    if (view === "conversation") {
+      const reply = await page.$eval('[data-role="assistant"]', (row) => row.innerText)
+      assert.ok(reply.includes(terminalReply), reply)
+      assert.doesNotMatch(reply, /Stopped:/)
+      assert.equal(await page.$eval('[data-role="user"]', (row) => row.innerText), terminalPrompt)
+    }
+    await shot(`collab-${view}-${kind}-${width}`)
+    const expected = fixture.choices.at(-1)
+    await page.click(".acp-ask-choices label:last-child")
+    await page.click("form.acp-ask button[type=submit]")
+    await page.waitForSelector("form.acp-ask", { hidden: true })
+    assert.deepEqual(history.at(-1), [`/v1/agents/omp/question/${terminalID}/reply`, { answers: [{ values: [expected] }] }])
+  }
   assert.deepEqual(errors, [])
   assert.deepEqual(outside, [])
-  console.log("Needs you passed: EN/HE × 390/1200, three fields, exact permission, inline approval, Skip, and stale CTO outcome.")
+  console.log("Needs you and conversation passed at 390/1200, including exact terminal approval choices and the Collab transcript.")
 } finally {
   await browser?.close()
   await vite.close()

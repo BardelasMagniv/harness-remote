@@ -2,7 +2,7 @@ import { createElement, useId, useMemo, useRef, useState, type ReactNode } from 
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 import type { AcpQuestionAnswer, AcpQuestionField, QuestionRequest } from "../types"
-import type { NeedsYouCopy } from "../lk/needs-you-copy"
+import { needsYouCopy, needsYouLocale, type NeedsYouCopy } from "../lk/needs-you-copy"
 import "./acp-question-form.css"
 
 type Form = NonNullable<QuestionRequest["form"]>
@@ -131,7 +131,7 @@ function parseLayout(form: Form, fieldNode: (index: number, control?: Control, t
   return <>{presentation}{form.fields.map((_, index) => placed.has(index) ? null : fieldNode(index))}</>
 }
 
-function Field({ field, index, control, titled, copy }: { field: AcpQuestionField; index: number; control?: Control; titled?: boolean; copy?: NeedsYouCopy }) {
+function Field({ field, index, control, titled, required, copy }: { field: AcpQuestionField; index: number; control?: Control; titled?: boolean; required?: boolean; copy?: NeedsYouCopy }) {
   const id = useId()
   const name = `answer-${index}`
   const defaults: (string | number | boolean | undefined)[] = Array.isArray(field.default) ? field.default : [field.default]
@@ -159,7 +159,7 @@ function Field({ field, index, control, titled, copy }: { field: AcpQuestionFiel
       <div className="acp-ask-choices">
         {field.options.map((option, i) => <label key={i}>
           {field.multiple ? <input name={name} value={String(i)} type="checkbox" defaultChecked={defaultOptions.includes(String(i))} />
-            : <input name={name} value={String(i)} type="radio" checked={chosen === String(i)} onChange={() => { choose(String(i)); setOther("") }} />}
+            : <input name={name} value={String(i)} type="radio" required={required} checked={chosen === String(i)} onChange={() => { choose(String(i)); setOther("") }} />}
           <span dir="auto">{option.label}{option.description && <small>{option.description}</small>}</span>
         </label>)}
       </div>
@@ -187,15 +187,22 @@ export function AcpQuestionForm({ form, busy, disabled, copy, allowSkip = true, 
   allowSkip?: boolean
   onReply: (answers: AcpQuestionAnswer[] | null) => void
 }) {
+  const terminalApproval = form.presentation === "terminal-approval"
+  const t = useMemo(() => copy ?? (terminalApproval ? needsYouCopy(needsYouLocale()) : undefined), [copy, terminalApproval])
   const layout = useMemo(() => {
     const field = (index: number, control?: Control, titled?: boolean) =>
-      <Field key={index} field={form.fields[index]} index={index} control={control} titled={titled} copy={copy} />
+      <Field key={index} field={form.fields[index]} index={index} control={control} titled={titled} required={terminalApproval} copy={t} />
+    if (terminalApproval) return <>
+      {!copy && <strong className="lk-untrusted">{t?.("UNTRUSTED")}</strong>}
+      <p className="acp-ask-approval-context" dir="auto">{form.fields[0]?.question}</p>
+      {form.fields.map((_, index) => field(index, undefined, true))}
+    </>
     return copy ? <>
       {form.message ? <p className="lk-untrusted-prose" dir="auto">{form.message}</p> : null}
       {form.fields.map((_, index) => field(index))}
     </> : parseLayout(form, field)
-  }, [form, copy])
-  return <form className="tdw-attention-card acp-ask" aria-label={copy?.("Agent questions") ?? "Agent questions"} noValidate onSubmit={(event) => {
+  }, [form, copy, t, terminalApproval])
+  return <form className="tdw-attention-card acp-ask" aria-label={t?.(terminalApproval ? "Approval" : "Agent questions") ?? "Agent questions"} noValidate={!terminalApproval} onSubmit={(event) => {
     event.preventDefault()
     if (busy || disabled) return
     const data = new FormData(event.currentTarget)
@@ -212,10 +219,10 @@ export function AcpQuestionForm({ form, busy, disabled, copy, allowSkip = true, 
     onReply(answers)
   }}>
     <fieldset className="acp-ask-layout" disabled={busy || disabled}>{layout}</fieldset>
-    <p className="acp-ask-hint">{copy?.("Answer any fields you want. You can clear a preselected answer.") ?? "Answer any fields you want. You can clear a preselected answer."}</p>
+    {!terminalApproval && <p className="acp-ask-hint">{copy?.("Answer any fields you want. You can clear a preselected answer.") ?? "Answer any fields you want. You can clear a preselected answer."}</p>}
     <div className="tdw-attention-actions">
-      {allowSkip ? <button type="button" className="tdw-button secondary" disabled={busy || disabled} onClick={() => onReply(null)}>{copy?.("Skip") ?? "Skip"}</button> : null}
-      <button type="submit" className="tdw-button primary" disabled={busy || disabled}>{copy?.(busy ? "Sending…" : "Send answer") ?? (busy ? "Sending…" : "Send answer")}</button>
+      {allowSkip && !terminalApproval ? <button type="button" className="tdw-button secondary" disabled={busy || disabled} onClick={() => onReply(null)}>{copy?.("Skip") ?? "Skip"}</button> : null}
+      <button type="submit" className="tdw-button primary" disabled={busy || disabled}>{t?.(busy ? "Sending…" : "Send answer") ?? (busy ? "Sending…" : "Send answer")}</button>
     </div>
   </form>
 }

@@ -2,6 +2,7 @@
 .acp-ask-layout { overflow-wrap: anywhere; }
 .tdw-attention-card .acp-ask-layout { border: 0; margin: 0; padding: 0; }
 .acp-ask-layout :is(p, ul, ol, pre, figure, blockquote, table) { margin: 0 0 0.75rem; }
+.bui-approval .acp-ask-layout .acp-ask-approval-context { white-space: pre-wrap; overflow-wrap: anywhere; color: inherit; }
 .acp-ask-layout :is(ul, ol) { padding-inline-start: 1.45rem; }
 .acp-ask-layout :is(img, svg) { display: block; max-inline-size: 100%; margin-block: 0.5rem; }
 .acp-ask-layout img { max-block-size: 15rem; object-fit: contain; }

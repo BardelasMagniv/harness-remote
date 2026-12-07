@@ -5,6 +5,32 @@ import path from "node:path"
 import test from "node:test"
 import { createOmpHistoryLoader } from "../src/omp-session-history.js"
 
+test("a terminal Collab prompt owns its tool activity and final answer", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "harness-remote-omp-collab-history-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const sessionID = "terminal-collab-session"
+  const prompt = "I accidently killed the download to my phone, please download it again."
+  const answer = "You don't need to download it again: the app is already on your phone."
+  const records = [
+    { type: "message", id: "prior", message: { role: "user", content: "Previous prompt" } },
+    { type: "custom_message", id: "inject", customType: "irc:incoming", display: true, content: "Background event" },
+    { type: "custom_message", id: "remote", customType: "collab-prompt", display: true, attribution: "user", content: prompt },
+    { type: "message", id: "work",
+      message: { role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id: "check", name: "check" }] } },
+    { type: "message", id: "result", message: { role: "toolResult", toolCallId: "check", content: "Already installed" } },
+    { type: "message", id: "final", message: { role: "assistant", stopReason: "stop", content: answer } }
+  ].map((record, index, all) => ({ ...record, parentId: all[index - 1]?.id ?? null }))
+  await writeFile(path.join(root, `2026-12-07_${sessionID}.jsonl`), `${records.map((record) => JSON.stringify(record)).join("\n")}\n`)
+
+  const { messages } = await createOmpHistoryLoader(root).page(sessionID, { limit: 3 })
+  assert.deepEqual(messages.map(({ info, parts }) => [info.id, info.role, parts[0].text]), [
+    ["remote", "user", prompt],
+    ["work", "assistant", undefined],
+    ["final", "assistant", answer]
+  ])
+  assert.equal(messages[1].parts[0].state.status, "completed")
+})
+
 test("reads only the authoritative branch from an OMP session transcript", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "harness-remote-omp-history-"))
   const nested = path.join(root, "workspace")
